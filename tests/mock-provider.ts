@@ -126,6 +126,18 @@ const defaultReply = (latencyMs: number): MockReply => {
     if (ask.includes("zztimeout")) return { delay: 5000 };
 
     const latency = ask.includes("zzslow") || ask.includes("double per RTT") ? 1500 : latencyMs;
+    // The dedicated gap call is one extra model turn after the answer.
+    if (ask.startsWith("Compare the user's prediction")) {
+      if (ask.includes("zzgapfail") && !failedOnce.has(ask)) {
+        failedOnce.add(ask);
+        return { status: 400, raw: "Gap model failed", delay: latency };
+      }
+      return {
+        content:
+          "Your prediction got the main idea. The answer adds the cost of backing off and the failure case.",
+        delay: latency,
+      };
+    }
     if (ask.includes("zzfail") && !failedOnce.has(ask)) {
       failedOnce.add(ask);
       // 400 is not retried automatically, so the card fails once for real.

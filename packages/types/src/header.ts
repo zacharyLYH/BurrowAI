@@ -10,6 +10,7 @@ export function parseEvent(raw: unknown): Event {
   const { type } = raw;
   if (type === "node.pending") return raw as Event;
   if (type === "node.token" && typeof raw.text === "string") return raw as Event;
+  if (type === "node.gap.token" && typeof raw.text === "string") return raw as Event;
   if (type === "node.progress" && typeof raw.line === "string") return raw as Event;
   if (type === "node.done" || type === "node.error") {
     if (!isObj(raw.node) || typeof raw.node.id !== "string") throw new Error(`bad ${type}`);

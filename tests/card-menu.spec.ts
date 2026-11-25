@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { resetDemoBurrow } from "./db.ts";
-import { cards, menu, open, rootId } from "./helpers.ts";
+import { menu, open, rootId } from "./helpers.ts";
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 test.beforeEach(() => resetDemoBurrow());

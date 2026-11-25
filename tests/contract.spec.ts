@@ -52,6 +52,7 @@ test("schema applies and stores a fixture node", () => {
     (column) => column.name,
   );
   expect(columns).not.toContain("progress");
+  expect(columns).toEqual(expect.arrayContaining(["prediction", "gap"]));
   db.close();
 });
 
@@ -77,6 +78,7 @@ test("header parses before body and never leaks", () => {
 test("bad events are rejected", () => {
   expect(() => parseEvent({ type: "node.nope", nodeId: "n" })).toThrow();
   expect(() => parseEvent({ type: "node.token", nodeId: "n" })).toThrow();
+  expect(() => parseEvent({ type: "node.gap.token", nodeId: "n" })).toThrow();
   expect(() => parseEvent({ type: "node.progress", nodeId: "n" })).toThrow();
   expect(() => parseEvent({ type: "node.done", nodeId: "n" })).toThrow();
   expect(() => parseEvent({ type: "node.error", nodeId: "n" })).toThrow();
@@ -84,6 +86,11 @@ test("bad events are rejected", () => {
     type: "node.progress",
     nodeId: "n",
     line: "Planning",
+  });
+  expect(parseEvent({ type: "node.gap.token", nodeId: "n", text: "You expected" })).toEqual({
+    type: "node.gap.token",
+    nodeId: "n",
+    text: "You expected",
   });
   const node = fixtureNodes[0];
   expect(parseEvent({ type: "node.done", nodeId: node.id, node })).toEqual({

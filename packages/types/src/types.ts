@@ -44,6 +44,8 @@ export type Node = {
   origin: Origin;
   sources: Source[];
   followups: string[];
+  prediction?: string;
+  gap?: string;
   status: NodeStatus;
   error: string;
   position: Coords;
@@ -68,6 +70,7 @@ export type Event = { nodeId: string } & (
   | ({ type: "node.meta" } & Meta)
   | { type: "node.progress"; line: string }
   | { type: "node.token"; text: string }
+  | { type: "node.gap.token"; text: string }
   | { type: "node.done"; node: Node }
   | { type: "node.error"; node: Node }
 );

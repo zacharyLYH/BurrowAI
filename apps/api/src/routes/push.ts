@@ -8,12 +8,12 @@ import {
   savePushSubscription,
 } from "../db.ts";
 import { sendPush } from "../push.ts";
+import { text } from "../validation.ts";
 
 export const pushRoutes = new Hono<AuthEnv>();
 
 const subscriptionFrom = (value: unknown): PushSubscription | null => {
   const input = (value ?? {}) as Record<string, unknown>;
-  const text = (field: unknown) => (typeof field === "string" ? field.trim() : "");
   const endpoint = text(input.endpoint);
   const p256dh = text(input.p256dh);
   const auth = text(input.auth);
@@ -40,14 +40,14 @@ pushRoutes.post("/subscription", async (c) => {
 
 pushRoutes.delete("/subscription", async (c) => {
   const body = await c.req.json<{ endpoint?: unknown }>().catch(() => null);
-  const endpoint = typeof body?.endpoint === "string" ? body.endpoint : "";
+  const endpoint = text(body?.endpoint);
   if (endpoint) deletePushSubscription(endpoint);
   return c.body(null, 204);
 });
 
 pushRoutes.post("/test", async (c) => {
   const body = await c.req.json<{ endpoint?: unknown; testId?: unknown }>().catch(() => null);
-  const endpoint = typeof body?.endpoint === "string" ? body.endpoint : "";
+  const endpoint = text(body?.endpoint);
   if (!hasPushSubscription(c.get("userId"), endpoint)) {
     return c.json({ error: "This device is not subscribed" }, 404);
   }

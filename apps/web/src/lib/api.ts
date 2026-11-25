@@ -2,7 +2,7 @@ const AUTH_EXPIRED = "deepburrow:auth-expired";
 
 let refreshing: Promise<boolean> | null = null;
 
-export const notifyAuthExpired = () => window.dispatchEvent(new Event(AUTH_EXPIRED));
+const notifyAuthExpired = () => window.dispatchEvent(new Event(AUTH_EXPIRED));
 
 export const onAuthExpired = (listener: () => void) => {
   window.addEventListener(AUTH_EXPIRED, listener);

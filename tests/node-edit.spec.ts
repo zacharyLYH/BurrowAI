@@ -14,11 +14,11 @@ test("rename inline and persist it on the server", async ({ page }) => {
   await input.fill("TCP, renamed");
   await input.press("Enter");
 
-  await expect(card(page, rootId).getByRole("heading", { level: 3 })).toHaveText("TCP, renamed");
+  await expect(card(page, rootId).locator(".db-card-title")).toHaveText("TCP, renamed");
   await expect.poll(() => readNodeRow(rootId)?.title).toBe("TCP, renamed");
 
   await page.reload();
-  await expect(card(page, rootId).getByRole("heading", { level: 3 })).toHaveText("TCP, renamed");
+  await expect(card(page, rootId).locator(".db-card-title")).toHaveText("TCP, renamed");
 });
 
 test("delete removes the branch, undo restores it and its descendants", async ({ page }) => {

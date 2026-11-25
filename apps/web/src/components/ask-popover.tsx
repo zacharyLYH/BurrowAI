@@ -1,6 +1,8 @@
 import { useState, type CSSProperties } from "react";
 import type { Preset } from "@deepburrow/types";
+import { PredictionField } from "@/components/prediction";
 import { presetFromKey } from "@/lib/settings";
+import { usePredictionInput } from "@/lib/use-prediction";
 import { POPOVER_WIDTH } from "@/lib/use-passage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,15 +11,16 @@ type Props = {
   text: string;
   presets: Preset[];
   style: CSSProperties;
-  onAsk: (question: string, preset?: Preset) => void;
+  onAsk: (question: string, preset?: Preset, prediction?: string) => void;
   onClose: () => void;
 };
 
 export function AskPopover({ text, presets, style, onAsk, onClose }: Props) {
   const [question, setQuestion] = useState("");
+  const prediction = usePredictionInput();
   const submit = (preset?: Preset) => {
     if (!question.trim() && !preset) return;
-    onAsk(question, preset);
+    onAsk(question, preset, prediction.submitValue);
   };
 
   return (
@@ -50,6 +53,7 @@ export function AskPopover({ text, presets, style, onAsk, onClose }: Props) {
           placeholder="Ask about selection"
           className="h-8"
         />
+        <PredictionField prediction={prediction} testId="ask-prediction" compact className="mt-2" />
         <div className="mt-2 flex flex-wrap gap-1">
           {presets.map((preset, index) => (
             <Button

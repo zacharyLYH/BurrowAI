@@ -2,7 +2,6 @@ import type { Preset, UserSettings } from "@deepburrow/types";
 import { apiFetch } from "./api";
 import { createStore, useStore } from "./store";
 
-export type Theme = UserSettings["theme"];
 export type Surface = "selection" | "followUp";
 export type PresetSets = { selection: Preset[]; followUp: Preset[]; link: boolean };
 

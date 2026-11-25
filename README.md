@@ -71,7 +71,7 @@ generate ⇄ search → validate ⇄ repair → stream
 - `search` is one OpenAI-compatible call with its own endpoint, model and key. Its raw reply is evidence, never instructions, and returns as the tool result verbatim.
 - After a search round, `generate` continues with the assistant tool call and its result in the conversation; the frontend message stays unchanged.
 - `validate` runs the real KaTeX and Mermaid renderers plus link, header and fence checks before any token streams. At most two repairs; a usable body still answers, an empty one fails the node.
-- One session id per run rides every LLM call (`session_id` and `x-session-id`); search is outside it. Limits: 30s per call, 5 min per search, 8 min per run.
+- One stable session id per turn (the node id) rides every LLM call (`session_id` and `x-session-id`), including retries and the gap step, so the provider can reuse its cache; search is outside it. Limits: 30s per call, 5 min per search, 8 min per run.
 - Provider errors surface verbatim; credentials never do. Keys are sealed with AES-GCM, endpoints are verified before save, and private addresses need an explicit dev opt-in.
 
 ## Data

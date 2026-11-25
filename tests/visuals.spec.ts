@@ -1,13 +1,43 @@
 import { devices, expect, test } from "@playwright/test";
 import { demoCredentials } from "../packages/types/src/fixtures.ts";
 import { clearProviders, resetDemoBurrow } from "./db.ts";
-import { ask, cards, jump, menu, open, rootId, selectPassage, signIn } from "./helpers.ts";
+import {
+  ask,
+  baseCount,
+  card,
+  cards,
+  jump,
+  menu,
+  open,
+  openDrawer,
+  rootId,
+  selectPassage,
+  signIn,
+} from "./helpers.ts";
 
 // High-signal chrome states. Whole viewport, animations frozen.
 test.beforeEach(() => resetDemoBurrow());
 
 const shot = async (page: import("@playwright/test").Page, name: string) =>
   expect(page).toHaveScreenshot(name, { animations: "disabled" });
+
+const PREDICTION_QUESTION = "How does predicting an answer change learning?";
+
+const askWithPrediction = async (
+  page: import("@playwright/test").Page,
+  question: string,
+  prediction: string,
+) => {
+  const input = await openDrawer(card(page, rootId));
+  await input.fill(question);
+  await page.getByTestId(`drawer-prediction-${rootId}-toggle`).click();
+  await page.getByTestId(`drawer-prediction-${rootId}`).fill(prediction);
+  await input.press("Enter");
+  await expect(cards(page)).toHaveCount(baseCount + 1);
+  const created = cards(page).last();
+  const id = (await created.getAttribute("data-testid"))!.replace("card-", "");
+  return { created, id };
+};
 
 test("login page", async ({ page }) => {
   await page.goto("/sign-in");
@@ -128,6 +158,38 @@ test("new burrow modal", async ({ page }) => {
   await page.getByTestId("new-burrow").click();
   await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
   await shot(page, "new-burrow-dialog.png");
+});
+
+test("prediction gap", async ({ page }) => {
+  await open(page);
+  const { created, id } = await askWithPrediction(
+    page,
+    PREDICTION_QUESTION,
+    "I expect the sender to back off after every loss.",
+  );
+  await expect(created).toHaveAttribute("data-status", "answered", { timeout: 20000 });
+  await page.getByTestId(`prediction-toggle-${id}`).click();
+  await expect(page.getByTestId(`prediction-gap-${id}`)).toContainText(
+    "Your prediction got the main idea",
+  );
+  await jump(page, "predicting an answer", { touch: false });
+  await page.waitForTimeout(400);
+  await shot(page, "prediction-gap.png");
+});
+
+test("prediction gap failure", async ({ page }) => {
+  await open(page);
+  const { created, id } = await askWithPrediction(
+    page,
+    PREDICTION_QUESTION,
+    "zzgapfail desktop",
+  );
+  await expect(created).toHaveAttribute("data-status", "failed", { timeout: 20000 });
+  await page.getByTestId(`prediction-toggle-${id}`).click();
+  await expect(created.getByText("Failed: Gap model failed")).toBeVisible();
+  await jump(page, "predicting an answer", { touch: false });
+  await page.waitForTimeout(400);
+  await shot(page, "prediction-gap-failure.png");
 });
 
 test("new burrow first message is sending", async ({ page }) => {
@@ -280,6 +342,38 @@ test.describe("mobile", () => {
     await page.getByTestId("new-burrow").tap();
     await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
     await shot(page, "new-burrow-dialog-mobile.png");
+  });
+
+  test("prediction gap", async ({ page }) => {
+    await open(page);
+    const { created, id } = await askWithPrediction(
+      page,
+      PREDICTION_QUESTION,
+      "I expect the sender to back off after every loss.",
+    );
+    await expect(created).toHaveAttribute("data-status", "answered", { timeout: 20000 });
+    await page.getByTestId(`prediction-toggle-${id}`).tap();
+    await expect(page.getByTestId(`prediction-gap-${id}`)).toContainText(
+      "Your prediction got the main idea",
+    );
+    await jump(page, "predicting an answer");
+    await page.waitForTimeout(500);
+    await shot(page, "prediction-gap-mobile.png");
+  });
+
+  test("prediction gap failure", async ({ page }) => {
+    await open(page);
+    const { created, id } = await askWithPrediction(
+      page,
+      PREDICTION_QUESTION,
+      "zzgapfail mobile",
+    );
+    await expect(created).toHaveAttribute("data-status", "failed", { timeout: 20000 });
+    await page.getByTestId(`prediction-toggle-${id}`).tap();
+    await expect(created.getByText("Failed: Gap model failed")).toBeVisible();
+    await jump(page, "predicting an answer");
+    await page.waitForTimeout(500);
+    await shot(page, "prediction-gap-failure-mobile.png");
   });
 
   test("new burrow first message is sending", async ({ page }) => {

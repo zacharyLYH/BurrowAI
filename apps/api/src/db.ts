@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_VIEWPORT,
@@ -51,6 +51,8 @@ type NodeRow = {
   origin: string;
   sources: string;
   followups: string;
+  prediction: string | null;
+  gap: string | null;
   status: NodeStatus;
   error: string;
   position_x: number;
@@ -64,7 +66,7 @@ type NodeRow = {
 const USER_COLUMNS = "id, email, created_at";
 const BURROW_COLUMNS = "id, user_id, title, viewport, created_at, updated_at";
 const NODE_COLUMNS =
-  "id, burrow_id, parent_id, title, markdown, origin, sources, followups, status, error, position_x, position_y, deleted_at, created_at, updated_at";
+  "id, burrow_id, parent_id, title, markdown, origin, sources, followups, prediction, gap, status, error, position_x, position_y, deleted_at, created_at, updated_at";
 
 export type User = { id: string; email: string };
 export type RefreshRecord = {
@@ -104,6 +106,8 @@ const toNode = (row: NodeRow): Node => ({
   origin: JSON.parse(row.origin) as Origin,
   sources: JSON.parse(row.sources) as Node["sources"],
   followups: JSON.parse(row.followups) as string[],
+  ...(row.prediction ? { prediction: row.prediction } : {}),
+  ...(row.gap ? { gap: row.gap } : {}),
   status: row.status,
   error: row.error,
   position: { x: row.position_x, y: row.position_y },
@@ -160,11 +164,12 @@ export function primaryBurrow(userId: string): Burrow | null {
 }
 
 const upsertNode = db.prepare(
-  `INSERT INTO nodes (id, burrow_id, parent_id, title, markdown, origin, sources, followups, status, error, position_x, position_y, created_at, updated_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `INSERT INTO nodes (id, burrow_id, parent_id, title, markdown, origin, sources, followups, prediction, gap, status, error, position_x, position_y, created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
    ON CONFLICT(id) DO UPDATE SET
      parent_id = excluded.parent_id, title = excluded.title, markdown = excluded.markdown,
      origin = excluded.origin, sources = excluded.sources, followups = excluded.followups,
+     prediction = excluded.prediction, gap = excluded.gap,
      status = excluded.status, error = excluded.error,
      position_x = excluded.position_x, position_y = excluded.position_y,
      updated_at = excluded.updated_at`,
@@ -183,6 +188,8 @@ export function putNode(userId: string, node: Node) {
     JSON.stringify(node.origin),
     JSON.stringify(node.sources),
     JSON.stringify(node.followups),
+    node.prediction ?? null,
+    node.gap ?? null,
     node.status,
     node.error,
     node.position.x,
@@ -320,6 +327,9 @@ const providerRow = db.prepare(
 );
 
 // Keys rest encrypted; a key that will not unseal counts as unconfigured.
+const sealedOf = (value: Uint8Array | null | undefined) =>
+  value ? Buffer.from(value).toString() : undefined;
+
 const configFrom = (
   baseUrl: string | null | undefined,
   model: string | null | undefined,
@@ -335,38 +345,30 @@ const configFrom = (
 
 export function readModelConfig(userId: string): ProviderConfig | null {
   const row = providerRow.get(userId) as ProviderRow | undefined;
-  return configFrom(
-    row?.model_base_url,
-    row?.model_name,
-    row?.model_api_key_enc ? Buffer.from(row.model_api_key_enc).toString() : undefined,
-  );
-}
-
-export function writeModelConfig(userId: string, config: ProviderConfig) {
-  db.prepare("UPDATE users SET model_base_url = ?, model_name = ?, model_api_key_enc = ? WHERE id = ?").run(
-    config.baseUrl,
-    config.model,
-    Buffer.from(seal(config.apiKey)),
-    userId,
-  );
+  return configFrom(row?.model_base_url, row?.model_name, sealedOf(row?.model_api_key_enc));
 }
 
 export function readSearchConfig(userId: string): ProviderConfig | null {
   const row = providerRow.get(userId) as ProviderRow | undefined;
-  return configFrom(
-    row?.search_base_url,
-    row?.search_model,
-    row?.search_api_key_enc ? Buffer.from(row.search_api_key_enc).toString() : undefined,
-  );
+  return configFrom(row?.search_base_url, row?.search_model, sealedOf(row?.search_api_key_enc));
+}
+
+const writeModel = db.prepare(
+  "UPDATE users SET model_base_url = ?, model_name = ?, model_api_key_enc = ? WHERE id = ?",
+);
+const writeSearch = db.prepare(
+  "UPDATE users SET search_base_url = ?, search_model = ?, search_api_key_enc = ? WHERE id = ?",
+);
+
+const writeConfig = (statement: StatementSync, userId: string, config: ProviderConfig) =>
+  statement.run(config.baseUrl, config.model, Buffer.from(seal(config.apiKey)), userId);
+
+export function writeModelConfig(userId: string, config: ProviderConfig) {
+  writeConfig(writeModel, userId, config);
 }
 
 export function writeSearchConfig(userId: string, config: ProviderConfig) {
-  db.prepare("UPDATE users SET search_base_url = ?, search_model = ?, search_api_key_enc = ? WHERE id = ?").run(
-    config.baseUrl,
-    config.model,
-    Buffer.from(seal(config.apiKey)),
-    userId,
-  );
+  writeConfig(writeSearch, userId, config);
 }
 
 export function patchNode(

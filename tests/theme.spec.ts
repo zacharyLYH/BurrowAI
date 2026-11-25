@@ -49,7 +49,7 @@ test("theme keeps both surfaces readable", async ({ page }) => {
   await page.keyboard.press("Escape");
 
   const card = page.getByTestId("card-node_root");
-  const contrast = await card.locator("h3").evaluate((element) => {
+  const contrast = await card.locator(".db-card-title").evaluate((element) => {
     const color = getComputedStyle(element).color;
     const background = getComputedStyle(element.closest("[data-slot='card']")!).backgroundColor;
     return { color, background };

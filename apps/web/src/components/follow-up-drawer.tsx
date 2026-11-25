@@ -1,8 +1,10 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { Node as BurrowNode, Preset } from "@deepburrow/types";
+import { PredictionField } from "@/components/prediction";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { presetFromKey } from "@/lib/settings";
+import { usePredictionInput } from "@/lib/use-prediction";
 import { cn } from "@/lib/utils";
 
 const MAX_INPUT_HEIGHT = 90;
@@ -24,7 +26,7 @@ type FollowUpDrawerProps = {
   open: boolean;
   card: RefObject<HTMLDivElement | null>;
   onOpenChange: (open: boolean) => void;
-  onFollowUp: (id: string, preset?: Preset, text?: string) => void;
+  onFollowUp: (id: string, preset?: Preset, text?: string, prediction?: string) => void;
 };
 
 export function FollowUpDrawer({
@@ -39,6 +41,7 @@ export function FollowUpDrawer({
 }: FollowUpDrawerProps) {
   const input = useRef<HTMLTextAreaElement>(null);
   const handle = useRef<HTMLButtonElement>(null);
+  const prediction = usePredictionInput();
 
   useEffect(() => {
     autoGrow(input.current);
@@ -55,8 +58,9 @@ export function FollowUpDrawer({
 
   const submit = (preset?: Preset) => {
     if (!text.trim() && !preset) return;
-    onFollowUp(item.id, preset, text);
+    onFollowUp(item.id, preset, text, prediction.submitValue);
     onTextChange("");
+    prediction.reset();
     onOpenChange(false);
   };
 
@@ -94,6 +98,12 @@ export function FollowUpDrawer({
             }}
             placeholder="Ask follow-up"
             className="min-h-0 resize-none rounded-none border-0 bg-transparent px-2 py-1 text-sm leading-snug shadow-none focus-visible:ring-0"
+          />
+          <PredictionField
+            prediction={prediction}
+            testId={`drawer-prediction-${item.id}`}
+            compact
+            className="mt-2"
           />
           <div className="mt-1 flex gap-1">
             {presets.map((preset, index) => (

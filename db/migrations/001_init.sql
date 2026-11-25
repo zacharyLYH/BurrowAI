@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS nodes (
   origin TEXT NOT NULL,
   sources TEXT NOT NULL DEFAULT '[]',
   followups TEXT NOT NULL DEFAULT '[]',
+  prediction TEXT,
+  gap TEXT,
   status TEXT NOT NULL DEFAULT 'pending',
   error TEXT NOT NULL DEFAULT '',
   position_x REAL NOT NULL DEFAULT 0,

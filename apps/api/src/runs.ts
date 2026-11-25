@@ -1,7 +1,8 @@
-import { randomUUID } from "node:crypto";
 import type { Event, Meta, Node } from "../../../packages/types/src/types.ts";
 import { lineage, putNode } from "./db.ts";
 import { buildGraph, type GraphChunk } from "./graph.ts";
+import type { ChatMessage } from "./llm.ts";
+import { GAP_PROMPT } from "./prompts.ts";
 import { agentProviders } from "./provider.ts";
 import { notifyCompletion } from "./push.ts";
 
@@ -16,6 +17,16 @@ const clip = (text: string) =>
   text.length > MAX_CONTEXT_CHARS
     ? `…earlier context trimmed…\n${text.slice(-MAX_CONTEXT_CHARS)}`
     : text;
+
+const gapMessages = (node: Node, answer: string): ChatMessage[] => [
+  { role: "system", content: "You explain the gap between a prediction and an answer." },
+  {
+    role: "user",
+    content: GAP_PROMPT.replaceAll("{{question}}", () => node.origin.question || node.title)
+      .replaceAll("{{answer}}", () => answer)
+      .replaceAll("{{prediction}}", () => node.prediction ?? ""),
+  },
+];
 
 type Subscriber = (event: Event) => Promise<void>;
 
@@ -32,10 +43,8 @@ const activeRuns = new Map<string, Run>();
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : "Failed");
 
-const save = (userId: string, node: Node, patch: Partial<Node>): Node => {
-  const next = { ...node, ...patch, updatedAt: Date.now() };
-  putNode(userId, next);
-  return next;
+const save = (userId: string, node: Node, patch: Partial<Node>) => {
+  putNode(userId, { ...node, ...patch, updatedAt: Date.now() });
 };
 
 async function broadcast(run: Run, event: Event) {
@@ -46,17 +55,41 @@ async function execute(run: Run, node: Node, ask: string) {
   const timer = setTimeout(() => run.abort.abort("timeout"), RUN_TIMEOUT_MS);
   let meta: Meta = { title: node.title, sources: [], followups: [] };
   let answer = "";
+  let gap = "";
+
+  const ensureActive = () => {
+    if (run.abort.signal.aborted) throw run.abort.signal.reason;
+  };
+
+  const emitPaced = async (event: Event) => {
+    await broadcast(run, event);
+    await new Promise((resolve) => setTimeout(resolve, TOKEN_PACE_MS));
+  };
+
+  const settle = (status: Node["status"], error: string) => {
+    const storedGap = gap.trim();
+    save(run.userId, node, {
+      ...meta,
+      markdown: answer,
+      ...(storedGap ? { gap: storedGap } : {}),
+      status,
+      error,
+    });
+  };
 
   try {
     // The first event carries the stored row, so the client never guesses at
     // placement, title or defaults.
     await broadcast(run, { nodeId: node.id, type: "node.pending", node });
 
-    const graph = buildGraph(agentProviders(run.userId));
+    const providers = agentProviders(run.userId);
+    const graph = buildGraph(providers);
+    // One stable session per turn: retries and the gap step reuse its cache.
+    const sessionId = node.id;
     const events = await graph.stream(
       {
         ask,
-        sessionId: randomUUID(),
+        sessionId,
         lineage: node.parentId ? clip(lineage(run.userId, node.parentId)) : "",
       },
       { streamMode: "custom", signal: run.abort.signal },
@@ -65,7 +98,7 @@ async function execute(run: Run, node: Node, ask: string) {
     for await (const chunk of events as AsyncIterable<GraphChunk>) {
       // The graph can finish producing before we finish pacing tokens; abort here
       // too, so stop and timeout still cut the visible stream.
-      if (run.abort.signal.aborted) throw run.abort.signal.reason;
+      ensureActive();
       if (chunk.type === "meta") {
         meta = { title: chunk.title, sources: chunk.sources, followups: chunk.followups };
         await broadcast(run, { nodeId: node.id, type: "node.meta", ...meta });
@@ -73,8 +106,7 @@ async function execute(run: Run, node: Node, ask: string) {
         await broadcast(run, { nodeId: node.id, type: "node.progress", line: chunk.line });
       } else {
         answer += chunk.text;
-        await broadcast(run, { nodeId: node.id, type: "node.token", text: chunk.text });
-        await new Promise((resolve) => setTimeout(resolve, TOKEN_PACE_MS));
+        await emitPaced({ nodeId: node.id, type: "node.token", text: chunk.text });
       }
     }
 
@@ -82,13 +114,27 @@ async function execute(run: Run, node: Node, ask: string) {
     // only way forward, and the stored meta (title, sources) is kept.
     if (!answer.trim()) throw new Error("Empty answer");
 
-    save(run.userId, node, { ...meta, markdown: answer, status: "answered", error: "" });
+    if (node.prediction) {
+      const reply = await providers.model(gapMessages(node, answer), {
+        sessionId,
+        signal: run.abort.signal,
+      });
+      const text = reply.content.trim();
+      if (!text) throw new Error("Empty gap explanation");
+      for (const token of text.match(/\S+\s*/g) ?? []) {
+        ensureActive();
+        gap += token;
+        await emitPaced({ nodeId: node.id, type: "node.gap.token", text: token });
+      }
+    }
+
+    settle("answered", "");
     void notifyCompletion(run.userId, node.burrowId, node.id).catch(() => undefined);
   } catch (cause) {
     const why = run.abort.signal.reason;
     const status = why === "cancel" ? "stopped" : "failed";
     const error = why === "cancel" ? "" : why === "timeout" ? "Timed out" : reasonOf(cause);
-    save(run.userId, node, { ...meta, markdown: answer, status, error });
+    settle(status, error);
   } finally {
     clearTimeout(timer);
     if (activeRuns.get(node.id) === run) activeRuns.delete(node.id);

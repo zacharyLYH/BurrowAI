@@ -5,3 +5,4 @@ const read = (file: string) =>
 
 export const SYSTEM_PROMPT = read("system.md");
 export const REPAIR_PROMPT = read("repair.md");
+export const GAP_PROMPT = read("gap.md");

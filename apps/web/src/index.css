@@ -264,6 +264,27 @@
   margin: 0;
   white-space: pre-wrap;
 }
+
+/* A prediction is separate from the Q&A card but still belongs to its node. */
+.db-prediction {
+  overflow: hidden;
+  background: color-mix(in oklab, oklch(0.85 0.07 155) 14%, var(--card));
+  border: 1px solid color-mix(in oklab, oklch(0.7 0.1 155) 30%, var(--border));
+  border-radius: var(--radius-lg);
+}
+.db-prediction-label {
+  margin-bottom: 2px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.db-prediction-gap {
+  max-height: 200px;
+  overflow-y: auto;
+}
+
 /* code */
 .db-code {
   overflow: hidden;

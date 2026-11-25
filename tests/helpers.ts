@@ -100,11 +100,12 @@ export const viewportMatrix = (page: Page) =>
     return { x: matrix.e, y: matrix.f, scale: matrix.a };
   });
 
-export async function jump(page: Page, query: string) {
-  await page.getByTestId("open-palette").tap();
+export async function jump(page: Page, query: string, { touch = true } = {}) {
+  const press = (target: Locator) => (touch ? target.tap() : target.click());
+  await press(page.getByTestId("open-palette"));
   await page.getByTestId("palette-input").fill(query);
   await expect(page.getByTestId("palette-row-0")).toBeVisible();
-  await page.getByTestId("palette-row-0").tap();
+  await press(page.getByTestId("palette-row-0"));
   await expect(page.getByTestId("palette")).toHaveCount(0);
   await page.waitForTimeout(400);
 }

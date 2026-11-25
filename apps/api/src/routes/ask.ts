@@ -7,12 +7,14 @@ import type { AuthEnv } from "../auth.ts";
 import { getBurrow, getNode, primaryBurrow, putNode } from "../db.ts";
 import { startRun } from "../runs.ts";
 import { relay } from "../stream.ts";
+import { text } from "../validation.ts";
 
 type AskBody = {
   nodeId?: string;
   parentId?: string | null;
   burrowId?: string;
   origin?: Origin;
+  prediction?: string;
 };
 
 // New cards append after the rightmost card on the parent's row, never on top
@@ -49,6 +51,8 @@ export async function ask(c: Context<AuthEnv>) {
   if (!origin) return c.json({ error: "origin required" }, 400);
   const prompt = buildAsk(origin);
   if (!prompt.trim()) return c.json({ error: "ask required" }, 400);
+  const requested = text(body.prediction);
+  const prediction = existing?.prediction ?? (requested || undefined);
 
   const node: Node = {
     id: existing?.id ?? randomUUID(),
@@ -59,6 +63,7 @@ export async function ask(c: Context<AuthEnv>) {
     origin,
     sources: [],
     followups: [],
+    ...(prediction ? { prediction } : {}),
     status: "pending",
     error: "",
     position: existing?.position ?? nextPosition(view.nodes, parent),

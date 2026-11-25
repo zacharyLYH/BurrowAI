@@ -18,12 +18,11 @@ const SETTLED: ReadonlySet<Event["type"]> = new Set(["node.done", "node.error"])
 const reason = (cause: unknown) => (cause instanceof Error ? cause.message : "Failed");
 
 // One payload for a new ask and a retry; a retry only pins the existing row.
-const payload = (origin: Origin, parentId: string | null, nodeId?: string, burrowId?: string) => ({
-  nodeId,
-  parentId,
-  burrowId,
-  origin,
-});
+const payload = (
+  origin: Origin,
+  parentId: string | null,
+  options: { nodeId?: string; burrowId?: string; prediction?: string } = {},
+) => ({ parentId, origin, ...options });
 
 const send = (path: string, method: "PATCH" | "POST" | "DELETE", body?: unknown) =>
   apiFetch(`/api${path}`, {
@@ -70,6 +69,9 @@ export function useBurrow(burrowId: string, initialFocusId?: string | null) {
       case "node.token":
         liveContent.token(id, event.text);
         break;
+      case "node.gap.token":
+        liveContent.gap(id, event.text);
+        break;
       case "node.done":
       case "node.error":
         liveContent.reset(id);
@@ -114,27 +116,31 @@ export function useBurrow(burrowId: string, initialFocusId?: string | null) {
     track(() => id, controller, (onEvent) => run(controller.signal, onEvent));
   };
 
-  const ask = (parentId: string | null, question: string, preset?: Preset, selectedText?: string) => {
-    const origin: Origin = { question: question.trim(), preset, selectedText };
+  const ask = (parentId: string | null, origin: Origin, prediction?: string) => {
+    const asked = { ...origin, question: origin.question.trim() };
     const controller = new AbortController();
     let id: string | null = null;
 
     track(() => id, controller, (onEvent) =>
-      askApi(payload(origin, parentId, undefined, burrowId), controller.signal, (event) => {
-        // The first event is the stored row: adopt its id, then follow it.
-        if (!id) {
-          id = event.nodeId;
-          setFocusId(id);
-          controllers.current.set(id, controller);
-        }
-        onEvent(event);
-      }),
+      askApi(
+        payload(asked, parentId, { burrowId, prediction }),
+        controller.signal,
+        (event) => {
+          // The first event is the stored row: adopt its id, then follow it.
+          if (!id) {
+            id = event.nodeId;
+            setFocusId(id);
+            controllers.current.set(id, controller);
+          }
+          onEvent(event);
+        },
+      ),
     );
   };
 
-  const followUp = (id: string, preset?: Preset, text?: string) => {
+  const followUp = (id: string, preset?: Preset, text?: string, prediction?: string) => {
     if (!text?.trim() && !preset) return;
-    ask(id, text ?? "", preset);
+    ask(id, { question: text ?? "", preset }, prediction);
   };
 
   // Retrying reuses the row; the run's pending event restores its empty state.
@@ -144,7 +150,11 @@ export function useBurrow(burrowId: string, initialFocusId?: string | null) {
     liveContent.reset(id);
     const origin = node.origin;
     begin(id, (signal, onEvent) =>
-      askApi(payload(origin, node.parentId, id), signal, onEvent),
+      askApi(
+        payload(origin, node.parentId, { nodeId: id, prediction: node.prediction }),
+        signal,
+        onEvent,
+      ),
     );
   };
 

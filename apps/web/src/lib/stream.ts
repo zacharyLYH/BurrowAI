@@ -2,11 +2,12 @@ import { readEventStream } from "@deepburrow/types";
 import type { Event, Origin } from "@deepburrow/types";
 import { apiFetch } from "./api";
 
-export type AskInput = {
+type AskInput = {
   nodeId?: string;
   parentId: string | null;
   burrowId?: string;
   origin: Origin;
+  prediction?: string;
 };
 
 async function readEvents(

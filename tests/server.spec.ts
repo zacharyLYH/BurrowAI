@@ -75,6 +75,55 @@ test("real server streams ordered events and persists the answer", async () => {
   expect(saved).not.toHaveProperty("progress");
 });
 
+test("a prediction streams its gap after the answer and persists both", async () => {
+  const prediction = "I expect the window to shrink after every loss.";
+  const response = await api.post("/ask", {
+    parentId: "node_root",
+    origin: { question: "Why double per RTT?" },
+    prediction,
+  });
+  const events = parseEvents(await response.text());
+
+  const answerTokens = events.flatMap((event) =>
+    event.type === "node.token" ? [event.text] : [],
+  );
+  const gapTokens = events.flatMap((event) =>
+    event.type === "node.gap.token" ? [event.text] : [],
+  );
+  expect(answerTokens.length).toBeGreaterThan(0);
+  expect(gapTokens.length).toBeGreaterThan(0);
+  const lastAnswerAt = events.map((event) => event.type).lastIndexOf("node.token");
+  expect(events.findIndex((event) => event.type === "node.gap.token")).toBeGreaterThan(lastAnswerAt);
+
+  const done = events.at(-1);
+  if (done?.type !== "node.done") throw new Error("no terminal node");
+  expect(done.node.prediction).toBe(prediction);
+  expect(done.node.gap).toContain("Your prediction got the main idea");
+  expect(done.node.markdown).toBe(answerTokens.join(""));
+
+  const saved = (await api.nodes()).find((node) => node.id === done.node.id);
+  expect(saved?.prediction).toBe(prediction);
+  expect(saved?.gap).toBe(done.node.gap);
+});
+
+test("a failed gap step keeps the answer but settles the node failed", async () => {
+  const response = await api.post("/ask", {
+    parentId: "node_root",
+    origin: { question: "Why double per RTT?" },
+    prediction: "zzgapfail server",
+  });
+  const events = parseEvents(await response.text());
+  const done = events.at(-1);
+  if (done?.type !== "node.error") throw new Error("no terminal error");
+
+  expect(done.node.status).toBe("failed");
+  expect(done.node.error).toBe("Gap model failed");
+  expect(done.node.markdown.length).toBeGreaterThan(0);
+  expect(done.node.prediction).toBe("zzgapfail server");
+  expect(done.node.gap).toBeUndefined();
+  expect(events.some((event) => event.type === "node.gap.token")).toBe(false);
+});
+
 test("a pending row exists mid-run and settles when the run ends", async () => {
   const response = await api.post("/ask", {
     parentId: "node_root",

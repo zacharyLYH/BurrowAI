@@ -11,6 +11,7 @@ import {
 import type { ProviderSummary, UserSettings } from "../../../../packages/types/src/types.ts";
 import { chatCompletion, type ProviderConfig } from "../llm.ts";
 import { searchWeb } from "../search.ts";
+import { text } from "../validation.ts";
 
 export const settingsRoutes = new Hono<AuthEnv>();
 
@@ -23,7 +24,6 @@ const providerSummary = (config: ProviderConfig | null): ProviderSummary => ({
 // A blank key keeps the stored one, so editing a URL need not resend secrets.
 const providerConfig = (body: unknown, stored: ProviderConfig | null): ProviderConfig | null => {
   const input = (body ?? {}) as Record<string, unknown>;
-  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
   const config = {
     baseUrl: text(input.baseUrl).replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, ""),
     model: text(input.model),

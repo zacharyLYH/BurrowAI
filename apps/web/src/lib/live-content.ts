@@ -2,9 +2,9 @@ import { useCallback, useSyncExternalStore } from "react";
 
 // Streamed text and progress, keyed by node. Never part of a Node row: it
 // overlays the card until the server's settled markdown lands, then drops.
-export type LiveContent = { text: string; progress: string[] };
+export type LiveContent = { text: string; gap: string; progress: string[] };
 
-const EMPTY: LiveContent = { text: "", progress: [] };
+const EMPTY: LiveContent = { text: "", gap: "", progress: [] };
 const entries = new Map<string, LiveContent>();
 const listeners = new Map<string, Set<() => void>>();
 const queued = new Map<string, LiveContent>();
@@ -19,6 +19,7 @@ const flush = () => {
     const current = entries.get(id) ?? EMPTY;
     entries.set(id, {
       text: current.text + next.text,
+      gap: current.gap + next.gap,
       progress: next.progress.length ? [...current.progress, ...next.progress] : current.progress,
     });
     emit(id);
@@ -27,7 +28,7 @@ const flush = () => {
 };
 
 const enqueue = (id: string, change: (next: LiveContent) => void) => {
-  const next = { text: "", progress: [], ...queued.get(id) };
+  const next = { text: "", gap: "", progress: [], ...queued.get(id) };
   change(next);
   queued.set(id, next);
   if (!frame) frame = requestAnimationFrame(flush);
@@ -45,6 +46,7 @@ export const liveContent = {
     };
   },
   token: (id: string, text: string) => enqueue(id, (next) => void (next.text += text)),
+  gap: (id: string, text: string) => enqueue(id, (next) => void (next.gap += text)),
   progress: (id: string, line: string) => enqueue(id, (next) => void next.progress.push(line)),
   reset: (id: string) => {
     queued.delete(id);

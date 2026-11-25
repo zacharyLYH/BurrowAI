@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-export type Passage = {
+type Passage = {
   sourceId: string;
   text: string;
   left: number;

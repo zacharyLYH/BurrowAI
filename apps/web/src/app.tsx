@@ -190,7 +190,7 @@ export function App({
 
   // A new burrow starts with its first question. The row is stored by the first
   // pending event; the canvas then loads it and attaches to the same run.
-  const startBurrow = async (question: string) => {
+  const startBurrow = async (question: string, prediction?: string) => {
     const result = await create(titleFromAsk(question) || "New burrow");
     if ("error" in result) return result.error;
     const burrowId = result.burrow.id;
@@ -198,7 +198,7 @@ export function App({
     let nodeId = "";
     await new Promise<void>((resolve) => {
       void askApi(
-        { parentId: null, burrowId, origin: { question } },
+        { parentId: null, burrowId, origin: { question }, prediction },
         controller.signal,
         (event) => {
           if (event.type !== "node.pending") return;
@@ -426,8 +426,12 @@ function Workspace({
           text={passage.text}
           presets={presetsFor(settings, "selection")}
           style={{ left: passage.left, top: passage.top }}
-          onAsk={(question, preset) => {
-            burrow.ask(passage.sourceId, question, preset, passage.text);
+          onAsk={(question, preset, prediction) => {
+            burrow.ask(
+              passage.sourceId,
+              { question, preset, selectedText: passage.text },
+              prediction,
+            );
             clearPassage();
           }}
           onClose={clearPassage}

@@ -3,6 +3,7 @@ import type { Node as BurrowNode, NodeStatus, Preset, Source } from "@deepburrow
 import { Handle, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
 import { FollowUpDrawer } from "@/components/follow-up-drawer";
 import { Markdown, Skeleton } from "@/components/markdown";
+import { PredictionPanel } from "@/components/prediction";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -19,7 +20,7 @@ import { clampReading } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
 export type CardActions = {
-  onFollowUp: (id: string, preset?: Preset, text?: string) => void;
+  onFollowUp: (id: string, preset?: Preset, text?: string, prediction?: string) => void;
   onRetry: (id: string) => void;
   onStop: (id: string) => void;
   onRename: (id: string, title: string) => void;
@@ -218,6 +219,7 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
   const { item, presets } = data;
   const live = useLiveContent(item.id);
   const text = live.text || item.markdown;
+  const gap = live.gap || item.gap || "";
   const card = useRef<HTMLDivElement>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -225,7 +227,6 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
   // A rename draft is the editable state: null means "show the stored title".
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const { status } = item;
-  const active = status === "pending";
   const canFollowUp = status === "answered" || status === "stopped";
 
   const commitTitle = () => {
@@ -280,7 +281,7 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
             </h3>
           )}
           <div className="db-card-actions">
-            {active && (
+            {status === "pending" && (
               <Button data-testid={`stop-${item.id}`} size="xs" variant="ghost" onClick={() => data.onStop(item.id)}>
                 Stop
               </Button>
@@ -334,13 +335,17 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
         )}
       </Card>
 
+      {item.prediction && (
+        <PredictionPanel id={item.id} prediction={item.prediction} gap={gap} status={status} />
+      )}
+
       {canFollowUp && (
         <FollowUpDrawer
           item={item}
           presets={presets}
           text={draft}
           onTextChange={setDraft}
-          open={drawerOpen && canFollowUp}
+          open={drawerOpen}
           card={card}
           onOpenChange={setDrawerOpen}
           onFollowUp={data.onFollowUp}
