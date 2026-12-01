@@ -1,5 +1,5 @@
 import { memo, useRef, useState, type CSSProperties } from "react";
-import type { Node as BurrowNode, NodeStatus, Preset, Source } from "@deepburrow/types";
+import type { Node as BurrowNode, NodeStatus, Preset, Source } from "@burrowai/types";
 import { Handle, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
 import { FollowUpDrawer } from "@/components/follow-up-drawer";
 import { Markdown, Skeleton } from "@/components/markdown";
@@ -42,6 +42,21 @@ const STATUS_DOT: Record<NodeStatus, string> = {
   stopped: "bg-zinc-400",
   failed: "bg-red-500",
 };
+
+function DragGrip() {
+  return (
+    <span className="db-drag-grip" aria-hidden>
+      <svg viewBox="0 0 6 10" fill="currentColor">
+        <circle cx="1.5" cy="1.5" r="1" />
+        <circle cx="4.5" cy="1.5" r="1" />
+        <circle cx="1.5" cy="5" r="1" />
+        <circle cx="4.5" cy="5" r="1" />
+        <circle cx="1.5" cy="8.5" r="1" />
+        <circle cx="4.5" cy="8.5" r="1" />
+      </svg>
+    </span>
+  );
+}
 
 // Invisible DOM anchors on the header line: React Flow measures them directly.
 const HANDLE_STYLE: CSSProperties = {
@@ -259,7 +274,8 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
         style={HANDLE_STYLE}
       />
       <Card className="min-h-0 flex-1 gap-0 overflow-hidden py-0">
-        <div className="db-card-head">
+        <div className="db-card-head" title="Drag to move">
+          <DragGrip />
           <span className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[status])} />
           {item.parentId === null && <span className="db-root-badge">Root</span>}
           {titleDraft !== null ? (
@@ -276,7 +292,7 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
               className="h-6 min-w-0 flex-1 px-1 text-sm"
             />
           ) : (
-            <h3 className="db-card-title" title={item.title}>
+            <h3 className="db-card-title">
               {item.title}
             </h3>
           )}

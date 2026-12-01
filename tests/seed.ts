@@ -12,7 +12,7 @@ const mockKey = Buffer.from(seal(MOCK_API_KEY));
 
 export function seedDemo(dataDir: string) {
   mkdirSync(dataDir, { recursive: true });
-  const db = new DatabaseSync(join(dataDir, "deepburrow.db"));
+  const db = new DatabaseSync(join(dataDir, "burrowai.db"));
   db.exec("PRAGMA foreign_keys = ON");
   for (const file of readdirSync(migrations).sort()) {
     db.exec(readFileSync(join(migrations, file), "utf8"));

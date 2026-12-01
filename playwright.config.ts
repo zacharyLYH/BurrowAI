@@ -53,7 +53,7 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
     },
     {
-      command: "npm run dev -w @deepburrow/web -- --port 5173 --strictPort",
+      command: "npm run dev -w @burrowai/web -- --port 5173 --strictPort",
       url: "http://localhost:5173",
       reuseExistingServer: !process.env.CI,
     },

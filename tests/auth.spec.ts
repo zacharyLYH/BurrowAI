@@ -51,7 +51,7 @@ const login = async (email = demoCredentials.email, base = API): Promise<Auth> =
 };
 
 const withFreshApi = async (env: Record<string, string>, run: (base: string) => Promise<void>) => {
-  const dataDir = mkdtempSync(join(tmpdir(), "deepburrow-codes-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "burrowai-codes-"));
   const api = await startApi({ dataDir, port: 8796, env });
   try {
     await run(api.url);

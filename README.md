@@ -1,4 +1,4 @@
-# DeepBurrow
+# BurrowAI
 
 Cloud-synced, BYOK, web-first rabbitholing. Deep dives branch; chat bubbles can't.
 

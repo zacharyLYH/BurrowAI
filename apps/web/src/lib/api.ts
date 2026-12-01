@@ -1,4 +1,4 @@
-const AUTH_EXPIRED = "deepburrow:auth-expired";
+const AUTH_EXPIRED = "burrowai:auth-expired";
 
 let refreshing: Promise<boolean> | null = null;
 

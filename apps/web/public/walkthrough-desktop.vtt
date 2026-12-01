@@ -1,28 +1,40 @@
 WEBVTT
 
-00:00:01.499 --> 00:00:02.002
-DeepBurrow: deep dives branch
+00:00:00.520 --> 00:00:01.441
+Start from a blank canvas
 
-00:00:02.002 --> 00:00:03.657
-Start a new burrow
+00:00:01.441 --> 00:00:02.679
+Ask a question to start a burrow
 
-00:00:03.657 --> 00:00:06.839
-The first answer streams into the root card
+00:00:02.679 --> 00:00:05.442
+The answer streams into the root card
 
-00:00:06.839 --> 00:00:12.222
-Ask again from the root
+00:00:05.442 --> 00:00:08.221
+Branch in any direction
 
-00:00:12.222 --> 00:00:16.605
-Branch a second time
+00:00:08.221 --> 00:00:09.755
+Drag cards to arrange the tree
 
-00:00:16.605 --> 00:00:21.883
-Ask from a child card
+00:00:09.755 --> 00:00:15.122
+Chips suggest the next follow-up
 
-00:00:21.883 --> 00:00:22.801
-Scroll inside a long answer
+00:00:15.122 --> 00:00:18.573
+Follow up from a child card
 
-00:00:22.801 --> 00:00:24.016
-KaTeX and Mermaid render as you scroll
+00:00:18.573 --> 00:00:22.498
+Select any passage to ask about it
 
-00:00:24.016 --> 00:00:26.985
-Back to the whole tree
+00:00:22.498 --> 00:00:24.076
+One root, many branches
+
+00:00:24.076 --> 00:00:26.148
+Every burrow stays in the sidebar
+
+00:00:26.148 --> 00:00:28.424
+⌘K searches every card by a word
+
+00:00:28.424 --> 00:00:33.212
+Optional: predict before you read
+
+00:00:33.212 --> 00:00:35.949
+Your prediction is compared with the answer

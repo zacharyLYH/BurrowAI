@@ -70,7 +70,7 @@ export type PushController = ReturnType<typeof usePush>;
 
 export function PushPrompt({ push, userId }: { push: PushController; userId: string }) {
   const { state, busy, enable } = push;
-  const key = `deepburrow:push-dismissed:${userId}`;
+  const key = `burrowai:push-dismissed:${userId}`;
   const [hidden, setHidden] = useState(() => localStorage.getItem(key) === "1");
   if (hidden || state !== "off") return null;
 

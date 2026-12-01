@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://deepburrow.dev/</loc>
+    <loc>https://burrowai.dev/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://deepburrow.dev/sign-in</loc>
+    <loc>https://burrowai.dev/sign-in</loc>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>

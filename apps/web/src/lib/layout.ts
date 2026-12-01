@@ -1,7 +1,7 @@
-import type { Node as BurrowNode } from "@deepburrow/types";
+import type { Node as BurrowNode } from "@burrowai/types";
 
 // Re-exported so canvas, cards and camera read one geometry source.
-export { CARD_HEIGHT, CARD_WIDTH } from "@deepburrow/types";
+export { CARD_HEIGHT, CARD_WIDTH } from "@burrowai/types";
 
 // Shift-drag carries these ids. Not a server concept: derived from the rows.
 export function descendantsOf(nodes: BurrowNode[], id: string): string[] {

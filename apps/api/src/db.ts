@@ -79,7 +79,7 @@ export type RefreshRecord = {
 const dataDir = process.env.DATA_DIR ?? fileURLToPath(new URL("../../../data/", import.meta.url));
 mkdirSync(dataDir, { recursive: true });
 
-const db = new DatabaseSync(join(dataDir, "deepburrow.db"));
+const db = new DatabaseSync(join(dataDir, "burrowai.db"));
 db.exec("PRAGMA foreign_keys = ON");
 db.exec("PRAGMA journal_mode = WAL");
 

@@ -6,7 +6,7 @@ import { testApp, type TestApp } from "./app-harness.ts";
 let api: TestApp;
 
 test.beforeAll(async () => {
-  api = await testApp("deepburrow-burrows-");
+  api = await testApp("burrowai-burrows-");
 });
 
 const call = (path: string, method = "GET", body?: unknown) =>

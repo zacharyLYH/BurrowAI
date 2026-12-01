@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import type { Node as BurrowNode, Preset } from "@deepburrow/types";
+import type { Node as BurrowNode, Preset } from "@burrowai/types";
 import { PredictionField } from "@/components/prediction";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";

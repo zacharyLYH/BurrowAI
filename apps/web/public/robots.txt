@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /app
 
-Sitemap: https://deepburrow.dev/sitemap.xml
+Sitemap: https://burrowai.dev/sitemap.xml

@@ -10,7 +10,7 @@ import { startApi, type SpawnedApi } from "./spawn-api.ts";
 
 // A run lives only in memory. Kill the process mid-run and its pending row is
 // dead weight; reattaching from a fresh process settles it to stopped.
-const DATA_DIR = mkdtempSync(join(tmpdir(), "deepburrow-crash-"));
+const DATA_DIR = mkdtempSync(join(tmpdir(), "burrowai-crash-"));
 const PORT = 8900 + Math.floor(Math.random() * 90);
 const URL = `http://127.0.0.1:${PORT}`;
 

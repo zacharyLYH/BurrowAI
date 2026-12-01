@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Preset, ProviderSummary } from "@deepburrow/types";
+import type { Preset, ProviderSummary } from "@burrowai/types";
 import {
   Accordion,
   AccordionContent,
@@ -380,7 +380,7 @@ export function SettingsSheet({
               <AccordionTrigger data-testid="settings-section-install">Install</AccordionTrigger>
               <AccordionContent>
                 <p className="db-hint">
-                  Add DeepBurrow to your home screen. Your browser handles the install.
+                  Add BurrowAI to your home screen. Your browser handles the install.
                 </p>
                 <div data-testid="install-steps">
                   <InstallSteps steps={installSteps} />
@@ -406,7 +406,7 @@ export function SettingsSheet({
           </Accordion>
         </div>
 
-        <footer className="db-sheet-foot">DeepBurrow {__APP_VERSION__}</footer>
+        <footer className="db-sheet-foot">BurrowAI {__APP_VERSION__}</footer>
       </SheetContent>
     </Sheet>
   );

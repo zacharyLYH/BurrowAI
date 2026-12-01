@@ -101,6 +101,7 @@
 }
 
 .db-card-head {
+  position: relative;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -115,15 +116,38 @@
 .db-card-head:active {
   cursor: grabbing;
 }
+.db-drag-grip {
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  display: flex;
+  color: var(--muted-foreground);
+  opacity: 0.55;
+  transform: translateY(-50%);
+  transition: opacity 120ms;
+}
+.db-drag-grip svg {
+  width: 7px;
+  height: 12px;
+}
+.db-card-head:hover .db-drag-grip {
+  opacity: 0.9;
+}
 .db-card-title {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
-  text-overflow: ellipsis;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.db-card-title::-webkit-scrollbar {
+  display: none;
 }
 .db-card-actions {
   display: flex;

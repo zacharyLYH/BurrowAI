@@ -12,6 +12,27 @@ test("signed-out visitors see the public landing page and its sign-in links", as
   await expect(page.getByTestId("install-ios")).toContainText("Add to Home Screen");
   await expect(page.getByTestId("install-android")).toContainText("Install app");
 
+  await expect(page.getByTestId("guide")).toBeVisible();
+  await expect(page.getByTestId("guide-model")).toBeVisible();
+  await expect(page.getByTestId("guide-step-1")).toContainText("Providers");
+  await expect(page.getByTestId("guide-step-1")).toContainText("API key");
+
+  for (const [video, source] of [
+    [page.getByTestId("guide-ask-video"), "/guide-ask.webm"],
+    [page.getByTestId("guide-branch-video"), "/guide-branch.webm"],
+    [page.getByTestId("guide-select-video"), "/guide-select.webm"],
+    [page.getByTestId("guide-find-video"), "/guide-find.webm"],
+    [page.getByTestId("guide-predict-video"), "/guide-predict.webm"],
+  ] as const) {
+    await expect(video).toBeVisible();
+    expect(
+      await video.evaluate(
+        (element: HTMLVideoElement) => element.autoplay && element.loop && element.muted,
+      ),
+    ).toBe(true);
+    await expect(video.locator("source")).toHaveAttribute("src", source);
+  }
+
   const desktop = page.getByTestId("walkthrough-desktop-video");
   const mobile = page.getByTestId("walkthrough-mobile-video");
   await expect(desktop).toBeVisible();
@@ -37,6 +58,27 @@ test("signed-out visitors see the public landing page and its sign-in links", as
   await page.getByTestId("landing-signin").click();
   await expect(page.getByTestId("auth-screen")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/sign-in");
+});
+
+test("videos open in a wide lightbox", async ({ page }) => {
+  await page.goto("/");
+
+  await page.getByTestId("guide-ask-video-expand").click();
+  const lightbox = page.getByTestId("video-lightbox");
+  await expect(lightbox).toBeVisible();
+  await expect(lightbox.locator("source")).toHaveAttribute("src", "/guide-ask.webm");
+  expect(
+    await lightbox.evaluate(
+      (element: HTMLVideoElement) => element.autoplay && element.loop && element.muted,
+    ),
+  ).toBe(true);
+  await page.getByTestId("video-lightbox-close").click();
+  await expect(lightbox).toHaveCount(0);
+
+  await page.getByTestId("walkthrough-desktop-expand").click();
+  await expect(lightbox).toBeVisible();
+  await expect(lightbox.locator("source")).toHaveAttribute("src", "/walkthrough-desktop.webm");
+  await expect(lightbox.locator("track")).toHaveAttribute("src", "/walkthrough-desktop.vtt");
 });
 
 test("sign-in and workspace link back to the landing page", async ({ page }) => {
@@ -84,28 +126,39 @@ test("sign-in sends a signed-in visitor to the workspace", async ({ page }) => {
 test("metadata, sitemap, robots and production assets are published", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page).toHaveTitle(/DeepBurrow/);
+  await expect(page).toHaveTitle(/BurrowAI/);
   const content = (selector: string) => page.locator(selector).getAttribute("content");
   expect(await content('meta[name="description"]')).toContain("branch");
   expect(await content('meta[name="robots"]')).toBe("index,follow");
-  expect(await content('meta[property="og:title"]')).toContain("DeepBurrow");
+  expect(await content('meta[property="og:title"]')).toContain("BurrowAI");
   expect(await content('meta[property="og:image"]')).toBe(
-    "https://deepburrow.dev/walkthrough-desktop-poster.png",
+    "https://burrowai.dev/walkthrough-desktop-poster.png",
   );
   expect(await content('meta[name="twitter:card"]')).toBe("summary_large_image");
   expect(await page.locator('link[rel="canonical"]').getAttribute("href")).toBe(
-    "https://deepburrow.dev/",
+    "https://burrowai.dev/",
   );
 
   const robots = await page.request.get("/robots.txt");
   expect(robots.ok()).toBe(true);
-  expect(await robots.text()).toContain("Sitemap: https://deepburrow.dev/sitemap.xml");
+  expect(await robots.text()).toContain("Sitemap: https://burrowai.dev/sitemap.xml");
 
   const sitemap = await page.request.get("/sitemap.xml");
   expect(sitemap.ok()).toBe(true);
-  expect(await sitemap.text()).toContain("<loc>https://deepburrow.dev/</loc>");
+  expect(await sitemap.text()).toContain("<loc>https://burrowai.dev/</loc>");
 
   for (const asset of [
+    "/guide-model.png",
+    "/guide-ask.webm",
+    "/guide-ask-poster.png",
+    "/guide-branch.webm",
+    "/guide-branch-poster.png",
+    "/guide-select.webm",
+    "/guide-select-poster.png",
+    "/guide-find.webm",
+    "/guide-find-poster.png",
+    "/guide-predict.webm",
+    "/guide-predict-poster.png",
     "/walkthrough-desktop.webm",
     "/walkthrough-desktop.vtt",
     "/walkthrough-desktop-poster.png",

@@ -1,5 +1,5 @@
 {
-  "name": "@deepburrow/types",
+  "name": "@burrowai/types",
   "private": true,
   "type": "module",
   "exports": {

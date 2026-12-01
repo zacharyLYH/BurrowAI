@@ -33,7 +33,7 @@ export async function signIn(page: Page, { keepPushPrompt = false } = {}) {
   // Visual specs stay about the canvas; the push prompt has its own spec.
   if (!keepPushPrompt) {
     await page.addInitScript((id) => {
-      localStorage.setItem(`deepburrow:push-dismissed:${id}`, "1");
+      localStorage.setItem(`burrowai:push-dismissed:${id}`, "1");
     }, fixtureBurrow.userId);
   }
 }

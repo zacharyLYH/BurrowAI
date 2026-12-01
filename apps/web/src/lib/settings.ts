@@ -1,4 +1,4 @@
-import type { Preset, UserSettings } from "@deepburrow/types";
+import type { Preset, UserSettings } from "@burrowai/types";
 import { apiFetch } from "./api";
 import { createStore, useStore } from "./store";
 

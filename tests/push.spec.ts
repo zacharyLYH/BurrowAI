@@ -95,7 +95,7 @@ test("a test push reaches only the subscribed device", async ({ page }) => {
   const push = await waitForPush((item) => item.payload.testId === testId);
   expect(push.endpoint).toBe(one);
   expect(push.payload).toMatchObject({
-    title: "DeepBurrow",
+    title: "BurrowAI",
     body: "Notifications are working.",
   });
   expect((await pushEvents()).filter((item) => item.endpoint === two)).toHaveLength(0);
@@ -112,7 +112,7 @@ test("completion sends one generic push after the answer is stored", async ({ pa
 
   const push = await waitForPush((item) => item.payload.burrowId === fixtureBurrow.id);
   expect(push.payload).toMatchObject({
-    title: "DeepBurrow",
+    title: "BurrowAI",
     body: "Your answer is ready.",
     burrowId: fixtureBurrow.id,
   });

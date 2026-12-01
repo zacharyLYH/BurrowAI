@@ -1,5 +1,5 @@
 {
-  "name": "@deepburrow/api",
+  "name": "@burrowai/api",
   "private": true,
   "type": "module",
   "scripts": {

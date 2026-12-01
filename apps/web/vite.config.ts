@@ -22,7 +22,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@deepburrow/types": fileURLToPath(
+      "@burrowai/types": fileURLToPath(
         new URL("../../packages/types/src/index.ts", import.meta.url),
       ),
       "@": fileURLToPath(new URL("./src", import.meta.url)),

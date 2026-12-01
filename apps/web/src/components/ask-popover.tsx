@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import type { Preset } from "@deepburrow/types";
+import type { Preset } from "@burrowai/types";
 import { PredictionField } from "@/components/prediction";
 import { presetFromKey } from "@/lib/settings";
 import { usePredictionInput } from "@/lib/use-prediction";

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Node as BurrowNode } from "@deepburrow/types";
+import type { Node as BurrowNode } from "@burrowai/types";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 export type Command = { label: string; run: () => void };

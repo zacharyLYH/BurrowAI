@@ -1,5 +1,5 @@
 {
-  "name": "deepburrow",
+  "name": "burrowai",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -7,12 +7,12 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "npm run dev -w @deepburrow/web",
-    "build": "npm run build -w @deepburrow/web",
+    "dev": "npm run dev -w @burrowai/web",
+    "build": "npm run build -w @burrowai/web",
     "lint": "tsc --noEmit",
     "test": "playwright test",
     "walkthrough": "WALKTHROUGH=1 playwright test tests/walkthrough.spec.ts",
-    "api": "npm run api -w @deepburrow/api"
+    "api": "npm run api -w @burrowai/api"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

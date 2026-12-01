@@ -9,7 +9,7 @@ import { seedDemo } from "./seed.ts";
 import { startApi, type SpawnedApi } from "./spawn-api.ts";
 
 // A slow run must not hang forever: the registry aborts it and settles `failed`.
-const DATA_DIR = mkdtempSync(join(tmpdir(), "deepburrow-timeout-"));
+const DATA_DIR = mkdtempSync(join(tmpdir(), "burrowai-timeout-"));
 const PORT = 9000 + Math.floor(Math.random() * 90);
 const URL = `http://127.0.0.1:${PORT}`;
 

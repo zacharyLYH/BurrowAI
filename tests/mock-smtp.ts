@@ -8,7 +8,7 @@ export const smtpEnv = {
   SMTP_PORT: String(SMTP_PORT),
   SMTP_USERNAME: "test",
   SMTP_PASSWORD: "test",
-  SMTP_FROM: "DeepBurrow <no-reply@deepburrow.test>",
+  SMTP_FROM: "BurrowAI <no-reply@burrowai.test>",
   CODE_RESEND_MS: "0",
 };
 

@@ -13,7 +13,7 @@ test("sheet opens from the gear, shows the version and closes with Esc", async (
   await open(page);
   await page.getByTestId("open-settings").click();
   await expect(page.getByTestId("settings")).toBeVisible();
-  await expect(page.getByTestId("settings")).toContainText(/DeepBurrow \d+\.\d+\.\d+/);
+  await expect(page.getByTestId("settings")).toContainText(/BurrowAI \d+\.\d+\.\d+/);
   await expect(page.getByText("Appearance")).toBeVisible();
   await expect(page.getByText("Asking")).toBeVisible();
 

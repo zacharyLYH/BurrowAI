@@ -1,4 +1,4 @@
-import type { Node as BurrowNode } from "@deepburrow/types";
+import type { Node as BurrowNode } from "@burrowai/types";
 
 const sources = (node: BurrowNode) =>
   node.sources.length

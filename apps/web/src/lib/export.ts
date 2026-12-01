@@ -221,7 +221,7 @@ export function exportBurrowHtml(title: string) {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${escapeHtml(title)} — DeepBurrow</title>
+<title>${escapeHtml(title)} — BurrowAI</title>
 <style>${stylesheetText()}\n${EXPORT_CSS}</style>
 </head>
 <body>

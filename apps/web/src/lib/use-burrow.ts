@@ -8,7 +8,7 @@ import {
   type Origin,
   type Preset,
   type Viewport,
-} from "@deepburrow/types";
+} from "@burrowai/types";
 import { apiFetch } from "./api";
 import { liveContent } from "./live-content";
 import { ask as askApi, attach as attachApi, cancel } from "./stream";

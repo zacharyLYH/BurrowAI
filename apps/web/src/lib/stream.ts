@@ -1,5 +1,5 @@
-import { readEventStream } from "@deepburrow/types";
-import type { Event, Origin } from "@deepburrow/types";
+import { readEventStream } from "@burrowai/types";
+import type { Event, Origin } from "@burrowai/types";
 import { apiFetch } from "./api";
 
 type AskInput = {

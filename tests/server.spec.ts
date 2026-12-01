@@ -7,7 +7,7 @@ import { testApp, type TestApp } from "./app-harness.ts";
 let api: TestApp;
 
 test.beforeAll(async () => {
-  api = await testApp("deepburrow-server-");
+  api = await testApp("burrowai-server-");
 });
 
 // Starts an ask and returns the still-open response plus the pending node id.

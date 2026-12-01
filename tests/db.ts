@@ -5,7 +5,7 @@ import { seedDemo } from "./seed.ts";
 
 // Keep in sync with the webServer DATA_DIR in playwright.config.ts. Workspace
 // scripts run from apps/api, so DATA_DIR resolves under that package.
-export const TEST_DB_PATH = join(process.cwd(), "apps/api/data/test/deepburrow.db");
+export const TEST_DB_PATH = join(process.cwd(), "apps/api/data/test/burrowai.db");
 
 // Full reseed: fixtures are the only rows, so renames, deletes, positions and
 // settings from earlier specs cannot leak into the next one.

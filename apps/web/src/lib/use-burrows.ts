@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Burrow } from "@deepburrow/types";
+import type { Burrow } from "@burrowai/types";
 import { apiFetch } from "./api";
 
 type Write = { burrow: Burrow } | { error: string };
 
-const key = (userId: string) => `deepburrow:burrow:${userId}`;
+const key = (userId: string) => `burrowai:burrow:${userId}`;
 
 export const recallBurrow = (userId: string) => localStorage.getItem(key(userId));
 

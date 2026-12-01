@@ -1,6 +1,6 @@
 import "@xyflow/react/dist/style.css";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Coords, Node as BurrowNode, Preset, Viewport } from "@deepburrow/types";
+import type { Coords, Node as BurrowNode, Preset, Viewport } from "@burrowai/types";
 import {
   Background,
   MarkerType,

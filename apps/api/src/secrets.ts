@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { secret } from "./security.ts";
 
-const KEY = createHash("sha256").update(`deepburrow:provider:${secret}`).digest();
+const KEY = createHash("sha256").update(`burrowai:provider:${secret}`).digest();
 
 export function seal(value: string) {
   const iv = randomBytes(12);

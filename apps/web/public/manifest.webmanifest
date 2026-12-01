@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "DeepBurrow",
-  "short_name": "DeepBurrow",
+  "name": "BurrowAI",
+  "short_name": "BurrowAI",
   "description": "Branching deep dives on a cloud-synced research canvas.",
   "start_url": "/app",
   "scope": "/",

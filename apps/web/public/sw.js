@@ -1,4 +1,4 @@
-const CACHE = "deepburrow-v1";
+const CACHE = "burrowai-v1";
 const OFFLINE = "/offline.html";
 const SHELL = [OFFLINE, "/manifest.webmanifest", "/icon-192.png", "/apple-touch-icon.png"];
 
@@ -57,9 +57,9 @@ self.addEventListener("push", (event) => {
 
   event.waitUntil(
     (async () => {
-      await self.registration.showNotification(data.title ?? "DeepBurrow", {
+      await self.registration.showNotification(data.title ?? "BurrowAI", {
         body: data.body ?? "Your answer is ready.",
-        tag: data.testId ?? data.nodeId ?? "deepburrow",
+        tag: data.testId ?? data.nodeId ?? "burrowai",
         data: { url, testId: data.testId },
         icon: "/icon-192.png",
         badge: "/icon-192.png",

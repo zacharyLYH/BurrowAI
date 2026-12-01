@@ -2,11 +2,19 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Locator } from "@playwright/test";
 import { resetDemoBurrow } from "./db.ts";
-import { ask, cards, signIn } from "./helpers.ts";
+import { card, cards, drag, head, openDrawer, selectPassage, signIn } from "./helpers.ts";
 
 test.skip(process.env.WALKTHROUGH !== "1", "run npm run walkthrough");
 
 const PUBLIC_DIR = fileURLToPath(new URL("../apps/web/public/", import.meta.url));
+
+const QUESTION = "How does TCP congestion control work?";
+const PREDICTION = "I expect the window to grow because each ACK adds a segment.";
+const DRAWER_ASK = "Which congestion signal is most reliable?";
+const CHILD_ASK = "What breaks that assumption?";
+const PASSAGE_ASK = "Why does that matter here?";
+const PREDICT_ASK = "Which signal should I trust most?";
+const SEARCH = "congestion";
 
 const PROFILES = [
   {
@@ -57,18 +65,22 @@ for (const profile of PROFILES) {
     const started = Date.now();
     const cues: { at: number; text: string }[] = [];
     const cue = (text: string) => cues.push({ at: Date.now() - started, text });
-    const pause = (ms = 600) => page.waitForTimeout(ms);
+    const pause = (ms = 500) => page.waitForTimeout(ms);
 
     await signIn(page);
-    await page.goto("/app");
+    // Open the empty fixture burrow so the recording starts on a blank canvas.
+    await page.goto("/app?burrow=burrow_second");
     await expect(page.getByTestId("workspace")).toBeVisible();
-    await expect(cards(page)).toHaveCount(4);
+    await expect(page.getByTestId("empty-canvas")).toBeVisible();
     await page.evaluate(() => {
       document.documentElement.dataset.theme = "light";
     });
     await page.addStyleTag({
-      content:
-        "[data-walkthrough-pulse]{outline:3px solid #10b981;outline-offset:3px;border-radius:8px}",
+      content: `
+        [data-walkthrough-pulse]{outline:3px solid #10b981;outline-offset:3px;border-radius:8px}
+        .db-walkthrough-ripple{position:fixed;z-index:9999;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:9999px;background:rgb(16 185 129 / .35);border:1px solid rgb(16 185 129 / .6);pointer-events:none;animation:db-walkthrough-ripple 520ms ease-out forwards}
+        @keyframes db-walkthrough-ripple{from{transform:scale(.4);opacity:1}to{transform:scale(2.4);opacity:0}}
+      `,
     });
 
     const pulse = async (target: Locator) => {
@@ -76,96 +88,158 @@ for (const profile of PROFILES) {
       await pause(350);
       await target.evaluate((element) => element.removeAttribute("data-walkthrough-pulse"));
     };
+    const rippleAt = async (x: number, y: number) => {
+      await page.evaluate(
+        ({ x, y }) => {
+          const dot = document.createElement("div");
+          dot.className = "db-walkthrough-ripple";
+          dot.style.left = `${x}px`;
+          dot.style.top = `${y}px`;
+          document.body.appendChild(dot);
+          window.setTimeout(() => dot.remove(), 600);
+        },
+        { x, y },
+      );
+      await pause(120);
+    };
     const click = async (target: Locator) => {
-      await pulse(target);
+      const box = await target.boundingBox();
+      if (box) await rippleAt(box.x + box.width / 2, box.y + box.height / 2);
       await target.click();
     };
     const fitted = async () => {
       await click(page.getByRole("button", { name: "Fit" }));
       await pause(500);
     };
-    const focus = async (query: string) => {
-      await click(page.getByTestId("open-palette"));
-      await page.getByTestId("palette-input").fill(query);
-      await expect(page.getByTestId("palette-row-0")).toBeVisible();
-      await click(page.getByTestId("palette-row-0"));
-      await expect(page.getByTestId("palette")).toHaveCount(0);
-      await pause(600);
+    const nudge = async (id: string, dy: number) => {
+      const from = await head(page, id);
+      await rippleAt(from.x, from.y);
+      await drag(page, from, 0, dy);
+      await pause(500);
     };
     const answered = (target: Locator) =>
       expect(target).toHaveAttribute("data-status", "answered", { timeout: 20_000 });
-
-    // Default framing is the whole viewport, not a zoomed-in corner.
-    await fitted();
-    cue("DeepBurrow: deep dives branch");
-    await pause(500);
-
-    cue("Start a new burrow");
-    if (profile.isMobile) {
+    const openSidebar = async () => {
+      if (!profile.isMobile) return;
       await click(page.getByTestId("open-burrows"));
       await expect(page.getByRole("dialog", { name: "Burrows" })).toBeVisible();
-      await pause(400);
-    }
-    await click(page.getByTestId("new-burrow"));
+    };
+    const closeSidebar = async () => {
+      if (!profile.isMobile) return;
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: "Burrows" })).toHaveCount(0);
+    };
+
+    cue("Start from a blank canvas");
+    await pause(900);
+
+    cue("Ask a question to start a burrow");
+    await click(page.getByTestId("empty-new-burrow"));
     await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
-    await pause(400);
-    await page.getByTestId("new-burrow-input").fill("How does TCP congestion control work?");
-    await pause(400);
+    await page.getByTestId("new-burrow-input").fill(QUESTION);
+    await pause(800);
     await click(page.getByTestId("new-burrow-submit"));
 
-    cue("The first answer streams into the root card");
+    cue("The answer streams into the root card");
     await expect(cards(page)).toHaveCount(1);
     const root = cards(page).last();
     await expect(root).toHaveAttribute("data-status", "pending");
-    await expect(root.locator('[data-testid^="body-"]')).toContainText("Researching…");
     await answered(root);
     const rootId = await idOf(root);
-    await pause(900);
-    await fitted();
-
-    cue("Ask again from the root");
-    await focus("How does TCP congestion control work?");
-    const second = await ask(page, "Why does slow start double per RTT?", rootId);
-    await expect(second.locator('[data-testid^="progress-"]')).toContainText("Writing the answer…");
-    await answered(second);
     await pause(700);
     await fitted();
 
-    cue("Branch a second time");
-    await focus("How does TCP congestion control work?");
-    const third = await ask(page, "When does CUBIC beat Reno?", rootId);
-    await answered(third);
+    cue("Branch in any direction");
+    const firstInput = await openDrawer(card(page, rootId));
+    await firstInput.fill(DRAWER_ASK);
+    await pause(900);
+    await firstInput.press("Enter");
+    await expect(cards(page)).toHaveCount(2);
+    const first = cards(page).last();
+    await answered(first);
+    const firstId = await idOf(first);
+    await pause(500);
+
+    cue("Drag cards to arrange the tree");
+    await nudge(firstId, -280);
+    await fitted();
+
+    cue("Chips suggest the next follow-up");
+    await click(page.getByTestId(`chip-${rootId}-0`));
+    const chipInput = page.getByTestId(`drawer-input-${rootId}`);
+    await expect(chipInput).toBeFocused();
+    await pause(900);
+    await chipInput.press("Enter");
+    await expect(cards(page)).toHaveCount(3);
+    const chip = cards(page).last();
+    await answered(chip);
+    const chipId = await idOf(chip);
+    await pause(400);
+    await nudge(chipId, 280);
+    await fitted();
+
+    cue("Follow up from a child card");
+    const childInput = await openDrawer(card(page, firstId));
+    await childInput.fill(CHILD_ASK);
+    await pause(900);
+    await childInput.press("Enter");
+    await expect(cards(page)).toHaveCount(4);
+    await answered(cards(page).last());
+    await pause(500);
+    await fitted();
+
+    cue("Select any passage to ask about it");
+    await selectPassage(page, rootId, 36);
+    await expect(page.getByTestId("ask-popover")).toBeVisible();
     await pause(700);
-    await fitted();
+    await page.getByTestId("ask-input").fill(PASSAGE_ASK);
+    await pause(900);
+    await click(page.getByTestId("ask-submit"));
+    await expect(cards(page)).toHaveCount(5);
+    await answered(cards(page).last());
+    await pause(500);
 
-    cue("Ask from a child card");
-    await focus("Why does slow start double per RTT?");
-    const childId = await idOf(second);
-    const rich = await ask(page, "Explain congestion signals with a diagram and math", childId);
-    await answered(rich);
-    const body = rich.locator('[data-testid^="body-"]');
-    await body.evaluate((element) => element.scrollTo({ top: 0 }));
+    cue("One root, many branches");
+    await fitted();
     await pause(900);
 
-    cue("Scroll inside a long answer");
-    await rich.locator(".katex-display").first().scrollIntoViewIfNeeded();
-    await pause(900);
+    cue("Every burrow stays in the sidebar");
+    await openSidebar();
+    await pulse(page.getByTestId("burrow-list"));
+    await pause(1400);
+    await closeSidebar();
+    await pause(300);
 
-    cue("KaTeX and Mermaid render as you scroll");
-    await rich.locator(".db-mermaid").scrollIntoViewIfNeeded();
-    await pause(1200);
+    cue("⌘K searches every card by a word");
+    await click(page.getByTestId("open-palette"));
+    await page.getByTestId("palette-input").fill(SEARCH);
+    await expect(page.getByTestId("palette-row-0")).toBeVisible();
+    await pause(1100);
+    await click(page.getByTestId("palette-row-0"));
+    await expect(page.getByTestId("palette")).toHaveCount(0);
+    await pause(800);
 
-    cue("Back to the whole tree");
-    await fitted();
-    // End on the diagram so the poster does not include the inert raw-HTML sample
-    // that the rich test answer carries below it.
-    await body.evaluate((element) => {
-      const diagram = element.querySelector(".db-mermaid");
-      if (!diagram) return;
-      element.scrollTop +=
-        diagram.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom;
-    });
-    await pause(1500);
+    cue("Optional: predict before you read");
+    const predictionInput = await openDrawer(card(page, rootId));
+    await predictionInput.fill(PREDICT_ASK);
+    await pause(700);
+    await click(page.getByTestId(`drawer-prediction-${rootId}-toggle`));
+    await page.getByTestId(`drawer-prediction-${rootId}`).fill(PREDICTION);
+    await pause(1000);
+    await predictionInput.press("Enter");
+    await expect(cards(page)).toHaveCount(6);
+    const predicted = cards(page).last();
+    await answered(predicted);
+    const predictedId = await idOf(predicted);
+    await pause(500);
+
+    cue("Your prediction is compared with the answer");
+    await click(page.getByTestId(`prediction-toggle-${predictedId}`));
+    await expect(page.getByTestId(`prediction-gap-${predictedId}`)).toContainText(
+      "Your prediction got the main idea",
+      { timeout: 20_000 },
+    );
+    await pause(2000);
 
     const stem = `walkthrough-${profile.name}`;
     await page.screenshot({ path: `${PUBLIC_DIR}${stem}-poster.png` });

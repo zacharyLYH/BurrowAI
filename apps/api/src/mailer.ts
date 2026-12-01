@@ -123,11 +123,11 @@ export async function sendLoginCode(to: string, code: string) {
       [
         `From: ${config.from}`,
         `To: ${to}`,
-        "Subject: Your DeepBurrow code",
+        "Subject: Your BurrowAI code",
         "MIME-Version: 1.0",
         "Content-Type: text/plain; charset=utf-8",
         "",
-        `Your DeepBurrow code is ${code}. It expires shortly.`,
+        `Your BurrowAI code is ${code}. It expires shortly.`,
         ".",
       ].join("\r\n"),
     );

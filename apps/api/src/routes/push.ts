@@ -54,7 +54,7 @@ pushRoutes.post("/test", async (c) => {
   const testId = typeof body?.testId === "string" ? body.testId : randomUUID();
   await sendPush(
     c.get("userId"),
-    { title: "DeepBurrow", body: "Notifications are working.", testId },
+    { title: "BurrowAI", body: "Notifications are working.", testId },
     endpoint,
   );
   return c.json({ testId }, 202);

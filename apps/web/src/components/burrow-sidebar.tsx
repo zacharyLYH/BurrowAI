@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { TITLE_MAX, type Burrow } from "@deepburrow/types";
+import { TITLE_MAX, type Burrow } from "@burrowai/types";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,

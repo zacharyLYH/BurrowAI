@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { titleFromAsk } from "@deepburrow/types";
+import { titleFromAsk } from "@burrowai/types";
 import { useReactFlow } from "@xyflow/react";
 import { apiFetch, onAuthExpired, type Session } from "@/lib/api";
 import { AuthScreen } from "@/components/auth-screen";

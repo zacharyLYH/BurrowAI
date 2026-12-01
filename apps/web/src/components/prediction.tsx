@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import type { NodeStatus } from "@deepburrow/types";
+import type { NodeStatus } from "@burrowai/types";
 import { Markdown } from "@/components/markdown";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
@@ -81,7 +81,7 @@ export function PredictionField({
       contentClassName="pb-0"
     >
       <p className="mb-2 text-xs leading-snug text-muted-foreground">
-        Write what you expect. After the answer, DeepBurrow explains where your prediction was
+        Write what you expect. After the answer, BurrowAI explains where your prediction was
         close or off. It does not change the answer.
       </p>
       <label htmlFor={id} className="mb-1 block text-xs font-medium text-muted-foreground">

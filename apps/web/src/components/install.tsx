@@ -5,7 +5,7 @@ type InstallOs = "ios" | "android" | "other";
 export const INSTALL_STEPS: Record<InstallOs, ReactNode[]> = {
   ios: [
     <>
-      Open DeepBurrow in <strong>Safari</strong>.
+      Open BurrowAI in <strong>Safari</strong>.
     </>,
     <>
       Tap the <strong>Share</strong> icon in the toolbar.
@@ -16,7 +16,7 @@ export const INSTALL_STEPS: Record<InstallOs, ReactNode[]> = {
   ],
   android: [
     <>
-      Open DeepBurrow in <strong>Chrome</strong>.
+      Open BurrowAI in <strong>Chrome</strong>.
     </>,
     <>
       Tap the <strong>⋮</strong> menu in the address bar.
@@ -26,7 +26,7 @@ export const INSTALL_STEPS: Record<InstallOs, ReactNode[]> = {
     </>,
   ],
   other: [
-    <>Open DeepBurrow in a browser on your phone.</>,
+    <>Open BurrowAI in a browser on your phone.</>,
     <>
       Use <strong>Share → Add to Home Screen</strong> on iPhone or iPad, or the <strong>⋮</strong>{" "}
       menu on Android.

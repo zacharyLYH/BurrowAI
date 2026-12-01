@@ -76,7 +76,7 @@ export function Toolbar({
         <a
           href="/"
           data-testid="open-home"
-          aria-label="Back to DeepBurrow home"
+          aria-label="Back to BurrowAI home"
           title="Back to home"
           className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >

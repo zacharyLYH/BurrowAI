@@ -48,4 +48,4 @@ export async function sendPush(userId: string, payload: PushPayload, endpoint?: 
 }
 
 export const notifyCompletion = (userId: string, burrowId: string, nodeId: string) =>
-  sendPush(userId, { title: "DeepBurrow", body: "Your answer is ready.", burrowId, nodeId });
+  sendPush(userId, { title: "BurrowAI", body: "Your answer is ready.", burrowId, nodeId });

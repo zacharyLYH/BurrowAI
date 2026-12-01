@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
-const ISSUER = "deepburrow";
-const AUDIENCE = "deepburrow-access";
+const ISSUER = "burrowai";
+const AUDIENCE = "burrowai-access";
 
 export const secret = process.env.AUTH_SECRET ?? "dev-only-auth-secret-change-me-32-chars";
 if (secret.length < 32) throw new Error("AUTH_SECRET must be at least 32 characters");
@@ -10,7 +10,7 @@ if (process.env.NODE_ENV === "production" && !process.env.AUTH_SECRET) {
 }
 
 // Domain separation keeps this key from being reused for other HMACs.
-const signingKey = createHmac("sha256", secret).update(`deepburrow:${AUDIENCE}`).digest();
+const signingKey = createHmac("sha256", secret).update(`burrowai:${AUDIENCE}`).digest();
 
 export const ACCESS_TTL = 15 * 60;
 export const REFRESH_TTL = 30 * 24 * 60 * 60;
