@@ -142,12 +142,12 @@ test("search stops after three rounds, then the model answers without the tool",
   expect(metaOf(chunks).sources).toHaveLength(2);
 });
 
-test("no search provider answers directly without offering the tool", async () => {
+test("the research tool is offered even without a search provider", async () => {
   const { turns, providers } = script({ replies: [reply(ANSWER)] });
   const chunks = await run(providers);
 
   expect(turns).toHaveLength(1);
-  expect(turns[0].tools).toBeUndefined();
+  expect(turns[0].tools?.map((tool) => tool.function.name)).toEqual(["web_search"]);
   expect(progress(chunks)).toEqual(["Writing the answer…"]);
   expect(metaOf(chunks).sources).toEqual([]);
   expect(tokens(chunks)).toBe(BODY);

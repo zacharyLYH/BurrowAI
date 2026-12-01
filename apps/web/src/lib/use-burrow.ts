@@ -61,7 +61,12 @@ export function useBurrow(burrowId: string, initialFocusId?: string | null) {
         upsert(event.node);
         break;
       case "node.meta":
-        patch(id, { title: event.title, sources: event.sources, followups: event.followups });
+        patch(id, {
+          title: event.title,
+          sources: event.sources,
+          followups: event.followups,
+          attachments: event.attachments,
+        });
         break;
       case "node.progress":
         liveContent.progress(id, event.line);
@@ -116,14 +121,14 @@ export function useBurrow(burrowId: string, initialFocusId?: string | null) {
     track(() => id, controller, (onEvent) => run(controller.signal, onEvent));
   };
 
-  const ask = (parentId: string | null, origin: Origin, prediction?: string) => {
+  const ask = (parentId: string | null, origin: Origin, prediction?: string, files?: File[]) => {
     const asked = { ...origin, question: origin.question.trim() };
     const controller = new AbortController();
     let id: string | null = null;
 
     track(() => id, controller, (onEvent) =>
       askApi(
-        payload(asked, parentId, { burrowId, prediction }),
+        { ...payload(asked, parentId, { burrowId, prediction }), files },
         controller.signal,
         (event) => {
           // The first event is the stored row: adopt its id, then follow it.
@@ -138,9 +143,15 @@ export function useBurrow(burrowId: string, initialFocusId?: string | null) {
     );
   };
 
-  const followUp = (id: string, preset?: Preset, text?: string, prediction?: string) => {
+  const followUp = (
+    id: string,
+    preset?: Preset,
+    text?: string,
+    prediction?: string,
+    files?: File[],
+  ) => {
     if (!text?.trim() && !preset) return;
-    ask(id, { question: text ?? "", preset }, prediction);
+    ask(id, { question: text ?? "", preset }, prediction, files);
   };
 
   // Retrying reuses the row; the run's pending event restores its empty state.

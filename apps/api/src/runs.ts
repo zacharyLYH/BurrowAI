@@ -1,5 +1,6 @@
 import type { Event, Meta, Node } from "../../../packages/types/src/types.ts";
-import { lineage, putNode } from "./db.ts";
+import { assetManifest } from "./assets.ts";
+import { lineage, listAssets, putNode } from "./db.ts";
 import { buildGraph, type GraphChunk } from "./graph.ts";
 import type { ChatMessage } from "./llm.ts";
 import { GAP_PROMPT } from "./prompts.ts";
@@ -53,7 +54,12 @@ async function broadcast(run: Run, event: Event) {
 
 async function execute(run: Run, node: Node, ask: string) {
   const timer = setTimeout(() => run.abort.abort("timeout"), RUN_TIMEOUT_MS);
-  let meta: Meta = { title: node.title, sources: [], followups: [] };
+  let meta: Meta = {
+    title: node.title,
+    sources: [],
+    followups: [],
+    attachments: node.attachments,
+  };
   let answer = "";
   let gap = "";
 
@@ -82,7 +88,7 @@ async function execute(run: Run, node: Node, ask: string) {
     // placement, title or defaults.
     await broadcast(run, { nodeId: node.id, type: "node.pending", node });
 
-    const providers = agentProviders(run.userId);
+    const providers = agentProviders(run.userId, node.id);
     const graph = buildGraph(providers);
     // One stable session per turn: retries and the gap step reuse its cache.
     const sessionId = node.id;
@@ -91,6 +97,8 @@ async function execute(run: Run, node: Node, ask: string) {
         ask,
         sessionId,
         lineage: node.parentId ? clip(lineage(run.userId, node.parentId)) : "",
+        attachments: node.attachments,
+        assets: assetManifest(listAssets(run.userId, node.id)),
       },
       { streamMode: "custom", signal: run.abort.signal },
     );
@@ -100,7 +108,12 @@ async function execute(run: Run, node: Node, ask: string) {
       // too, so stop and timeout still cut the visible stream.
       ensureActive();
       if (chunk.type === "meta") {
-        meta = { title: chunk.title, sources: chunk.sources, followups: chunk.followups };
+        meta = {
+          title: chunk.title,
+          sources: chunk.sources,
+          followups: chunk.followups,
+          attachments: chunk.attachments,
+        };
         await broadcast(run, { nodeId: node.id, type: "node.meta", ...meta });
       } else if (chunk.type === "progress") {
         await broadcast(run, { nodeId: node.id, type: "node.progress", line: chunk.line });

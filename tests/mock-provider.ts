@@ -29,10 +29,22 @@ export type MockReply = (call: MockCall) => MockResult;
 export type MockProvider = {
   url: string;
   calls: MockCall[];
+  assetHits: string[];
   reset: () => void;
   setReply: (reply?: MockReply) => void;
   close: () => Promise<void>;
 };
+
+// Tiny real files: enough for magic-byte verification and a rendered thumbnail.
+export const PNG_BYTES = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+export const PDF_BYTES = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF");
+const HTML = Buffer.from("<!doctype html><title>Page</title><p>Read me</p>");
+
+export const assetUrl = (providerUrl: string, path: string) =>
+  new URL(path, providerUrl).href;
 
 export const MOCK_PROVIDER_PORT = 9393;
 export const MOCK_PROVIDER_URL = `http://127.0.0.1:${MOCK_PROVIDER_PORT}/v1`;
@@ -163,6 +175,7 @@ export async function startMockProvider(
 ): Promise<MockProvider> {
   const latency = options.latencyMs ?? Number(process.env.MOCK_LATENCY_MS ?? 500);
   const calls: MockCall[] = [];
+  const assetHits: string[] = [];
   const sockets = new Set<Socket>();
   let reply = defaultReply(latency);
 
@@ -170,6 +183,23 @@ export async function startMockProvider(
     if (request.url === "/health") {
       response.writeHead(200).end("ok");
       return;
+    }
+    if (request.method === "GET" && request.url) {
+      const file = {
+        "/asset.png": { bytes: PNG_BYTES, type: "image/png" },
+        "/doc.pdf": { bytes: PDF_BYTES, type: "application/pdf" },
+        "/fake.png": { bytes: HTML, type: "text/html; charset=utf-8" },
+        "/page": { bytes: HTML, type: "text/html; charset=utf-8" },
+      }[request.url];
+      if (file) {
+        assetHits.push(request.url);
+        response.writeHead(200, {
+          "content-type": file.type,
+          "content-length": String(file.bytes.length),
+        });
+        response.end(file.bytes);
+        return;
+      }
     }
     const body = JSON.parse(await readBody(request)) as {
       messages: MockMessage[];
@@ -225,8 +255,10 @@ export async function startMockProvider(
   return {
     url: `http://127.0.0.1:${port}/v1`,
     calls,
+    assetHits,
     reset: () => {
       calls.length = 0;
+      assetHits.length = 0;
     },
     setReply: (next) => {
       reply = next ?? defaultReply(latency);

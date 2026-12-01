@@ -1,9 +1,11 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type { Node as BurrowNode, Preset } from "@burrowai/types";
+import { AttachmentPicker } from "@/components/attach-dialog";
 import { PredictionField } from "@/components/prediction";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { presetFromKey } from "@/lib/settings";
+import { useAttachments } from "@/lib/use-attachments";
 import { usePredictionInput } from "@/lib/use-prediction";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +28,13 @@ type FollowUpDrawerProps = {
   open: boolean;
   card: RefObject<HTMLDivElement | null>;
   onOpenChange: (open: boolean) => void;
-  onFollowUp: (id: string, preset?: Preset, text?: string, prediction?: string) => void;
+  onFollowUp: (
+    id: string,
+    preset?: Preset,
+    text?: string,
+    prediction?: string,
+    files?: File[],
+  ) => void;
 };
 
 export function FollowUpDrawer({
@@ -42,6 +50,9 @@ export function FollowUpDrawer({
   const input = useRef<HTMLTextAreaElement>(null);
   const handle = useRef<HTMLButtonElement>(null);
   const prediction = usePredictionInput();
+  const attachments = useAttachments(() =>
+    requestAnimationFrame(() => input.current?.focus({ preventScroll: true })),
+  );
 
   useEffect(() => {
     autoGrow(input.current);
@@ -58,7 +69,8 @@ export function FollowUpDrawer({
 
   const submit = (preset?: Preset) => {
     if (!text.trim() && !preset) return;
-    onFollowUp(item.id, preset, text, prediction.submitValue);
+    onFollowUp(item.id, preset, text, prediction.submitValue, attachments.submitFiles);
+    attachments.clear();
     onTextChange("");
     prediction.reset();
     onOpenChange(false);
@@ -94,11 +106,15 @@ export function FollowUpDrawer({
               }
             }}
             onBlur={() => {
-              if (!text.trim() && !card.current?.matches(":hover")) onOpenChange(false);
+              // The picker dialog takes focus; the drawer stays underneath it.
+              if (!text.trim() && !attachments.dialogOpen && !card.current?.matches(":hover")) {
+                onOpenChange(false);
+              }
             }}
             placeholder="Ask follow-up"
             className="min-h-0 resize-none rounded-none border-0 bg-transparent px-2 py-1 text-sm leading-snug shadow-none focus-visible:ring-0"
           />
+          <AttachmentPicker scope={item.id} {...attachments.picker} className="mt-1" />
           <PredictionField
             prediction={prediction}
             testId={`drawer-prediction-${item.id}`}

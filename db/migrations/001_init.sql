@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS nodes (
   origin TEXT NOT NULL,
   sources TEXT NOT NULL DEFAULT '[]',
   followups TEXT NOT NULL DEFAULT '[]',
+  attachments TEXT NOT NULL DEFAULT '[]',
   prediction TEXT,
   gap TEXT,
   status TEXT NOT NULL DEFAULT 'pending',
@@ -62,6 +63,22 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
 );
 
 CREATE INDEX IF NOT EXISTS refresh_tokens_by_user ON refresh_tokens(user_id, expires_at);
+
+CREATE TABLE IF NOT EXISTS node_assets (
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data_base64 TEXT NOT NULL,
+  thumb_base64 TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE(node_id, url)
+);
+
+CREATE INDEX IF NOT EXISTS node_assets_by_node ON node_assets(node_id, created_at);
 
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   endpoint TEXT PRIMARY KEY,

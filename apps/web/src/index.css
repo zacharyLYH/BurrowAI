@@ -683,6 +683,38 @@
   border-color: color-mix(in oklch, var(--ring) 55%, var(--border));
 }
 
+/* ---------- attachment picker ---------- */
+
+.db-attach .filepond--root {
+  margin-bottom: 0;
+  color: var(--foreground);
+  font-family: inherit;
+}
+.db-attach .filepond--panel-root {
+  background: color-mix(in oklch, var(--muted) 55%, var(--card));
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+}
+.db-attach .filepond--drop-label {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.db-attach .filepond--label-action {
+  color: var(--foreground);
+  text-decoration-color: var(--border);
+}
+.db-attach .filepond--item-panel {
+  background: var(--card);
+}
+.db-attach .filepond--file-info-main {
+  color: var(--foreground);
+  font-size: 13px;
+}
+.db-attach .filepond--file-info-sub {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
 /* ---------- mobile ---------- */
 
 @media (max-width: 640px) {

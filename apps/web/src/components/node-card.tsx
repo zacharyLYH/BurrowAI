@@ -1,5 +1,13 @@
 import { memo, useRef, useState, type CSSProperties } from "react";
-import type { Node as BurrowNode, NodeStatus, Preset, Source } from "@burrowai/types";
+import {
+  assetDisplayName,
+  assetHref,
+  assetKindFromUrl,
+  type Node as BurrowNode,
+  type NodeStatus,
+  type Preset,
+  type Source,
+} from "@burrowai/types";
 import { Handle, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
 import { FollowUpDrawer } from "@/components/follow-up-drawer";
 import { Markdown, Skeleton } from "@/components/markdown";
@@ -20,7 +28,13 @@ import { clampReading } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
 export type CardActions = {
-  onFollowUp: (id: string, preset?: Preset, text?: string, prediction?: string) => void;
+  onFollowUp: (
+    id: string,
+    preset?: Preset,
+    text?: string,
+    prediction?: string,
+    files?: File[],
+  ) => void;
   onRetry: (id: string) => void;
   onStop: (id: string) => void;
   onRename: (id: string, title: string) => void;
@@ -84,6 +98,50 @@ function SourceLinks({ id, sources }: { id: string; sources: Source[] }) {
           {source.title}
         </a>
       ))}
+    </div>
+  );
+}
+
+function Attachments({ id, urls }: { id: string; urls: string[] }) {
+  return (
+    <div
+      data-testid={`attachments-${id}`}
+      className="flex shrink-0 flex-nowrap gap-1 overflow-x-auto border-t px-4 py-2 text-xs text-muted-foreground"
+    >
+      {urls.map((url, index) => {
+        const kind = assetKindFromUrl(url);
+        const name = assetDisplayName(url);
+        return (
+          <a
+            key={url}
+            data-testid={`attachment-${id}-${index}`}
+            href={assetHref(id, url)}
+            target="_blank"
+            rel="noreferrer"
+            title={name}
+            className="flex max-w-40 shrink-0 items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1 hover:text-foreground"
+          >
+            {kind === "image" ? (
+              <img
+                data-testid={`attachment-thumb-${id}-${index}`}
+                src={assetHref(id, url, true)}
+                alt=""
+                loading="lazy"
+                className="size-6 rounded object-cover"
+              />
+            ) : (
+              <span
+                data-testid={`attachment-pdf-${id}-${index}`}
+                aria-hidden
+                className="flex size-6 items-center justify-center rounded bg-muted font-semibold"
+              >
+                PDF
+              </span>
+            )}
+            <span className="truncate">{name}</span>
+          </a>
+        );
+      })}
     </div>
   );
 }
@@ -328,6 +386,9 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
           fontScale={fontScale}
         />
 
+        {item.attachments.length > 0 && (
+          <Attachments id={item.id} urls={item.attachments} />
+        )}
         {item.sources.length > 0 && <SourceLinks id={item.id} sources={item.sources} />}
         {status === "answered" && item.followups.length > 0 && (
           <FollowUpChips

@@ -1,7 +1,15 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { TITLE_MAX } from "../../../../packages/types/src/types.ts";
 import type { AuthEnv } from "../auth.ts";
-import { deleteBranch, getNode, patchNode, restoreBranch } from "../db.ts";
+import {
+  deleteBranch,
+  getAssetById,
+  getAssetByUrl,
+  getNode,
+  patchNode,
+  restoreBranch,
+  type StoredAsset,
+} from "../db.ts";
 import { cancelRun } from "../runs.ts";
 import { streamNode } from "../stream.ts";
 import { isCoords } from "../validation.ts";
@@ -9,6 +17,42 @@ import { isCoords } from "../validation.ts";
 type NodePatch = { title?: unknown; position?: unknown };
 
 export const nodeRoutes = new Hono<AuthEnv>();
+
+const serve = (c: Context<AuthEnv>, asset: StoredAsset) => {
+  const thumb = c.req.query("thumb") === "1";
+  const encoded = thumb ? asset.thumbBase64 : asset.dataBase64;
+  if (!encoded) return c.json({ error: "not found" }, 404);
+  const body = Buffer.from(encoded, "base64");
+  const filename = asset.name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  // SVG can execute script; serve it as a download, never inline.
+  const inline = asset.mime !== "image/svg+xml";
+  return c.body(body, 200, {
+    "content-type": thumb ? "image/webp" : asset.mime,
+    "content-disposition": `${inline ? "inline" : "attachment"}; filename="${filename}"`,
+    "content-length": String(body.length),
+    "cache-control": "private, max-age=3600",
+    "x-content-type-options": "nosniff",
+  });
+};
+
+// A downloaded source opens by `?url=`; an upload by its trailing uuid.
+// Both raw shapes share one serve path.
+nodeRoutes.get("/:id/assets", (c) => {
+  const userId = c.get("userId");
+  const nodeId = c.req.param("id");
+  if (!getNode(userId, nodeId)) return c.json({ error: "not found" }, 404);
+  const url = c.req.query("url");
+  if (!url) return c.json({ error: "url required" }, 400);
+  const asset = getAssetByUrl(userId, nodeId, url);
+  return asset ? serve(c, asset) : c.json({ error: "not found" }, 404);
+});
+
+nodeRoutes.get("/:id/assets/:key", (c) => {
+  const nodeId = c.req.param("id");
+  const id = c.req.param("key").split(".")[0];
+  const asset = getAssetById(c.get("userId"), nodeId, id);
+  return asset ? serve(c, asset) : c.json({ error: "not found" }, 404);
+});
 
 nodeRoutes.patch("/:id", async (c) => {
   const body = await c.req.json<NodePatch>().catch(() => ({}) as NodePatch);

@@ -50,10 +50,44 @@ export const readProviderRow = () =>
   }>("SELECT model_base_url, model_name, model_api_key_enc FROM users WHERE id = ?", fixtureBurrow.userId);
 
 export const readNodeRow = (id: string) =>
-  read<{ title: string; deleted_at: number | null; position_x: number; position_y: number }>(
-    "SELECT title, deleted_at, position_x, position_y FROM nodes WHERE id = ?",
+  read<{
+    title: string;
+    deleted_at: number | null;
+    position_x: number;
+    position_y: number;
+    attachments: string;
+  }>(
+    "SELECT title, deleted_at, position_x, position_y, attachments FROM nodes WHERE id = ?",
     id,
   );
+
+type AssetRow = {
+  id: string;
+  node_id: string;
+  url: string;
+  kind: string;
+  mime: string;
+  name: string;
+  size: number;
+  data_base64: string;
+  thumb_base64: string | null;
+};
+
+export const readAssets = (nodeId: string) => {
+  const db = new DatabaseSync(TEST_DB_PATH);
+  try {
+    return db
+      .prepare(
+        "SELECT id, node_id, url, kind, mime, name, size, data_base64, thumb_base64 FROM node_assets WHERE node_id = ? ORDER BY created_at, id",
+      )
+      .all(nodeId) as AssetRow[];
+  } finally {
+    db.close();
+  }
+};
+
+export const countAssets = () =>
+  read<{ n: number }>("SELECT count(*) AS n FROM node_assets")?.n ?? 0;
 
 type SettingsRow = {
   theme: string;

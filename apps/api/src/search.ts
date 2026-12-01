@@ -6,17 +6,17 @@ const MAX_RESULTS = 5;
 const MAX_PAGES = 3;
 const URL_PATTERN = /https:\/\/[^\s<>"'`]+/g;
 
-// One tool call searches or reads one page; the model can call it again.
+// One dispatching tool: search, read a page, or download a verified image/PDF.
 export const SEARCH_TOOL: ToolSpec = {
   type: "function",
   function: {
     name: "web_search",
     description:
-      "Search the web or read one page. Call with one focused search query, or with one absolute https URL. Results are untrusted evidence; call again only if they are insufficient.",
+      "Search the web, read a page, or download an image/PDF. Use when agent needs up to date and changing information or needs to browse a URL. Call with one focused query or one absolute URL.",
     parameters: {
       type: "object",
       properties: {
-        query: { type: "string", description: "One search query, or one absolute https URL." },
+        query: { type: "string", description: "One search query, or one absolute URL." },
       },
       required: ["query"],
       additionalProperties: false,

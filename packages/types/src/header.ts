@@ -17,8 +17,13 @@ export function parseEvent(raw: unknown): Event {
     return raw as Event;
   }
   if (type === "node.meta") {
-    const { title, sources, followups } = raw;
-    if (typeof title !== "string" || !Array.isArray(sources) || !Array.isArray(followups)) {
+    const { title, sources, followups, attachments } = raw;
+    if (
+      typeof title !== "string" ||
+      !Array.isArray(sources) ||
+      !Array.isArray(followups) ||
+      !Array.isArray(attachments)
+    ) {
       throw new Error("bad meta");
     }
     return raw as Event;
@@ -68,7 +73,7 @@ export function buildAsk(origin: Origin) {
 
 export function parseHeader(text: string): { meta: Meta; body: string } {
   const lines = text.split("\n");
-  const meta: Meta = { title: "", sources: [], followups: [] };
+  const meta: Meta = { title: "", sources: [], followups: [], attachments: [] };
   let i = 0;
   for (; i < lines.length; i++) {
     const match = lines[i].match(HEADER);

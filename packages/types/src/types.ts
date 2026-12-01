@@ -2,6 +2,19 @@ export type NodeStatus = "pending" | "answered" | "stopped" | "failed";
 
 export type Source = { title: string; url: string };
 
+export type AssetKind = "image" | "pdf";
+
+export type NodeAsset = {
+  id: string;
+  nodeId: string;
+  url: string;
+  kind: AssetKind;
+  mime: string;
+  name: string;
+  size: number;
+  createdAt: number;
+};
+
 export type Preset = { label: string; instruction: string };
 
 export type UserSettings = {
@@ -44,6 +57,7 @@ export type Node = {
   origin: Origin;
   sources: Source[];
   followups: string[];
+  attachments: string[];
   prediction?: string;
   gap?: string;
   status: NodeStatus;
@@ -53,7 +67,12 @@ export type Node = {
   updatedAt: number;
 };
 
-export type Meta = { title: string; sources: Source[]; followups: string[] };
+export type Meta = {
+  title: string;
+  sources: Source[];
+  followups: string[];
+  attachments: string[];
+};
 
 export type PushSubscription = { endpoint: string; p256dh: string; auth: string };
 

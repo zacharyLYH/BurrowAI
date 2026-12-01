@@ -1,19 +1,22 @@
 import { useState } from "react";
+import { AttachmentPicker } from "@/components/attach-dialog";
 import { PredictionField } from "@/components/prediction";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { useAttachments } from "@/lib/use-attachments";
 import { usePredictionInput } from "@/lib/use-prediction";
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreate: (question: string, prediction?: string) => Promise<string | null>;
+  onCreate: (question: string, prediction?: string, files?: File[]) => Promise<string | null>;
 };
 
 export function NewBurrowDialog({ open, onOpenChange, onCreate }: Props) {
   const [text, setText] = useState("");
   const prediction = usePredictionInput();
+  const attachments = useAttachments();
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -25,20 +28,40 @@ export function NewBurrowDialog({ open, onOpenChange, onCreate }: Props) {
     }
     setPending(true);
     setError("");
-    const failure = await onCreate(question, prediction.submitValue);
+    const failure = await onCreate(
+      question,
+      prediction.submitValue,
+      attachments.submitFiles,
+    );
     setPending(false);
     if (failure) {
       setError(failure);
       return;
     }
     setText("");
+    attachments.clear();
     prediction.reset();
     onOpenChange(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
-      <DialogContent data-testid="new-burrow-dialog" aria-describedby={undefined} aria-label="New burrow">
+      <DialogContent
+        data-testid="new-burrow-dialog"
+        aria-describedby={undefined}
+        aria-label="New burrow"
+        // The picker renders in its own portal, which counts as outside this
+        // dialog; keep this composer open while the picker is on top.
+        onInteractOutside={(event) => {
+          if (attachments.dialogOpen) event.preventDefault();
+        }}
+        onFocusOutside={(event) => {
+          if (attachments.dialogOpen) event.preventDefault();
+        }}
+        onEscapeKeyDown={(event) => {
+          if (attachments.dialogOpen) event.preventDefault();
+        }}
+      >
         <DialogTitle className="border-b px-4 py-3 text-sm font-semibold">New burrow</DialogTitle>
         <div className="space-y-3 p-4">
           <Textarea
@@ -56,6 +79,7 @@ export function NewBurrowDialog({ open, onOpenChange, onCreate }: Props) {
               }
             }}
           />
+          <AttachmentPicker scope="new-burrow" {...attachments.picker} />
           <PredictionField prediction={prediction} testId="new-burrow-prediction" />
           <p className="text-xs text-muted-foreground">Questions and links both work.</p>
           {error && (

@@ -247,7 +247,7 @@ test("a malformed answer is repaired using validator errors", async ({ page }) =
   if (meta?.type !== "node.meta") throw new Error("no meta");
   expect(meta.title).toBe("Additive increase and loss");
 
-  expect(provider.calls[0].tools).toBeUndefined();
+  expect(provider.calls[0].tools?.map((tool) => tool.function?.name)).toEqual(["web_search"]);
   const repair = provider.calls.at(-1);
   expect(repair?.messages.at(-1)?.content).toContain("Draft body.");
   expect(repair?.messages.at(-1)?.content).toContain("FOLLOWUPS must list 2–3 questions");

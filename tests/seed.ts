@@ -51,9 +51,9 @@ export function seedDemo(dataDir: string) {
 
     const insert = db.prepare(
       `INSERT INTO nodes
-         (id, burrow_id, parent_id, title, markdown, origin, sources, followups, status, error,
-          position_x, position_y, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments,
+          status, error, position_x, position_y, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const node of fixtureNodes) {
       insert.run(
@@ -65,6 +65,7 @@ export function seedDemo(dataDir: string) {
         JSON.stringify(node.origin),
         JSON.stringify(node.sources),
         JSON.stringify(node.followups),
+        JSON.stringify(node.attachments),
         node.status,
         node.error,
         node.position.x,

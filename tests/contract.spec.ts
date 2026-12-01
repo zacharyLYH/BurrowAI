@@ -52,7 +52,23 @@ test("schema applies and stores a fixture node", () => {
     (column) => column.name,
   );
   expect(columns).not.toContain("progress");
-  expect(columns).toEqual(expect.arrayContaining(["prediction", "gap"]));
+  expect(columns).toEqual(expect.arrayContaining(["prediction", "gap", "attachments"]));
+  // Assets belong to the node; deleting the node cascades to them.
+  const assetColumns = (db.prepare("PRAGMA table_info(node_assets)").all() as { name: string }[]).map(
+    (column) => column.name,
+  );
+  expect(assetColumns).toEqual(
+    expect.arrayContaining([
+      "node_id",
+      "url",
+      "kind",
+      "mime",
+      "name",
+      "size",
+      "data_base64",
+      "thumb_base64",
+    ]),
+  );
   db.close();
 });
 

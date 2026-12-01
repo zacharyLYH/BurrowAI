@@ -5,7 +5,9 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_VIEWPORT,
+  type AssetKind,
   type Burrow,
+  type NodeAsset,
   type Coords,
   type Node,
   type NodeStatus,
@@ -51,6 +53,7 @@ type NodeRow = {
   origin: string;
   sources: string;
   followups: string;
+  attachments: string;
   prediction: string | null;
   gap: string | null;
   status: NodeStatus;
@@ -66,7 +69,9 @@ type NodeRow = {
 const USER_COLUMNS = "id, email, created_at";
 const BURROW_COLUMNS = "id, user_id, title, viewport, created_at, updated_at";
 const NODE_COLUMNS =
-  "id, burrow_id, parent_id, title, markdown, origin, sources, followups, prediction, gap, status, error, position_x, position_y, deleted_at, created_at, updated_at";
+  "id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, status, error, position_x, position_y, deleted_at, created_at, updated_at";
+const ASSET_COLUMNS =
+  "id, node_id, url, kind, mime, name, size, data_base64, thumb_base64, created_at";
 
 export type User = { id: string; email: string };
 export type RefreshRecord = {
@@ -106,6 +111,7 @@ const toNode = (row: NodeRow): Node => ({
   origin: JSON.parse(row.origin) as Origin,
   sources: JSON.parse(row.sources) as Node["sources"],
   followups: JSON.parse(row.followups) as string[],
+  attachments: JSON.parse(row.attachments) as string[],
   ...(row.prediction ? { prediction: row.prediction } : {}),
   ...(row.gap ? { gap: row.gap } : {}),
   status: row.status,
@@ -164,12 +170,12 @@ export function primaryBurrow(userId: string): Burrow | null {
 }
 
 const upsertNode = db.prepare(
-  `INSERT INTO nodes (id, burrow_id, parent_id, title, markdown, origin, sources, followups, prediction, gap, status, error, position_x, position_y, created_at, updated_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `INSERT INTO nodes (id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, status, error, position_x, position_y, created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
    ON CONFLICT(id) DO UPDATE SET
      parent_id = excluded.parent_id, title = excluded.title, markdown = excluded.markdown,
      origin = excluded.origin, sources = excluded.sources, followups = excluded.followups,
-     prediction = excluded.prediction, gap = excluded.gap,
+     attachments = excluded.attachments, prediction = excluded.prediction, gap = excluded.gap,
      status = excluded.status, error = excluded.error,
      position_x = excluded.position_x, position_y = excluded.position_y,
      updated_at = excluded.updated_at`,
@@ -188,6 +194,7 @@ export function putNode(userId: string, node: Node) {
     JSON.stringify(node.origin),
     JSON.stringify(node.sources),
     JSON.stringify(node.followups),
+    JSON.stringify(node.attachments),
     node.prediction ?? null,
     node.gap ?? null,
     node.status,
@@ -227,6 +234,86 @@ export function getBurrow(userId: string, id: string): { burrow: Burrow; nodes: 
     )
     .all(burrow.id) as NodeRow[];
   return { burrow, nodes: nodes.map(toNode) };
+}
+
+type AssetRow = {
+  id: string;
+  node_id: string;
+  url: string;
+  kind: AssetKind;
+  mime: string;
+  name: string;
+  size: number;
+  data_base64: string;
+  thumb_base64: string | null;
+  created_at: number;
+};
+
+export type StoredAsset = NodeAsset & { dataBase64: string; thumbBase64: string | null };
+
+const toAsset = (row: AssetRow): StoredAsset => ({
+  id: row.id,
+  nodeId: row.node_id,
+  url: row.url,
+  kind: row.kind,
+  mime: row.mime,
+  name: row.name,
+  size: row.size,
+  createdAt: row.created_at,
+  dataBase64: row.data_base64,
+  thumbBase64: row.thumb_base64,
+});
+
+const ownedNode = "node_id IN (SELECT n.id FROM nodes n JOIN burrows b ON b.id = n.burrow_id WHERE b.user_id = ?)";
+const assetByUrl = db.prepare(`SELECT ${ASSET_COLUMNS} FROM node_assets WHERE node_id = ? AND url = ?`);
+const assetForUser = db.prepare(
+  `SELECT ${ASSET_COLUMNS} FROM node_assets WHERE node_id = ? AND url = ? AND ${ownedNode}`,
+);
+const assetByIdForUser = db.prepare(
+  `SELECT ${ASSET_COLUMNS} FROM node_assets WHERE node_id = ? AND id = ? AND ${ownedNode}`,
+);
+const assetRows = db.prepare(
+  `SELECT ${ASSET_COLUMNS} FROM node_assets WHERE node_id = ? AND ${ownedNode} ORDER BY created_at, id`,
+);
+const insertAssetRow = db.prepare(
+  `INSERT INTO node_assets
+     (id, node_id, url, kind, mime, name, size, data_base64, thumb_base64, created_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   ON CONFLICT(node_id, url) DO NOTHING`,
+);
+
+export function findAsset(nodeId: string, url: string): StoredAsset | null {
+  const row = assetByUrl.get(nodeId, url) as AssetRow | undefined;
+  return row ? toAsset(row) : null;
+}
+
+export function getAssetByUrl(userId: string, nodeId: string, url: string): StoredAsset | null {
+  const row = assetForUser.get(nodeId, url, userId) as AssetRow | undefined;
+  return row ? toAsset(row) : null;
+}
+
+export function getAssetById(userId: string, nodeId: string, id: string): StoredAsset | null {
+  const row = assetByIdForUser.get(nodeId, id, userId) as AssetRow | undefined;
+  return row ? toAsset(row) : null;
+}
+
+export function listAssets(userId: string, nodeId: string): NodeAsset[] {
+  return (assetRows.all(nodeId, userId) as AssetRow[]).map(toAsset);
+}
+
+export function insertAsset(asset: StoredAsset) {
+  insertAssetRow.run(
+    asset.id,
+    asset.nodeId,
+    asset.url,
+    asset.kind,
+    asset.mime,
+    asset.name,
+    asset.size,
+    asset.dataBase64,
+    asset.thumbBase64,
+    asset.createdAt,
+  );
 }
 
 export function listBurrows(userId: string): Burrow[] {
@@ -409,8 +496,16 @@ export function deleteBranch(userId: string, id: string): string[] | null {
     descendants.all(id, node.burrowId, node.burrowId) as { id: string }[]
   ).map((row) => row.id);
   const at = Date.now();
-  const soft = db.prepare("UPDATE nodes SET deleted_at = ? WHERE id = ? AND burrow_id = ?");
-  for (const nodeId of ids) soft.run(at, nodeId, node.burrowId);
+  // Assets are node-scoped: deleting the card deletes them. Undo restores the
+  // card without attachments, so a restored node never points at dead bytes.
+  const soft = db.prepare(
+    "UPDATE nodes SET deleted_at = ?, attachments = '[]' WHERE id = ? AND burrow_id = ?",
+  );
+  const dropAssets = db.prepare("DELETE FROM node_assets WHERE node_id = ?");
+  for (const nodeId of ids) {
+    dropAssets.run(nodeId);
+    soft.run(at, nodeId, node.burrowId);
+  }
   return ids;
 }
 

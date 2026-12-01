@@ -1,6 +1,8 @@
 import { Annotation, END, START, StateGraph, type LangGraphRunnableConfig } from "@langchain/langgraph";
+import { assetKindFromUrl } from "../../../packages/types/src/assets.ts";
 import { titleFromAsk } from "../../../packages/types/src/header.ts";
 import type { Meta, Source } from "../../../packages/types/src/types.ts";
+import type { AssetResult } from "./assets.ts";
 import type { ChatMessage, ChatReply, Model, ToolCall, ToolSpec } from "./llm.ts";
 import { REPAIR_PROMPT, SYSTEM_PROMPT } from "./prompts.ts";
 import { SEARCH_TOOL, sourcesFromMarkdown } from "./search.ts";
@@ -15,10 +17,12 @@ export type AgentProviders = {
   model: Model;
   // One call searches or reads one page; the tool can be invoked again.
   search?: (query: string, signal?: AbortSignal) => Promise<string>;
+  // The free curl path: verified images and PDFs, attached to the card.
+  asset?: (url: string, signal?: AbortSignal) => Promise<AssetResult>;
 };
 
 const MAX_REPAIRS = 2;
-const MAX_SEARCH_ROUNDS = 3;
+const MAX_RESEARCH_ROUNDS = 3;
 
 // Every channel replaces its value; defaults make extra state optional.
 const replace = <T>(defaultValue: () => T) => ({
@@ -37,8 +41,12 @@ const State = Annotation.Root({
   }),
   rounds: Annotation<number>(replace<number>(() => 0)),
   sources: Annotation<Source[]>(replace<Source[]>(() => [])),
+  attachments: Annotation<string[]>(replace<string[]>(() => [])),
+  assets: Annotation<string>(replace<string>(() => "")),
   answer: Annotation<string>(replace<string>(() => "")),
-  meta: Annotation<Meta>(replace<Meta>(() => ({ title: "", sources: [], followups: [] }))),
+  meta: Annotation<Meta>(
+    replace<Meta>(() => ({ title: "", sources: [], followups: [], attachments: [] })),
+  ),
   body: Annotation<string>(replace<string>(() => "")),
   errors: Annotation<string[]>(replace<string[]>(() => [])),
   repairs: Annotation<number>(replace<number>(() => 0)),
@@ -65,10 +73,15 @@ const complete = (
     ...(tools ? { tools } : {}),
   });
 
-// System prompt, root→node transcript, then the ask. Search results join the
-// conversation as tool messages.
+// System prompt plus the burrow's downloaded-asset manifest, root→node
+// transcript, then the ask. Search results join as tool messages.
 const withContext = (state: GraphState): ChatMessage[] => [
-  { role: "system", content: SYSTEM_PROMPT },
+  {
+    role: "system",
+    content: state.assets.trim()
+      ? `${SYSTEM_PROMPT}\n\nAttached assets (reference by URL):\n${state.assets}`
+      : SYSTEM_PROMPT,
+  },
   ...(state.lineage.trim() ? [{ role: "user" as const, content: state.lineage }] : []),
   { role: "user", content: state.ask },
 ];
@@ -93,7 +106,7 @@ const generateAnswer = (providers: AgentProviders) => async (
   // The first call seeds the conversation; later calls carry the tool history.
   const messages = state.messages.length ? state.messages : withContext(state);
   // The tool is on the first call and each round until the budget is spent.
-  const tools = providers.search && state.rounds < MAX_SEARCH_ROUNDS ? [SEARCH_TOOL] : undefined;
+  const tools = state.rounds < MAX_RESEARCH_ROUNDS ? [SEARCH_TOOL] : undefined;
   const reply: ChatReply = await complete(providers, messages, state, config, tools);
   // Seed the transcript once, then append only this assistant turn. A final
   // answer still lives in `answer`; only tool calls need to stay in history.
@@ -114,24 +127,48 @@ const generateAnswer = (providers: AgentProviders) => async (
   };
 };
 
-const webSearch = (providers: AgentProviders) => async (
+const research = (providers: AgentProviders) => async (
   state: GraphState,
   config: LangGraphRunnableConfig,
 ) => {
-  progress(config, "Searching the web…");
   const sources = new Map(state.sources.map((source) => [source.url, source]));
+  const attachments = new Set(state.attachments);
   const results: ChatMessage[] = [];
 
   const searchOne = async (call: ToolCall) => {
     const query = queryOf(call);
     if (!query) return "Search failed: the query was empty.";
+
+    const url = URL.canParse(query) ? new URL(query) : null;
+    if (url && providers.asset && assetKindFromUrl(query)) {
+      progress(config, "Downloading asset…");
+      try {
+        const result = await providers.asset(url.href, config.signal);
+        if (result.ok) {
+          const { asset } = result;
+          attachments.add(asset.url);
+          return `Downloaded ${asset.kind} “${asset.name}” (${asset.size} bytes): ${asset.url}`;
+        }
+        if (!result.fallback) {
+          progress(config, "Asset download failed; continuing.");
+          return `Asset download failed: ${result.reason}`;
+        }
+      } catch (error) {
+        // A cancelled run must still propagate its abort.
+        if (config.signal?.aborted) throw error;
+        progress(config, "Asset download failed; continuing.");
+        return "Asset download failed.";
+      }
+    }
+
+    if (!providers.search) return "No search provider is configured.";
+    progress(config, "Searching the web…");
     try {
-      const raw = await providers.search!(query, config.signal);
+      const raw = await providers.search(query, config.signal);
       if (!raw.trim()) return "No search results.";
       for (const source of sourcesFromMarkdown(raw)) sources.set(source.url, source);
       return raw;
     } catch (error) {
-      // A cancelled run must still propagate its abort.
       if (config.signal?.aborted) throw error;
       progress(config, "Search failed; continuing.");
       return "Search failed.";
@@ -143,7 +180,12 @@ const webSearch = (providers: AgentProviders) => async (
     results.push({ role: "tool", tool_call_id: call.id, content: await searchOne(call) });
   }
 
-  return { messages: results, sources: [...sources.values()], rounds: state.rounds + 1 };
+  return {
+    messages: results,
+    sources: [...sources.values()],
+    attachments: [...attachments],
+    rounds: state.rounds + 1,
+  };
 };
 
 const validate = () => async (state: GraphState) => {
@@ -159,6 +201,7 @@ const validate = () => async (state: GraphState) => {
       title: next.meta.title || state.meta.title,
       sources: next.meta.sources.length ? next.meta.sources : state.meta.sources,
       followups: next.meta.followups.length ? next.meta.followups : state.meta.followups,
+      attachments: state.attachments,
     },
     body: next.body.trim() ? next.body : state.body,
   };
@@ -181,12 +224,13 @@ const repairAnswer = (providers: AgentProviders) => async (
   return { answer: reply.content, repairs: state.repairs + 1 };
 };
 
-const streamAnswer = (providers: AgentProviders) => (state: GraphState, config: LangGraphRunnableConfig) => {
+const streamAnswer = () => (state: GraphState, config: LangGraphRunnableConfig) => {
   emit(config, {
     type: "meta",
     title: state.meta.title.trim() || titleFromAsk(state.ask),
-    sources: providers.search ? state.sources : state.meta.sources,
+    sources: state.sources.length ? state.sources : state.meta.sources,
     followups: state.meta.followups,
+    attachments: state.attachments,
   });
   // A body is the only streamable output; headers alone are a failed run.
   if (!state.body.trim()) throw new Error("Empty answer");
@@ -195,20 +239,19 @@ const streamAnswer = (providers: AgentProviders) => (state: GraphState, config: 
 };
 
 export function buildGraph(providers: AgentProviders) {
-  const afterGenerate =
-    (state: GraphState) =>
-      providers.search && pendingToolCalls(state).length > 0 && state.rounds < MAX_SEARCH_ROUNDS
-        ? "search"
-        : "validate";
+  const afterGenerate = (state: GraphState) =>
+    pendingToolCalls(state).length > 0 && state.rounds < MAX_RESEARCH_ROUNDS
+      ? "search"
+      : "validate";
   const afterValidate = (state: GraphState) =>
     state.errors.length === 0 || state.repairs >= MAX_REPAIRS ? "stream" : "repair";
 
   return new StateGraph(State)
     .addNode("generate", generateAnswer(providers))
-    .addNode("search", webSearch(providers))
+    .addNode("search", research(providers))
     .addNode("validate", validate())
     .addNode("repair", repairAnswer(providers))
-    .addNode("stream", streamAnswer(providers))
+    .addNode("stream", streamAnswer())
     .addEdge(START, "generate")
     .addConditionalEdges("generate", afterGenerate, { search: "search", validate: "validate" })
     .addEdge("search", "generate")

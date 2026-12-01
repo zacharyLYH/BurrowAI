@@ -3,6 +3,8 @@ import type { Context } from "hono";
 import { buildAsk, titleFromOrigin } from "../../../../packages/types/src/header.ts";
 import { NODE_STEP } from "../../../../packages/types/src/layout.ts";
 import type { Coords, Node, Origin } from "../../../../packages/types/src/types.ts";
+import { MAX_UPLOAD_FILES } from "../../../../packages/types/src/assets.ts";
+import { uploadAsset, uploadProblem, type UploadFile } from "../assets.ts";
 import type { AuthEnv } from "../auth.ts";
 import { getBurrow, getNode, primaryBurrow, putNode } from "../db.ts";
 import { startRun } from "../runs.ts";
@@ -17,6 +19,40 @@ type AskBody = {
   prediction?: string;
 };
 
+type AskInput = { body: AskBody; files: UploadFile[] };
+
+const fileOf = (value: unknown): File | null =>
+  typeof value === "object" && value !== null && "arrayBuffer" in value ? (value as File) : null;
+
+// A JSON ask is unchanged; an ask with attachments is multipart, with the
+// original body JSON in `payload` and the files as `files`.
+async function readAsk(c: Context<AuthEnv>): Promise<AskInput> {
+  if (!c.req.header("content-type")?.includes("multipart/form-data")) {
+    return { body: await c.req.json<AskBody>().catch(() => ({}) as AskBody), files: [] };
+  }
+  // `all` keeps every repeated `files` part; the default parser keeps only the last.
+  // `all` keeps every repeated `files` part; the default parser keeps only the last.
+  const form = await c.req.parseBody({ all: true });
+  // Hono types both shapes even with `all`, so accept the single and array forms.
+  const payload = Array.isArray(form.payload) ? form.payload[0] : form.payload;
+  let body: AskBody = {};
+  try {
+    body = typeof payload === "string" ? (JSON.parse(payload) as AskBody) : {};
+  } catch {
+    // An unusable payload fails later as a missing origin.
+  }
+  const raw = form.files === undefined ? [] : Array.isArray(form.files) ? form.files : [form.files];
+  const uploads = raw.map(fileOf).filter((file): file is File => file !== null);
+  const files = await Promise.all(
+    uploads.map(async (file) => ({
+      name: file.name,
+      mime: file.type.split(";")[0].trim().toLowerCase(),
+      bytes: Buffer.from(await file.arrayBuffer()),
+    })),
+  );
+  return { body, files };
+}
+
 // New cards append after the rightmost card on the parent's row, never on top
 // of a sibling; the client centers the result.
 const nextPosition = (nodes: Node[], parent: Node | null): Coords => {
@@ -30,7 +66,10 @@ const nextPosition = (nodes: Node[], parent: Node | null): Coords => {
 
 export async function ask(c: Context<AuthEnv>) {
   const userId = c.get("userId");
-  const body = await c.req.json<AskBody>().catch(() => ({}) as AskBody);
+  const { body, files } = await readAsk(c);
+  if (files.length > MAX_UPLOAD_FILES) {
+    return c.json({ error: `Attach at most ${MAX_UPLOAD_FILES} files.` }, 400);
+  }
   const existing = body.nodeId ? getNode(userId, body.nodeId) : null;
   if (body.nodeId && !existing) return c.json({ error: "node not found" }, 404);
 
@@ -53,9 +92,14 @@ export async function ask(c: Context<AuthEnv>) {
   if (!prompt.trim()) return c.json({ error: "ask required" }, 400);
   const requested = text(body.prediction);
   const prediction = existing?.prediction ?? (requested || undefined);
+  const id = existing?.id ?? randomUUID();
+
+  // Validate every file before storing any, so a rejected upload saves nothing.
+  const problem = files.map(uploadProblem).find((reason) => reason !== null);
+  if (problem) return c.json({ error: problem }, 400);
 
   const node: Node = {
-    id: existing?.id ?? randomUUID(),
+    id,
     burrowId,
     parentId,
     title: titleFromOrigin(origin),
@@ -63,6 +107,7 @@ export async function ask(c: Context<AuthEnv>) {
     origin,
     sources: [],
     followups: [],
+    attachments: existing?.attachments ?? [],
     ...(prediction ? { prediction } : {}),
     status: "pending",
     error: "",
@@ -70,7 +115,15 @@ export async function ask(c: Context<AuthEnv>) {
     createdAt: existing?.createdAt ?? Date.now(),
     updatedAt: Date.now(),
   };
+  // The asset rows reference the node, so the row lands first; uploads then
+  // extend the same node before its pending event is broadcast.
   putNode(userId, node);
+  if (files.length) {
+    const stored = await Promise.all(files.map((file) => uploadAsset(id, file)));
+    const urls = stored.flatMap((result) => (result.ok ? [result.asset.url] : []));
+    node.attachments = [...node.attachments, ...urls];
+    putNode(userId, node);
+  }
 
   return relay(c, userId, startRun(userId, node, prompt), node.id);
 }

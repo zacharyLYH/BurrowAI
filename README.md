@@ -11,14 +11,14 @@ Reference UX: `~/Desktop/rabbithole` (vanilla JS + esbuild). We keep its feel an
 - Cloud sync, editable system prompts, installable PWA.
 - Web app only. No MCP, `.rabbithole` export, PNG/SVG, or share links.
 - Agents and keys stay server-side. BYO search.
-- Input is a plain-text question. File uploads are not supported yet.
+- Input is a plain-text question, optionally with images or PDFs attached.
 - Answers may render GFM, tables, code, KaTeX and Mermaid. Raw HTML is inert.
 
 ## Flow
 
 1. Sign in with your email and a six-digit code. No password is used.
 2. Add an OpenAI-compatible model provider in Settings. If it is missing, a dismissible setup prompt appears; you can continue, but asks fail until a model key is configured. Search is optional and configured separately.
-3. Ask a question.
+3. Ask a question, optionally with images or PDFs.
 4. The backend agent researches; tool calls never reach the browser.
 5. The answer streams into a card with title, sources and follow-ups.
 6. Branch from the answer or a selection. Context is the lineage root→node, never siblings.
@@ -36,15 +36,15 @@ flowchart LR
 - **Entry.** An empty canvas offers a new-burrow action; the modal takes a question or link and opens the canvas on the pending root card.
 - **Burrows.** A collapsible sidebar lists the user's burrows; titles are unique per user.
 - **Asking.** Select text → popover with input and preset pills (`1–3`). The child keeps the selected passage as its reference; the pending card sits beside its source.
-- **Card.** Fixed head strip, the user's prompt as a Markdown quote, scrollable answer, sources, follow-up chips and a discreet follow-up button.
+- **Card.** Fixed head strip, the user's prompt as a Markdown quote, scrollable answer, an attachments strip, sources, follow-up chips and a discreet follow-up button.
 - **Presets.** Label + instruction, two sets (selection, follow-up), linkable.
-- **⌘K.** Search titles, origin questions and answers; run canvas commands.
+- **Attachments.** Both composers (new burrow and follow-up) share one file picker; uploads ride along the ask, verify, and render in the same strip as downloaded assets.
 - **Canvas.** Drag; cards size to their content. Positions and the camera live on the server, so a reload lands where you left it.
 - **Edit.** Rename inline; delete a branch and undo.
 - **Export.** Download the rendered canvas as a standalone HTML document; text stays selectable and links work without the app. A small inline script adds theme, text-size, zoom, and image-lightbox controls; the page remains readable with JS off.
 - **States.** `pending → answered | stopped | failed`. Failure keeps a reason and Retry; stopping keeps partial text.
 
-Notes, reactions, and file uploads are deferred and have no scheduled milestone.
+Notes and reactions are deferred and have no scheduled milestone.
 
 ## Answer contract
 
@@ -83,8 +83,11 @@ users(id, email, model_base_url, model_name, model_api_key_enc, search_base_url,
 refresh_tokens(id, user_id, token_hash, created_at, expires_at)
 push_subscriptions(endpoint, user_id, p256dh, auth, created_at)
 burrows(id, user_id, title)
-nodes(id, burrow_id, parent_id, title, markdown, origin, sources, followups, status, error, canvas, deleted_at)
+nodes(id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, status, error, canvas, deleted_at)
+node_assets(id, node_id, url, kind, mime, name, size, data_base64, thumb_base64, created_at)
 ```
+
+An asset is a verified image/PDF owned by one node; deleting the node deletes its assets. A download keeps its source URL as the key; an upload's key is its own endpoint URL (`/api/nodes/<nodeId>/assets/<uuid>`), so the card never needs a second identity. Both open through the same raw route, and SVG is served as an attachment.
 
 Every private query is scoped to the authenticated user's ID. Burrows are owned by one user, and node access is authorized through that ownership chain. Login uses one-time email codes; provider keys are encrypted at rest.
 

@@ -8,6 +8,7 @@ type AskInput = {
   burrowId?: string;
   origin: Origin;
   prediction?: string;
+  files?: File[];
 };
 
 async function readEvents(
@@ -19,10 +20,17 @@ async function readEvents(
 }
 
 export async function ask(input: AskInput, signal: AbortSignal, onEvent: (event: Event) => void) {
+  const { files, ...payload } = input;
+  // Uploads ride along the ask itself; a retry never re-sends them.
+  const form = files?.length ? new FormData() : null;
+  if (form) {
+    form.append("payload", JSON.stringify(payload));
+    for (const file of files ?? []) form.append("files", file, file.name);
+  }
   const response = await apiFetch("/api/ask", {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input),
+    headers: form ? undefined : { "content-type": "application/json" },
+    body: form ?? JSON.stringify(payload),
     signal,
   });
   await readEvents(response, onEvent);
