@@ -9,7 +9,9 @@ import { validateAnswer } from "./validate.ts";
 export type GraphChunk =
   | ({ type: "meta" } & Meta)
   | { type: "progress"; line: string }
-  | { type: "token"; text: string };
+  | { type: "token"; text: string }
+  // Debugging only: lands in the server log, never in the card.
+  | { type: "log"; event: string; fields?: Record<string, unknown> };
 
 export type AgentProviders = {
   model: Model;
@@ -185,12 +187,16 @@ const research = (providers: AgentProviders) => async (
   };
 };
 
-const validate = () => async (state: GraphState) => {
+const validate = () => async (state: GraphState, config: LangGraphRunnableConfig) => {
   const next = await validateAnswer(
     state.answer,
     new Set(state.sources.map((source) => source.url)),
     contextOf(state).isRoot,
   );
+  // Why a repair fired is the only way to tune the prompt later.
+  if (next.errors.length) {
+    emit(config, { type: "log", event: "validate.errors", fields: { errors: next.errors } });
+  }
   // Repairs may return nothing. Keep the last header and any usable body, so a
   // failed node still shows what it knew and the original can still answer.
   return {

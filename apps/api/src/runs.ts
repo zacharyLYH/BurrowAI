@@ -2,6 +2,7 @@ import type { Event, Meta, Node } from "@burrowai/types";
 import { lineageWithAssets, listStoredAssets, putNode } from "./db.ts";
 import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
 import type { ChatReply } from "./llm.ts";
+import { log, step } from "./log.ts";
 import { buildRequest, type PromptContext } from "./prompt.ts";
 import { agentProviders } from "./provider.ts";
 import { notifyCompletion } from "./push.ts";
@@ -14,6 +15,7 @@ type Subscriber = (event: Event) => Promise<void>;
 
 export type Run = {
   userId: string;
+  email: string;
   nodeId: string;
   abort: AbortController;
   subscribers: Set<Subscriber>;
@@ -34,6 +36,9 @@ async function broadcast(run: Run, event: Event) {
 }
 
 async function execute(run: Run, node: Node) {
+  const started = Date.now();
+  // Every line for this run carries the same tags.
+  const tags = { email: run.email, burrow: node.burrowId, node: node.id };
   const timer = setTimeout(() => run.abort.abort("timeout"), RUN_TIMEOUT_MS);
   let meta: Meta = {
     title: node.title,
@@ -43,6 +48,7 @@ async function execute(run: Run, node: Node) {
   };
   let answer = "";
   let gap = "";
+  let settled: { status: Node["status"]; error: string } = { status: "failed", error: "" };
   // The first prompt and the last answer's completion define lineage size.
   let firstPrompt: number | undefined;
   let lastAnswer: ChatReply["usage"];
@@ -59,6 +65,7 @@ async function execute(run: Run, node: Node) {
   };
 
   const settle = (status: Node["status"], error: string) => {
+    settled = { status, error };
     const storedGap = gap.trim();
     save(run.userId, node, {
       ...meta,
@@ -74,17 +81,51 @@ async function execute(run: Run, node: Node) {
     // The first event carries the stored row, so the client never guesses at
     // placement, title or defaults.
     await broadcast(run, { nodeId: node.id, type: "node.pending", node });
+    log("run.start", {
+      ...tags,
+      parent: node.parentId ?? "root",
+      kind: node.origin.selectedText?.trim() ? "passage" : node.origin.preset ? "preset" : "question",
+      prediction: Boolean(node.prediction),
+      attachments: node.attachments.length,
+    });
 
-    const base = agentProviders(run.userId, node.id);
+    const { model: complete, search, asset } = agentProviders(run.userId, node.id);
     const providers: AgentProviders = {
-      ...base,
       model: async (messages, options) => {
-        const reply = await base.model(messages, options);
-        // First prompt is the full lineage; the last call before meta is the answer.
-        if (calls++ === 0) firstPrompt = reply.usage?.promptTokens;
-        lastAnswer = reply.usage;
-        return reply;
+        const at = Date.now();
+        const call = ++calls;
+        try {
+          const reply = await complete(messages, options);
+          // First prompt is the full lineage; the last call before meta is the answer.
+          if (call === 1) firstPrompt = reply.usage?.promptTokens;
+          lastAnswer = reply.usage;
+          log("model.call", {
+            ...tags,
+            call,
+            ms: Date.now() - at,
+            tools: options?.tools?.length ?? 0,
+            prompt: reply.usage?.promptTokens,
+            completion: reply.usage?.completionTokens,
+            toolCalls: reply.toolCalls.length,
+          });
+          return reply;
+        } catch (error) {
+          log("model.call.failed", { ...tags, call, ms: Date.now() - at, error: reasonOf(error) });
+          throw error;
+        }
       },
+      ...(search
+        ? {
+            search: (query: string, signal?: AbortSignal) =>
+              step("search.call", { ...tags, query }, () => search(query, signal)),
+          }
+        : {}),
+      ...(asset
+        ? {
+            asset: (url: string, signal?: AbortSignal) =>
+              step("asset.fetch", { ...tags, url }, () => asset(url, signal)),
+          }
+        : {}),
     };
     const graph = buildGraph(providers);
     // One stable session per turn: retries and the gap step reuse its cache.
@@ -129,7 +170,10 @@ async function execute(run: Run, node: Node) {
         };
         await broadcast(run, { nodeId: node.id, type: "node.meta", ...meta });
       } else if (chunk.type === "progress") {
+        log("run.progress", { ...tags, line: chunk.line });
         await broadcast(run, { nodeId: node.id, type: "node.progress", line: chunk.line });
+      } else if (chunk.type === "log") {
+        log(chunk.event, { ...tags, ...chunk.fields });
       } else {
         answer += chunk.text;
         await emitPaced({ nodeId: node.id, type: "node.token", text: chunk.text });
@@ -170,12 +214,24 @@ async function execute(run: Run, node: Node) {
   } finally {
     clearTimeout(timer);
     if (activeRuns.get(node.id) === run) activeRuns.delete(node.id);
+    log("run.done", {
+      ...tags,
+      status: settled.status,
+      ms: Date.now() - started,
+      calls,
+      ctx: ctxTokens,
+      chars: answer.length,
+      sources: meta.sources.length,
+      followups: meta.followups.length,
+      error: settled.error,
+    });
   }
 }
 
-export function startRun(userId: string, node: Node): Run {
+export function startRun(userId: string, email: string, node: Node): Run {
   const run: Run = {
     userId,
+    email,
     nodeId: node.id,
     abort: new AbortController(),
     subscribers: new Set(),

@@ -17,7 +17,7 @@ import {
   verifyAccess,
 } from "./security.ts";
 
-export type AuthEnv = { Variables: { userId: string } };
+export type AuthEnv = { Variables: { userId: string; email: string } };
 export type AuthContext = Context<AuthEnv>;
 
 const ACCESS_COOKIE = "db_access";
@@ -153,6 +153,8 @@ export const guard: MiddlewareHandler<AuthEnv> = async (c, next) => {
   const user = claims ? getUser(claims.sub) : null;
   if (!user) return c.json({ error: "Unauthorized" }, 401);
   c.set("userId", user.id);
+  // Every log line is tagged with the email, so a run is never anonymous.
+  c.set("email", user.email);
   await next();
 };
 

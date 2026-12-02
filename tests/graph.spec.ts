@@ -199,6 +199,51 @@ test("a malformed answer is repaired before anything streams", async () => {
   expect(metaOf(chunks).title).toBe("Additive increase");
 });
 
+test("chatter is repaired before anything streams", async () => {
+  const chatty = [
+    "TITLE: Additive increase",
+    "FOLLOWUPS: How does loss cut the window? | Why probe every RTT?",
+    "",
+    "Let's break this down. Grow by one segment per RTT, halve on loss.",
+  ].join("\n");
+  const { turns, providers } = script({ replies: [reply(chatty)], fixes: [ANSWER] });
+  const chunks = await run(providers);
+
+  expect(turns).toHaveLength(2);
+  const repair = contentText(turns[1].messages.at(-1)?.content ?? "");
+  expect(repair).toContain("Prose opens with a windup");
+  expect(tokens(chunks)).toBe(BODY);
+});
+
+test("prose style is judged on the answer, never on code or quotes", async () => {
+  const body = (text: string) => `TITLE: x\nFOLLOWUPS: a? | b?\n\n${text}`;
+  const windup = async (text: string) => (await validateAnswer(body(text))).errors.join();
+
+  expect(await windup("Let's dive in. Grow by one segment per RTT.")).toContain("windup");
+  expect(await windup("Great question. Grow by one segment per RTT.")).toContain("windup");
+  expect(await windup("**Sure!** Grow by one segment per RTT.")).toContain("windup");
+  expect(await windup("In this answer I cover growth. Grow by one per RTT.")).toContain("windup");
+  expect(await windup("To understand why loss matters, watch the window.")).toContain("windup");
+  // The windup can trail a soft opener; the whole first paragraph is fair game.
+  expect(await windup("Congestion control is a signal problem. Here's how it works.")).toContain(
+    "windup",
+  );
+
+  // Filler and plain prose pass: the gate is about the opening, not word choice.
+  expect((await validateAnswer(body("It's important to note that halving costs."))).errors).toEqual([]);
+  expect((await validateAnswer(body("Grow by one segment per RTT, halve on loss."))).errors).toEqual([]);
+  expect(
+    (await validateAnswer(body("```js\n// let's dive in, here's the thing\n```\n\nGrow by one per RTT.")))
+      .errors,
+  ).toEqual([]);
+  expect(
+    (await validateAnswer(body("> Let's dive in.\n\nGrow by one segment per RTT, halve on loss."))).errors,
+  ).toEqual([]);
+  expect(
+    (await validateAnswer(body("## Signals\n\nLoss is the signal most stacks read."))).errors,
+  ).toEqual([]);
+});
+
 test("repair exhaustion keeps a usable body", async () => {
   const broken = ["TITLE: Draft", "", "Draft body."].join("\n");
   const { turns, providers } = script({ replies: [reply(broken)], fixes: [broken, broken] });

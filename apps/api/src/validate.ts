@@ -18,6 +18,40 @@ const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 const FENCES = /^```/gm;
 const WEB_URL = /^(https?:\/\/|\/)/;
 
+// Windups: the model clearing its throat instead of answering. Only its own
+// prose is judged — code, quotes and headings pass untouched.
+const WINDUP =
+  /^(let'?s|let us|let me|sure|certainly|of course|absolutely|indeed|great question|good question|nice question|excellent question|that'?s a (great|good|fair) question|here'?s|here is|here are|below is|below are|the following|in this (answer|response|section|post|article|guide|explanation)|i'?ll|i will|we'?ll|we will|you'?re asking|you are asking|you'?ve asked|the question (is|asks)|to answer (this|your|that)|to understand (this|that|why|how)|first,? let|before we|as (we|you) (know|may know)|as mentioned|happy to help|i'?d be happy|welcome|hello|hi there|thanks for|without further ado|buckle up|strap in|read on|keep reading|this is where it gets interesting|dive in|jump in)/i;
+
+const proseOf = (body: string) =>
+  body
+    .replace(/```[\s\S]*?```/g, "\n")
+    .replace(/`[^`\n]*`/g, " ")
+    .replace(/^\s*>.*$/gm, "")
+    .trim();
+
+// The first paragraph it wrote, headings aside, split into sentences: a windup
+// can trail a soft opener, so every sentence start in that paragraph counts.
+const opening = (text: string) => {
+  const block =
+    text
+      .split(/\n{2,}/)
+      .map((part) => part.trim())
+      .find((part) => part && !part.startsWith("#")) ?? "";
+  return block
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) => sentence.replace(/^[#>*\-+\d.|:_*~"'`\s]+/, ""))
+    .find((sentence) => WINDUP.test(sentence));
+};
+
+const styleErrors = (body: string) => {
+  const text = proseOf(body);
+  const windup = text ? opening(text) : undefined;
+  if (!windup) return [];
+  const said = windup.split(/\s+/).slice(0, 4).join(" ");
+  return [`Prose opens with a windup ("${said}"); state the answer in the first sentence`];
+};
+
 const flatten = (node: MdNode): MdNode[] =>
   (node.children ?? []).flatMap((child) => [child, ...flatten(child)]);
 
@@ -39,6 +73,7 @@ export async function validateAnswer(
   }
   if (!body.trim()) errors.push("Answer body is empty");
   if ((body.match(FENCES) ?? []).length % 2) errors.push("Unclosed code fence");
+  errors.push(...styleErrors(body));
 
   let tree: MdNode = { type: "root" };
   try {

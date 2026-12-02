@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { TITLE_MAX } from "@burrowai/types";
 import type { AuthEnv } from "../auth.ts";
 import { createBurrow, getBurrow, listBurrows, patchBurrow } from "../db.ts";
+import { log } from "../log.ts";
 import { isViewport, text } from "../validation.ts";
 
 export const burrowRoutes = new Hono<AuthEnv>();
@@ -33,6 +34,7 @@ burrowRoutes.post("/", async (c) => {
   if (!validTitle(title)) return c.json({ error: "Title must be 1–80 characters" }, 400);
   const result = guard(() => createBurrow(c.get("userId"), title));
   if ("duplicate" in result) return c.json({ error: DUPLICATE }, 409);
+  log("burrow.create", { email: c.get("email"), burrow: result.value.id, title });
   return c.json({ burrow: result.value }, 201);
 });
 

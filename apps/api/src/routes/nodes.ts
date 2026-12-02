@@ -11,6 +11,7 @@ import {
   type StoredAsset,
 } from "../db.ts";
 import { cancelRun } from "../runs.ts";
+import { log } from "../log.ts";
 import { streamNode } from "../stream.ts";
 import { isCoords, isSize } from "../validation.ts";
 
@@ -82,14 +83,18 @@ nodeRoutes.patch("/:id", async (c) => {
 
 nodeRoutes.delete("/:id", (c) => {
   const userId = c.get("userId");
-  const ids = deleteBranch(userId, c.req.param("id"));
+  const nodeId = c.req.param("id");
+  const ids = deleteBranch(userId, nodeId);
   if (!ids) return c.json({ error: "node not found" }, 404);
   for (const id of ids) cancelRun(userId, id);
+  log("node.delete", { email: c.get("email"), node: nodeId, branch: ids.length });
   return c.json({ ids });
 });
 
 nodeRoutes.post("/:id/restore", (c) => {
-  const ids = restoreBranch(c.get("userId"), c.req.param("id"));
+  const nodeId = c.req.param("id");
+  const ids = restoreBranch(c.get("userId"), nodeId);
+  if (ids.length) log("node.restore", { email: c.get("email"), node: nodeId, branch: ids.length });
   return ids.length ? c.json({ ids }) : c.json({ error: "not deleted" }, 404);
 });
 
@@ -97,7 +102,9 @@ nodeRoutes.get("/:id/stream", streamNode);
 
 nodeRoutes.post("/:id/cancel", (c) => {
   const userId = c.get("userId");
-  if (!getNode(userId, c.req.param("id"))) return c.json({ error: "node not found" }, 404);
-  cancelRun(userId, c.req.param("id"));
+  const nodeId = c.req.param("id");
+  if (!getNode(userId, nodeId)) return c.json({ error: "node not found" }, 404);
+  cancelRun(userId, nodeId);
+  log("node.cancel", { email: c.get("email"), node: nodeId });
   return c.json({ ok: true });
 });

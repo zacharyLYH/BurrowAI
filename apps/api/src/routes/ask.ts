@@ -12,6 +12,7 @@ import { uploadAsset, uploadProblem, type UploadFile } from "../assets.ts";
 import type { AuthEnv } from "../auth.ts";
 import { getBurrow, getNode, primaryBurrow, putNode } from "../db.ts";
 import { startRun } from "../runs.ts";
+import { log } from "../log.ts";
 import { relay } from "../stream.ts";
 import { text } from "../validation.ts";
 
@@ -102,6 +103,16 @@ export async function ask(c: Context<AuthEnv>) {
   const problem = files.map(uploadProblem).find((reason) => reason !== null);
   if (problem) return c.json({ error: problem }, 400);
 
+  log(existing ? "ask.retry" : "ask.new", {
+    email: c.get("email"),
+    burrow: burrowId,
+    node: id,
+    parent: parentId ?? "root",
+    kind: origin.selectedText?.trim() ? "passage" : origin.preset ? "preset" : "question",
+    prediction: Boolean(prediction),
+    files: files.length,
+  });
+
   const node: Node = {
     id,
     burrowId,
@@ -129,5 +140,5 @@ export async function ask(c: Context<AuthEnv>) {
     putNode(userId, node);
   }
 
-  return relay(c, userId, startRun(userId, node), node.id);
+  return relay(c, userId, startRun(userId, c.get("email"), node), node.id);
 }

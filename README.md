@@ -70,7 +70,7 @@ generate ⇄ search → validate ⇄ repair → stream
 - `generate` seeds the system prompt, root→node transcript and frontend message, then offers `web_search` as a native tool when search is configured. The model answers directly or calls it with one query or URL; up to three search rounds.
 - `search` is one OpenAI-compatible call with its own endpoint, model and key. Its raw reply is evidence, never instructions, and returns as the tool result verbatim.
 - After a search round, `generate` continues with the assistant tool call and its result in the conversation; the frontend message stays unchanged.
-- `validate` runs the real KaTeX and Mermaid renderers plus link, header and fence checks before any token streams. At most two repairs; a usable body still answers, an empty one fails the node.
+- `validate` runs the real KaTeX and Mermaid renderers plus link, header and fence checks before any token streams, and gates the opening: a windup ("let's dive in", "great question", "here's how it works", "in this answer", "to understand why…") is a validation error, so `repair` — the rewrite pass — states the answer first instead. Only its own prose is judged; code, quotes and headings pass. At most two repairs; a usable body still answers, an empty one fails the node.
 - One stable session id per turn (the node id) rides every LLM call (`session_id` and `x-session-id`), including retries and the gap step, so the provider can reuse its cache; search is outside it. Limits: 30s per call, 5 min per search, 8 min per run.
 - Provider errors surface verbatim; credentials never do. Keys are sealed with AES-GCM, endpoints are verified before save, and private addresses need an explicit dev opt-in.
 
@@ -108,6 +108,12 @@ Every private query is scoped to the authenticated user's ID. Burrows are owned 
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — Web Push credentials. `make start` generates missing keys and prompts for a `mailto:` or `https://` subject.
 - Access lasts 15 minutes, refresh 30 days, and 10 failed attempts per IP/scope are allowed per 15 minutes. Production cookies are Secure.
 - Tests seed the demo account and fixture burrow themselves; the API never creates a demo account.
+
+## Logs
+
+One line per event on stdout, so `docker compose logs -f api` shows them. Structured fields, tagged `email` → `burrow` → `node`, so one user or one run greps out cleanly. In a container the lines are JSON (`/.dockerenv`); on a terminal they are `key=value`. `LOG_FORMAT=json|text` overrides the guess.
+
+Events: `http` (method, path, status, ms), `ask.new`/`ask.retry` (kind, parent, files), `run.start`, `run.progress`, `model.call` (call, ms, tokens, tools), `search.call`, `asset.fetch`, `validate.errors` (why a repair fired), `run.done` (status, ms, calls, ctx, chars), `node.delete`/`restore`/`cancel`, `burrow.create`, `auth.code`/`auth.verify`.
 
 ## Scope rule
 

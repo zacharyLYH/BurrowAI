@@ -17,6 +17,7 @@ import {
   revokeRefreshToken,
 } from "../db.ts";
 import { consumeCode, discardCode, issueCode } from "../login-codes.ts";
+import { log } from "../log.ts";
 import { sendLoginCode } from "../mailer.ts";
 import { digestMatches } from "../security.ts";
 
@@ -37,6 +38,7 @@ authRoutes.post("/email", async (c) => {
 
   const code = issueCode(email);
   if (code) {
+    log("auth.code", { email });
     try {
       await sendLoginCode(email, code);
     } catch {
@@ -58,6 +60,7 @@ authRoutes.post("/verify", async (c) => {
   }
   const user = findUserByEmail(email) ?? createAccount(email);
   issueSession(c, user.id);
+  log("auth.verify", { email, user: user.id });
   return c.json(sessionPayload(user.id));
 });
 
