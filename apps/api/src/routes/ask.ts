@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import {
   MAX_UPLOAD_FILES,
   NODE_STEP,
+  originKind,
   titleFromOrigin,
   type Coords,
   type Node,
@@ -14,7 +15,7 @@ import { getBurrow, getNode, primaryBurrow, putNode } from "../db.ts";
 import { startRun } from "../runs.ts";
 import { log } from "../log.ts";
 import { relay } from "../stream.ts";
-import { text } from "../validation.ts";
+import { isOrigin, text } from "../validation.ts";
 
 type AskBody = {
   nodeId?: string;
@@ -91,7 +92,7 @@ export async function ask(c: Context<AuthEnv>) {
 
   // A new ask supplies the origin; a retry keeps the one already on the row.
   const origin = existing?.origin ?? body.origin;
-  if (!origin) return c.json({ error: "origin required" }, 400);
+  if (!origin || !isOrigin(origin)) return c.json({ error: "origin required" }, 400);
   if (!origin.question.trim() && !origin.preset?.instruction.trim()) {
     return c.json({ error: "ask required" }, 400);
   }
@@ -108,7 +109,7 @@ export async function ask(c: Context<AuthEnv>) {
     burrow: burrowId,
     node: id,
     parent: parentId ?? "root",
-    kind: origin.selectedText?.trim() ? "passage" : origin.preset ? "preset" : "question",
+    kind: originKind(origin),
     prediction: Boolean(prediction),
     files: files.length,
   });

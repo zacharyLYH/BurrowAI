@@ -386,4 +386,14 @@ test("the settings sheet verifies a model before saving", async ({ page }) => {
   await page.getByTestId("model-save").click();
   await expect(page.getByTestId("model-error")).toContainText("Invalid API key");
   await expect(page.getByTestId("model-status")).toHaveText("Registered");
+
+  // A blank key keeps the stored one, so only the changed fields are needed.
+  useReply(defaultReply());
+  await page.getByTestId("model-api-key").fill("");
+  await page.getByTestId("model-model").fill("mock/updated");
+  await page.getByTestId("model-save").click();
+  await expect(page.getByTestId("model-model")).toHaveValue("");
+  const stored = readProviderRow();
+  expect(stored?.model_name).toBe("mock/updated");
+  expect(stored?.model_api_key_enc).not.toBeNull();
 });

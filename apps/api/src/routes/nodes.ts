@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { TITLE_MAX, type Size } from "@burrowai/types";
+import type { Coords, Size } from "@burrowai/types";
 import type { AuthEnv } from "../auth.ts";
 import {
   deleteBranch,
@@ -13,7 +13,7 @@ import {
 import { cancelRun } from "../runs.ts";
 import { log } from "../log.ts";
 import { streamNode } from "../stream.ts";
-import { isCoords, isSize } from "../validation.ts";
+import { isCoords, isSize, text, TITLE_ERROR, validTitle } from "../validation.ts";
 
 type NodePatch = { title?: unknown; position?: unknown; size?: unknown };
 
@@ -39,12 +39,10 @@ const serve = (c: Context<AuthEnv>, asset: StoredAsset) => {
 // A downloaded source opens by `?url=`; an upload by its trailing uuid.
 // Both raw shapes share one serve path.
 nodeRoutes.get("/:id/assets", (c) => {
-  const userId = c.get("userId");
-  const nodeId = c.req.param("id");
-  if (!getNode(userId, nodeId)) return c.json({ error: "not found" }, 404);
   const url = c.req.query("url");
   if (!url) return c.json({ error: "url required" }, 400);
-  const asset = getAssetByUrl(userId, nodeId, url);
+  // Assets are scoped to the owner, so a foreign node is a 404.
+  const asset = getAssetByUrl(c.get("userId"), c.req.param("id"), url);
   return asset ? serve(c, asset) : c.json({ error: "not found" }, 404);
 });
 
@@ -57,12 +55,11 @@ nodeRoutes.get("/:id/assets/:key", (c) => {
 
 nodeRoutes.patch("/:id", async (c) => {
   const body = await c.req.json<NodePatch>().catch(() => ({}) as NodePatch);
-  const patch: { title?: string; position?: { x: number; y: number }; size?: Size } = {};
+  const patch: { title?: string; position?: Coords; size?: Size } = {};
 
   if (body.title !== undefined) {
-    const title = typeof body.title === "string" ? body.title.trim() : "";
-    if (!title) return c.json({ error: "title required" }, 400);
-    if (title.length > TITLE_MAX) return c.json({ error: "title too long" }, 400);
+    const title = text(body.title);
+    if (!validTitle(title)) return c.json({ error: TITLE_ERROR }, 400);
     patch.title = title;
   }
   if (body.position !== undefined) {

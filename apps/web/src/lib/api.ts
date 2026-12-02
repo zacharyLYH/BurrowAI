@@ -32,6 +32,14 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit, ret
   return apiFetch(input, init, false);
 }
 
+export function apiJson(path: string, method: "POST" | "PATCH" | "DELETE", body?: unknown) {
+  return apiFetch(`/api${path}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 export type Session = {
   user: { id: string; email: string };
   burrowId: string;

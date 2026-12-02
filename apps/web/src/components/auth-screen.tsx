@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type SubmitEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -33,7 +33,7 @@ export function AuthScreen({
   const [pending, setPending] = useState(false);
 
   // Login and account creation share this request; the server decides later.
-  const send = async (event?: React.FormEvent) => {
+  const send = async (event?: SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
     setPending(true);
     setError("");
@@ -52,7 +52,7 @@ export function AuthScreen({
     }
   };
 
-  const verify = async (event: React.FormEvent) => {
+  const verify = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setPending(true);
     setError("");

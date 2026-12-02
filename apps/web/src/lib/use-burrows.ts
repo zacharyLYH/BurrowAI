@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Burrow } from "@burrowai/types";
-import { apiFetch } from "./api";
+import { apiFetch, apiJson } from "./api";
 
 type Write = { burrow: Burrow } | { error: string };
 
@@ -16,11 +16,7 @@ const message = async (response: Response) =>
   `HTTP ${response.status}`;
 
 const write = async (path: string, method: "POST" | "PATCH", body: unknown): Promise<Write> => {
-  const response = await apiFetch(`/api${path}`, {
-    method,
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  const response = await apiJson(path, method, body);
   return response.ok
     ? { burrow: ((await response.json()) as { burrow: Burrow }).burrow }
     : { error: await message(response) };

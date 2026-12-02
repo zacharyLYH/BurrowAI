@@ -187,7 +187,7 @@ const research = (providers: AgentProviders) => async (
   };
 };
 
-const validate = () => async (state: GraphState, config: LangGraphRunnableConfig) => {
+const validate = async (state: GraphState, config: LangGraphRunnableConfig) => {
   const next = await validateAnswer(
     state.answer,
     new Set(state.sources.map((source) => source.url)),
@@ -226,7 +226,7 @@ const repairAnswer = (providers: AgentProviders) => async (
   return { answer: reply.content, repairs: state.repairs + 1 };
 };
 
-const streamAnswer = () => (state: GraphState, config: LangGraphRunnableConfig) => {
+const streamAnswer = (state: GraphState, config: LangGraphRunnableConfig) => {
   emit(config, {
     type: "meta",
     title: state.meta.title.trim() || state.fallbackTitle,
@@ -251,9 +251,9 @@ export function buildGraph(providers: AgentProviders) {
   return new StateGraph(State)
     .addNode("generate", generateAnswer(providers))
     .addNode("search", research(providers))
-    .addNode("validate", validate())
+    .addNode("validate", validate)
     .addNode("repair", repairAnswer(providers))
-    .addNode("stream", streamAnswer())
+    .addNode("stream", streamAnswer)
     .addEdge(START, "generate")
     .addConditionalEdges("generate", afterGenerate, { search: "search", validate: "validate" })
     .addEdge("search", "generate")

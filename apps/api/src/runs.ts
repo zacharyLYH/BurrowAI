@@ -1,4 +1,4 @@
-import type { Event, Meta, Node } from "@burrowai/types";
+import { originKind, type Event, type Meta, type Node } from "@burrowai/types";
 import { lineageWithAssets, listStoredAssets, putNode } from "./db.ts";
 import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
 import type { ChatReply } from "./llm.ts";
@@ -84,7 +84,7 @@ async function execute(run: Run, node: Node) {
     log("run.start", {
       ...tags,
       parent: node.parentId ?? "root",
-      kind: node.origin.selectedText?.trim() ? "passage" : node.origin.preset ? "preset" : "question",
+      kind: originKind(node.origin),
       prediction: Boolean(node.prediction),
       attachments: node.attachments.length,
     });

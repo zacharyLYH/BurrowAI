@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode, type SubmitEvent } from "react";
 import type { Preset, ProviderSummary } from "@burrowai/types";
 import {
   Accordion,
@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { INSTALL_STEPS, InstallSteps, detectInstallOs } from "@/components/install";
 import { PushSettings, type PushController } from "@/components/push";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiJson } from "@/lib/api";
 import {
   DEFAULT_PRESETS,
   MAX_READING,
@@ -28,7 +28,7 @@ const SURFACES: { value: Surface; label: string }[] = [
   { value: "followUp", label: "Follow-up" },
 ];
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="db-setting-row">
       <span className="db-setting-label">{label}</span>
@@ -141,7 +141,7 @@ const PROVIDER_FIELDS: {
 }[] = [
   { key: "baseUrl", testId: "base-url", type: "url", placeholder: "https://openrouter.ai/api/v1" },
   { key: "model", testId: "model", type: "text", placeholder: "Model name" },
-  { key: "apiKey", testId: "api-key", type: "password", placeholder: "API key" },
+  { key: "apiKey", testId: "api-key", type: "password", placeholder: "API key (leave blank to keep the saved one)" },
 ];
 
 // Model and search are separate providers: verify each with a small prompt,
@@ -157,16 +157,12 @@ function ProviderForm({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const save = async (event: React.FormEvent) => {
+  const save = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      const response = await apiFetch(`/api/settings/${kind}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(form),
-      });
+      const response = await apiJson(`/settings/${kind}`, "POST", form);
       const data = (await response.json().catch(() => ({}))) as {
         provider?: ProviderSummary;
         error?: string;
@@ -192,7 +188,7 @@ function ProviderForm({
           aria-label={`${kind} ${field.key}`}
           data-testid={`${kind}-${field.testId}`}
           type={field.type}
-          required
+          required={field.key !== "apiKey"}
           autoComplete={field.key === "apiKey" ? "off" : undefined}
           placeholder={field.placeholder}
           value={form[field.key]}

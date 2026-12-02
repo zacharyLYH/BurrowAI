@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import { MAX_ASSET_BYTES, MAX_UPLOAD_FILES } from "@burrowai/types";
 import { create, type FilePondFile, type FilePondOptions } from "filepond";
 import "filepond/dist/filepond.min.css";
@@ -54,8 +54,8 @@ function Paperclip({ className }: { className?: string }) {
 // symmetric setup and teardown, and pin the seed for the mount.
 function Uploader({ initial, onChange }: { initial: File[]; onChange: (files: File[]) => void }) {
   const host = useRef<HTMLDivElement>(null);
-  const change = useRef(onChange);
-  change.current = onChange;
+  // FilePond calls back from outside React; an Effect Event sees the latest prop.
+  const report = useEffectEvent(onChange);
   const seed = useRef(initial);
 
   useEffect(() => {
@@ -71,7 +71,7 @@ function Uploader({ initial, onChange }: { initial: File[]; onChange: (files: Fi
       credits: false,
       instantUpload: false,
       labelIdle: 'Drop images or PDFs here, or <span class="filepond--label-action">browse</span>',
-      onupdatefiles: (items) => change.current(items.flatMap(asFiles)),
+      onupdatefiles: (items) => report(items.flatMap(asFiles)),
     };
     const pond = create(input, options);
     return () => {

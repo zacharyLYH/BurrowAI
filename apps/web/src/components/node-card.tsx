@@ -286,8 +286,6 @@ function CardMenu({
   );
 }
 
-// Cards size to their content, so there is no frame to drag.
-
 // Data identity is stable per card, so memo only rerenders changed cards.
 export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>) {
   const { item, presets } = data;

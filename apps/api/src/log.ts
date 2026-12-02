@@ -6,7 +6,7 @@ const json =
   process.env.LOG_FORMAT === "json" ||
   (process.env.LOG_FORMAT !== "text" && existsSync("/.dockerenv"));
 
-export type LogFields = Record<string, unknown>;
+type LogFields = Record<string, unknown>;
 
 // Who the line is about comes first, so one email or burrow greps cleanly.
 const TAGS = ["email", "burrow", "node"];

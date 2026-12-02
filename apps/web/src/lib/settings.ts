@@ -1,5 +1,5 @@
 import type { Preset, UserSettings } from "@burrowai/types";
-import { apiFetch } from "./api";
+import { apiFetch, apiJson } from "./api";
 import { createStore, useStore } from "./store";
 
 export type Surface = "selection" | "followUp";
@@ -62,11 +62,7 @@ let pending: number | undefined;
 const persist = () => {
   window.clearTimeout(pending);
   pending = window.setTimeout(() => {
-    void apiFetch("/api/settings", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(settingsStore.get()),
-    });
+    void apiJson("/settings", "PATCH", settingsStore.get());
   }, 250);
 };
 

@@ -1,16 +1,12 @@
 import { Hono } from "hono";
-import { TITLE_MAX } from "@burrowai/types";
 import type { AuthEnv } from "../auth.ts";
 import { createBurrow, getBurrow, listBurrows, patchBurrow } from "../db.ts";
 import { log } from "../log.ts";
-import { isViewport, text } from "../validation.ts";
+import { isViewport, text, TITLE_ERROR, validTitle } from "../validation.ts";
 
 export const burrowRoutes = new Hono<AuthEnv>();
 
 const DUPLICATE = "A burrow with that title already exists";
-
-// Trimmed, 1–80 characters. An empty result means the field is unusable.
-const validTitle = (title: string) => title.length >= 1 && title.length <= TITLE_MAX;
 
 // The unique index is the one authority for title collisions.
 const guard = <T>(run: () => T): { value: T } | { duplicate: true } => {
@@ -31,7 +27,7 @@ burrowRoutes.get("/", (c) => c.json({ burrows: listBurrows(c.get("userId")) }));
 burrowRoutes.post("/", async (c) => {
   const body = await c.req.json<BurrowBody>().catch(() => ({}) as BurrowBody);
   const title = text(body.title);
-  if (!validTitle(title)) return c.json({ error: "Title must be 1–80 characters" }, 400);
+  if (!validTitle(title)) return c.json({ error: TITLE_ERROR }, 400);
   const result = guard(() => createBurrow(c.get("userId"), title));
   if ("duplicate" in result) return c.json({ error: DUPLICATE }, 409);
   log("burrow.create", { email: c.get("email"), burrow: result.value.id, title });
@@ -49,7 +45,7 @@ burrowRoutes.patch("/:id", async (c) => {
 
   if (body.title !== undefined) {
     const title = text(body.title);
-    if (!validTitle(title)) return c.json({ error: "Title must be 1–80 characters" }, 400);
+    if (!validTitle(title)) return c.json({ error: TITLE_ERROR }, 400);
     patch.title = title;
   }
   if (body.viewport !== undefined) {

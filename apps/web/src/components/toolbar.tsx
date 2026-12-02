@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -60,7 +61,7 @@ function Sep() {
 }
 
 // Every toolbar item carries a tooltip; aria-label stays for screen readers.
-function Tip({ label, children }: { label: string; children: React.ReactNode }) {
+function Tip({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>

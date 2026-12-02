@@ -1,6 +1,24 @@
-import type { Size, Viewport } from "@burrowai/types";
+import { TITLE_MAX, type Origin, type Size, type Viewport } from "@burrowai/types";
 
 export const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isString = (value: unknown) => typeof value === "string";
+
+// Request JSON is untrusted: check the one shape the agent reads, so a bad client
+// gets a 400 instead of a crash in the handler.
+export const isOrigin = (value: unknown): value is Origin =>
+  isRecord(value) &&
+  isString(value.question) &&
+  (value.selectedText === undefined || isString(value.selectedText)) &&
+  (value.preset === undefined ||
+    (isRecord(value.preset) && isString(value.preset.label) && isString(value.preset.instruction)));
+
+// One title rule for burrows and cards: trimmed, 1–TITLE_MAX characters.
+export const validTitle = (title: string) => title.length >= 1 && title.length <= TITLE_MAX;
+export const TITLE_ERROR = `Title must be 1–${TITLE_MAX} characters`;
 
 export const isCoords = (value: unknown): value is { x: number; y: number } => {
   if (typeof value !== "object" || value === null) return false;

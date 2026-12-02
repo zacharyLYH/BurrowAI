@@ -54,6 +54,13 @@ test("renders GFM, code, math, Mermaid and images", async ({ page }) => {
   // and the image below it shifts away from the pointer.
   await expect(card.locator(".db-mermaid svg")).toBeVisible();
 
+  const light = await card.locator(".db-mermaid svg").evaluate((svg) => svg.outerHTML);
+  await page.getByTestId("theme-toggle").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect
+    .poll(() => card.locator(".db-mermaid svg").evaluate((svg) => svg.outerHTML))
+    .not.toBe(light);
+
   // Image + lightbox
   const image = card.locator(".db-image img");
   await expect

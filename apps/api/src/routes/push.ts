@@ -32,7 +32,7 @@ pushRoutes.get("/status", (c) =>
 );
 
 pushRoutes.post("/subscription", async (c) => {
-  const subscription = subscriptionFrom(await c.req.json().catch(() => null));
+  const subscription = subscriptionFrom(await c.req.json<unknown>().catch(() => null));
   if (!subscription) return c.json({ error: "Invalid subscription" }, 400);
   savePushSubscription(c.get("userId"), subscription);
   return c.json({ ok: true }, 201);

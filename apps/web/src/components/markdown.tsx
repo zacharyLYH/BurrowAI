@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { Button } from "@/components/ui/button";
+import { useSettings } from "@/lib/settings";
 import { createStore, useStore } from "@/lib/store";
 
 function CopyButton({ text }: { text: string }) {
@@ -68,6 +69,7 @@ function CodeBlock({ lang, source }: { lang?: string; source: string }) {
 // Mermaid renders after mount; a broken fence keeps its source and one error line.
 function Mermaid({ source }: { source: string }) {
   const raw = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const theme = useSettings().theme;
   const [svg, setSvg] = useState("");
   const [error, setError] = useState("");
 
@@ -81,7 +83,7 @@ function Mermaid({ source }: { source: string }) {
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
-          theme: document.documentElement.dataset.theme === "dark" ? "dark" : "neutral",
+          theme: theme === "dark" ? "dark" : "neutral",
         });
         const out = await mermaid.render(`mmd${raw}`, source);
         if (live) setSvg(out.svg);
@@ -92,7 +94,7 @@ function Mermaid({ source }: { source: string }) {
     return () => {
       live = false;
     };
-  }, [source, raw]);
+  }, [source, raw, theme]);
 
   return (
     <div data-testid="mermaid">

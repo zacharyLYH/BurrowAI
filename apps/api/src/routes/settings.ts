@@ -2,8 +2,7 @@ import { Hono } from "hono";
 import type { ProviderSummary, UserSettings } from "@burrowai/types";
 import type { AuthContext, AuthEnv } from "../auth.ts";
 import {
-  readModelConfig,
-  readSearchConfig,
+  readProviderConfigs,
   readSettings,
   writeModelConfig,
   writeSearchConfig,
@@ -49,8 +48,8 @@ const verifyProvider = async (kind: "model" | "search", config: ProviderConfig) 
 
 const saveProvider = (kind: "model" | "search") => async (c: AuthContext) => {
   const userId = c.get("userId");
-  const stored = kind === "model" ? readModelConfig(userId) : readSearchConfig(userId);
-  const config = providerConfig(await c.req.json().catch(() => null), stored);
+  const stored = readProviderConfigs(userId)[kind];
+  const config = providerConfig(await c.req.json<unknown>().catch(() => null), stored);
   if (!config) return c.json({ error: "baseUrl, model and apiKey are required" }, 400);
 
   try {
@@ -68,10 +67,11 @@ const saveProvider = (kind: "model" | "search") => async (c: AuthContext) => {
 
 settingsRoutes.get("/", (c) => {
   const userId = c.get("userId");
+  const providers = readProviderConfigs(userId);
   return c.json({
     settings: readSettings(userId),
-    model: providerSummary(readModelConfig(userId)),
-    search: providerSummary(readSearchConfig(userId)),
+    model: providerSummary(providers.model),
+    search: providerSummary(providers.search),
   });
 });
 

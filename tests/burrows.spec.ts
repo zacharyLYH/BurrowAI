@@ -53,6 +53,27 @@ test("lists, starts a burrow, switches and remembers the selected burrow", async
   await page.reload();
   await expect(cards(page)).toHaveCount(1);
   await expect(row(page, "What is a signal?")).toHaveAttribute("aria-current", "page");
+
+  await page.goto("/app?burrow=burrow_second");
+  await expect(page.getByTestId("empty-canvas")).toBeVisible();
+  await row(page, fixtureBurrow.title).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await page.reload();
+  await expect(page.getByTestId("burrow-title")).toHaveText(fixtureBurrow.title);
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  expect(new URL(page.url()).searchParams.get("burrow")).toBeNull();
+});
+
+test("a first ask that fails keeps the current burrow and says so", async ({ page }) => {
+  await open(page);
+  await page.route("**/api/ask", (route) => route.fulfill({ status: 500, body: "boom" }));
+  await startBurrow(page, "Will this start?");
+
+  await expect(
+    page.getByText("The burrow was created, but its first answer could not start."),
+  ).toBeVisible();
+  await expect(page.getByTestId("burrow-title")).toHaveText(fixtureBurrow.title);
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
 });
 
 test("the first message is a root card in the new burrow", async ({ page }) => {

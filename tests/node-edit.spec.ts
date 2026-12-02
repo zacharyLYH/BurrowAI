@@ -36,6 +36,20 @@ test("delete removes the branch, undo restores it and its descendants", async ({
   await expect(card(page, "node_why")).toBeVisible();
 });
 
+test("a failed delete keeps the branch and says so", async ({ page }) => {
+  await open(page);
+  await page.route(`**/api/nodes/${rootId}`, (route) =>
+    route.request().method() === "DELETE"
+      ? route.fulfill({ status: 500, body: "boom" })
+      : route.continue(),
+  );
+  await menu(page, rootId);
+  await page.getByTestId(`delete-${rootId}`).click();
+
+  await expect(page.getByText("Could not delete the card.")).toBeVisible();
+  await expect(cards(page)).toHaveCount(4);
+});
+
 test("deleting a single child leaves the root in place", async ({ page }) => {
   await open(page);
   await menu(page, "node_why");

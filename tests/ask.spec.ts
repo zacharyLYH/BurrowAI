@@ -5,6 +5,8 @@ import {
   ask,
   baseCount,
   burrowNodes,
+  card,
+  cards,
   jump,
   mutatedCards,
   open,
@@ -149,6 +151,18 @@ test("load failure offers retry", async ({ page }) => {
   failing = false;
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(baseCount);
+});
+
+test("a follow-up that never starts says so", async ({ page }) => {
+  await open(page);
+  await page.route("**/api/ask", (route) => route.fulfill({ status: 500, body: "boom" }));
+
+  const input = await openDrawer(card(page, rootId));
+  await input.fill("Does this survive a server error?");
+  await input.press("Enter");
+
+  await expect(page.locator("[data-sonner-toast]")).toContainText("Could not start this answer");
+  await expect(cards(page)).toHaveCount(baseCount);
 });
 
 test("a follow-up chip fills the drawer, then submits a child", async ({ page }) => {

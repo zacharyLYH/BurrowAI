@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type SubmitEvent } from "react";
 import { TITLE_MAX, type Burrow } from "@burrowai/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -52,7 +52,7 @@ export function BurrowSidebar({
     if (isMobile) setOpenMobile(false);
   };
 
-  const submitRename = async (event: React.FormEvent) => {
+  const submitRename = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!renamingId) return;
     const title = renameDraft.trim();

@@ -1,5 +1,5 @@
 import "@xyflow/react/dist/style.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Coords, Node as BurrowNode, Preset, Viewport } from "@burrowai/types";
 import {
   Background,
@@ -34,12 +34,10 @@ export function Canvas({
   viewport,
   onReady,
 }: Props) {
+  // Coordinates are server-owned; the local copy only spans the drag itself.
   const [pos, setPos] = useState<Record<string, Coords>>({});
   // Clicking a card raises it, so a card resized over a sibling stays reachable.
   const [raisedId, setRaisedId] = useState<string | null>(null);
-  // Coordinates are server-owned; the local copy only spans the drag itself.
-  const posRef = useRef(pos);
-  posRef.current = pos;
 
   // Stored layout is the source of truth; drag only overrides it until release.
   useEffect(() => setPos({}), [nodes]);
@@ -51,20 +49,30 @@ export function Canvas({
   } | null>(null);
 
   // React Flow owns drag updates; the server owns the persisted position.
-  const onNodesChange = useCallback((changes: NodeChange<FlowNode<CardNodeData>>[]) => {
+  const onNodesChange = (changes: NodeChange<FlowNode<CardNodeData>>[]) => {
+    // Raising happens outside the updater below, which must stay pure: React
+    // may run an updater twice. A resize raises its card so it is never under
+    // a sibling once the box grows.
+    for (const change of changes) {
+      if (
+        (change.type === "select" && change.selected) ||
+        (change.type === "dimensions" && change.resizing)
+      ) {
+        setRaisedId(change.id);
+        break;
+      }
+    }
+
     setPos((current) => {
       let next: Record<string, Coords> | null = null;
       for (const change of changes) {
-        if (change.type === "select" && change.selected) setRaisedId(change.id);
-        // A resize raises its card, so the new box is never left under a sibling.
-        if (change.type === "dimensions" && change.resizing) setRaisedId(change.id);
         if (change.type !== "position" || !change.position) continue;
         next ??= { ...current };
         next[change.id] = change.position;
       }
       return next ?? current;
     });
-  }, []);
+  };
 
   const onNodeDragStart = (event: MouseEvent | TouchEvent, node: FlowNode<CardNodeData>) => {
     branch.current =
@@ -98,50 +106,44 @@ export function Canvas({
     branch.current = null;
     onMove(node.id, node.position);
     for (const id of active?.ids ?? []) {
-      const at = posRef.current[id];
+      const at = pos[id];
       if (at) onMove(id, at);
     }
   };
 
-  const known = new Set(nodes.map((node) => node.id));
+  // One data object per card, rebuilt only when its inputs change, so React
+  // Flow skips unchanged cards while the list or a drag re-renders.
+  const data = useMemo(() => {
+    const byId = new Map<string, CardNodeData>();
+    for (const item of nodes) byId.set(item.id, { item, presets, ...actions });
+    return byId;
+  }, [nodes, presets, actions]);
 
-  // Data identity is stable per card, so React Flow skips unchanged cards when
-  // the node list rebuilds for a drag or stream.
-  const cache = useRef(new Map<string, { actions: CardActions; data: CardNodeData }>());
-  for (const id of cache.current.keys()) if (!known.has(id)) cache.current.delete(id);
-  const dataFor = (item: BurrowNode): CardNodeData => {
-    const found = cache.current.get(item.id);
-    if (found?.actions === actions && found.data.item === item && found.data.presets === presets) {
-      return found.data;
-    }
-    const data: CardNodeData = { item, presets, ...actions };
-    cache.current.set(item.id, { actions, data });
-    return data;
-  };
-
-  const flowNodes = nodes.map((item): FlowNode<CardNodeData> => {
-    return {
-      id: item.id,
-      type: "card",
-      position: pos[item.id] ?? item.position,
-      // A resized card keeps its own box; an untouched one sizes to content.
-      style: {
-        width: item.size?.width ?? CARD_WIDTH,
-        height: item.size?.height,
-        zIndex: item.id === raisedId ? 1 : 0,
-      },
-      // Seed size: the camera and first paint have geometry before measurement.
-      measured: { width: CARD_WIDTH, height: CARD_HEIGHT },
-      initialWidth: CARD_WIDTH,
-      initialHeight: CARD_HEIGHT,
-      dragHandle: ".db-card-head",
-      data: dataFor(item),
-    };
-  });
+  const flowNodes = useMemo(
+    () =>
+      [...data.values()].map((entry): FlowNode<CardNodeData> => ({
+        id: entry.item.id,
+        type: "card",
+        position: pos[entry.item.id] ?? entry.item.position,
+        // A resized card keeps its own box; an untouched one sizes to content.
+        style: {
+          width: entry.item.size?.width ?? CARD_WIDTH,
+          height: entry.item.size?.height,
+          zIndex: entry.item.id === raisedId ? 1 : 0,
+        },
+        // Seed size: the camera and first paint have geometry before measurement.
+        measured: { width: CARD_WIDTH, height: CARD_HEIGHT },
+        initialWidth: CARD_WIDTH,
+        initialHeight: CARD_HEIGHT,
+        dragHandle: ".db-card-head",
+        data: entry,
+      })),
+    [data, pos, raisedId],
+  );
 
   const edges: Edge[] = nodes.flatMap((item) => {
     const parentId = item.parentId;
-    if (!parentId || !known.has(parentId)) return [];
+    if (!parentId || !data.has(parentId)) return [];
     return [
       {
         id: `${parentId}-${item.id}`,

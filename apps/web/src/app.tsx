@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { titleFromAsk } from "@burrowai/types";
 import { useReactFlow } from "@xyflow/react";
 import { apiFetch, onAuthExpired, type Session } from "@/lib/api";
@@ -33,7 +33,7 @@ import { ask as askApi } from "@/lib/stream";
 const FIT = { padding: 0.12, duration: 250 };
 type Overlay = "palette" | "settings" | "shortcuts";
 
-function Notice({ children }: { children: React.ReactNode }) {
+function Notice({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-dvh items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
       {children}
@@ -184,6 +184,8 @@ export function App({
       setCreated((current) => (current?.burrowId === id ? current : null));
       setSelectedId(id);
       rememberBurrow(session.user.id, id);
+      // A link chooses the entry; a deliberate pick replaces it.
+      window.history.replaceState({}, "", window.location.pathname);
     },
     [session.user.id],
   );
@@ -195,21 +197,23 @@ export function App({
     if ("error" in result) return result.error;
     const burrowId = result.burrow.id;
     const controller = new AbortController();
-    let nodeId = "";
-    await new Promise<void>((resolve) => {
+    const nodeId = await new Promise<string>((resolve) => {
       void askApi(
         { parentId: null, burrowId, origin: { question }, prediction, files },
         controller.signal,
         (event) => {
           if (event.type !== "node.pending") return;
-          nodeId = event.nodeId;
           controller.abort();
-          resolve();
+          resolve(event.nodeId);
         },
       )
         .catch(() => undefined)
-        .finally(resolve);
+        .finally(() => resolve(""));
     });
+    if (!nodeId) {
+      toast.error("The burrow was created, but its first answer could not start.");
+      return null;
+    }
     setCreated({ burrowId, nodeId });
     select(burrowId);
     return null;
@@ -227,6 +231,9 @@ export function App({
     );
   }
   if (!selected) return <Notice>No burrows yet.</Notice>;
+
+  // One focus target per mount: the card just created, else a deep-linked card.
+  const focus = created?.burrowId === selected.id ? created : deepLink;
 
   return (
     <div data-testid="app" className="h-dvh w-full overflow-hidden">
@@ -251,13 +258,7 @@ export function App({
             showModelPrompt={modelConfigured === false && !promptDismissed}
             onDismissPrompt={() => setPromptDismissed(true)}
             onModelSaved={() => setModelConfigured(true)}
-            initialFocusId={
-              selected.id === created?.burrowId
-                ? created.nodeId
-                : selected.id === deepLink.burrowId
-                  ? deepLink.nodeId
-                  : null
-            }
+            initialFocusId={focus.burrowId === selected.id ? focus.nodeId : null}
           />
         </SidebarInset>
         <NewBurrowDialog open={newOpen} onOpenChange={setNewOpen} onCreate={startBurrow} />
@@ -288,7 +289,7 @@ function Workspace({
   onModelSaved: () => void;
   initialFocusId: string | null;
 }) {
-  const burrow = useBurrow(burrowId, initialFocusId);
+  const burrow = useBurrow(burrowId, initialFocusId, (message) => toast.error(message));
   const settings = useSettings();
   const push = usePush();
   const { fitView, setCenter } = useReactFlow();

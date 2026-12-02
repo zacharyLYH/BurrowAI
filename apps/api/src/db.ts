@@ -159,7 +159,7 @@ export function createAccount(email: string): User {
       randomUUID(),
       id,
       "New burrow",
-      JSON.stringify({ x: 0, y: 0, zoom: 1 }),
+      JSON.stringify(DEFAULT_VIEWPORT),
       now,
       now,
     );
@@ -350,7 +350,9 @@ export function createBurrow(userId: string, title: string): Burrow {
   db.prepare(
     "INSERT INTO burrows (id, user_id, title, viewport, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).run(id, userId, title, JSON.stringify(DEFAULT_VIEWPORT), now, now);
-  return toBurrow(burrowRow(userId, id)!);
+  const row = burrowRow(userId, id);
+  if (!row) throw new Error("burrow was not created");
+  return toBurrow(row);
 }
 
 export function patchBurrow(
@@ -450,14 +452,16 @@ const configFrom = (
   }
 };
 
-export function readModelConfig(userId: string): ProviderConfig | null {
+// Both providers live on one row; every caller that needs either needs both.
+export function readProviderConfigs(userId: string): {
+  model: ProviderConfig | null;
+  search: ProviderConfig | null;
+} {
   const row = providerRow.get(userId) as ProviderRow | undefined;
-  return configFrom(row?.model_base_url, row?.model_name, sealedOf(row?.model_api_key_enc));
-}
-
-export function readSearchConfig(userId: string): ProviderConfig | null {
-  const row = providerRow.get(userId) as ProviderRow | undefined;
-  return configFrom(row?.search_base_url, row?.search_model, sealedOf(row?.search_api_key_enc));
+  return {
+    model: configFrom(row?.model_base_url, row?.model_name, sealedOf(row?.model_api_key_enc)),
+    search: configFrom(row?.search_base_url, row?.search_model, sealedOf(row?.search_api_key_enc)),
+  };
 }
 
 const writeModel = db.prepare(

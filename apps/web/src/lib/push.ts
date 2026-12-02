@@ -1,4 +1,4 @@
-import { apiFetch } from "./api";
+import { apiFetch, apiJson } from "./api";
 
 export type PushState = "loading" | "unsupported" | "off" | "on" | "blocked";
 
@@ -64,14 +64,10 @@ export async function enablePush() {
   if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) {
     throw new Error("Could not create a push subscription");
   }
-  const response = await apiFetch("/api/push/subscription", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      endpoint: json.endpoint,
-      p256dh: json.keys.p256dh,
-      auth: json.keys.auth,
-    }),
+  const response = await apiJson("/push/subscription", "POST", {
+    endpoint: json.endpoint,
+    p256dh: json.keys.p256dh,
+    auth: json.keys.auth,
   });
   if (!response.ok) throw new Error("Could not save this device");
 }
@@ -79,10 +75,9 @@ export async function enablePush() {
 export async function sendTestPush(testId: string) {
   const subscription = await currentSubscription();
   if (!subscription) throw new Error("Enable notifications on this device first");
-  const response = await apiFetch("/api/push/test", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ endpoint: subscription.endpoint, testId }),
+  const response = await apiJson("/push/test", "POST", {
+    endpoint: subscription.endpoint,
+    testId,
   });
   if (!response.ok) throw new Error("Could not send a test notification");
 }

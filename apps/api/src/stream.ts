@@ -10,19 +10,29 @@ const settled = (node: Node): Event => ({
   node,
 });
 
+// Subscribe for the life of the response; an aborted client unsubscribes early
+// and stops receiving writes.
 function attach(stream: SSEStreamingApi, run: Run) {
   const unsubscribe = subscribe(run, async (event) => {
+    if (stream.aborted) return;
     await stream.writeSSE({ data: JSON.stringify(event) });
   });
   stream.onAbort(unsubscribe);
+  return unsubscribe;
 }
 
 export const relay = (c: AuthContext, userId: string, run: Run, nodeId: string) =>
   streamSSE(c, async (stream) => {
-    attach(stream, run);
-    await run.done;
-    const node = getNode(userId, nodeId);
-    if (node) await stream.writeSSE({ data: JSON.stringify(settled(node)) });
+    const unsubscribe = attach(stream, run);
+    try {
+      await run.done;
+      const node = getNode(userId, nodeId);
+      if (node && !stream.aborted) {
+        await stream.writeSSE({ data: JSON.stringify(settled(node)) });
+      }
+    } finally {
+      unsubscribe();
+    }
   });
 
 export const streamNode = (c: AuthContext) => {

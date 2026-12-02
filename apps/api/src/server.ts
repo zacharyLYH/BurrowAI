@@ -1,5 +1,6 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
+import { pathToFileURL } from "node:url";
 import { guard, type AuthEnv } from "./auth.ts";
 import { log } from "./log.ts";
 import { ask } from "./routes/ask.ts";
@@ -33,7 +34,23 @@ app.route("/nodes", nodeRoutes);
 app.route("/push", pushRoutes);
 app.post("/ask", ask);
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// One place turns a thrown error into the same JSON shape the routes use. The
+// client gets a generic message; the detail goes to the log once.
+app.onError((error, c) => {
+  log("http.failed", {
+    email: c.get("email"),
+    method: c.req.method,
+    path: c.req.path,
+    error: error.message,
+  });
+  return c.json({ error: "Internal server error" }, 500);
+});
+
+// An unmatched path answers like every other not-found, not with plain text.
+app.notFound((c) => c.json({ error: "not found" }, 404));
+
+const entry = process.argv[1];
+if (entry && import.meta.url === pathToFileURL(entry).href) {
   const port = Number(process.env.PORT ?? 8787);
   serve({ fetch: app.fetch, port }, () => console.log(`api on http://localhost:${port}`));
 }

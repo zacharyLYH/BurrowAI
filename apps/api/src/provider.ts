@@ -1,15 +1,14 @@
 import { downloadAsset } from "./assets.ts";
-import { readModelConfig, readSearchConfig } from "./db.ts";
+import { readProviderConfigs } from "./db.ts";
 import type { AgentProviders } from "./graph.ts";
 import { chatCompletion } from "./llm.ts";
 import { searchWeb } from "./search.ts";
 
 export function agentProviders(userId: string, nodeId: string): AgentProviders {
-  const config = readModelConfig(userId);
-  if (!config) throw new Error("Model not configured. Add one in Settings.");
-  const search = readSearchConfig(userId);
+  const { model, search } = readProviderConfigs(userId);
+  if (!model) throw new Error("Model not configured. Add one in Settings.");
   return {
-    model: (messages, options) => chatCompletion(config, messages, options),
+    model: (messages, options) => chatCompletion(model, messages, options),
     search: search ? (query, signal) => searchWeb(search, query, signal) : undefined,
     asset: (url, signal) => downloadAsset(nodeId, url, signal),
   };
