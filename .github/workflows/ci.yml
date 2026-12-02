@@ -60,6 +60,11 @@ jobs:
       - name: Generate a temporary auth secret
         run: echo "AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
 
+      # Compose expects a local env file; CI supplies one instead of committing it.
+      - name: Create API env for Compose
+        run: |
+          printf 'AUTH_SECRET=%s\nAPP_ORIGIN=http://localhost:9994\n' "$AUTH_SECRET" > apps/api/.env
+
       - name: Build and start the stack
         run: docker compose up -d --build
 

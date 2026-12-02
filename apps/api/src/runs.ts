@@ -1,4 +1,4 @@
-import type { Event, Meta, Node } from "../../../packages/types/src/types.ts";
+import type { Event, Meta, Node } from "@burrowai/types";
 import { lineageWithAssets, listStoredAssets, putNode } from "./db.ts";
 import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
 import type { ChatReply } from "./llm.ts";

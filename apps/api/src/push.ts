@@ -1,5 +1,5 @@
 import { sendNotification, setVapidDetails } from "web-push";
-import type { PushPayload } from "../../../packages/types/src/types.ts";
+import type { PushPayload } from "@burrowai/types";
 import { deletePushSubscription, listPushSubscriptions } from "./db.ts";
 
 const publicKey = process.env.VAPID_PUBLIC_KEY;

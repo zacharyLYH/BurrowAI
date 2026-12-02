@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { fixtureNodes } from "../packages/types/src/fixtures.ts";
-import { CARD_WIDTH } from "../packages/types/src/layout.ts";
+import { fixtureNodes } from "./fixtures.ts";
+import { CARD_WIDTH } from "@burrowai/types";
 import { readNodeRow, readViewport, resetDemoBurrow } from "./db.ts";
 import { ask, card, drag, head, open, rootId, signInContext, viewportMatrix } from "./helpers.ts";
 

@@ -1,4 +1,4 @@
-import type { Viewport } from "../../../packages/types/src/types.ts";
+import type { Viewport } from "@burrowai/types";
 
 export const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 

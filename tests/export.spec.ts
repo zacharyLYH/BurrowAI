@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureNodes } from "../packages/types/src/fixtures.ts";
+import { fixtureNodes } from "./fixtures.ts";
 import { resetDemoBurrow } from "./db.ts";
 import { ask, open, signIn } from "./helpers.ts";
 

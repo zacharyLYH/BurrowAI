@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Node as BurrowNode } from "../packages/types/src/types.ts";
+import type { Node as BurrowNode } from "@burrowai/types";
 import { testApp, type TestApp } from "./app-harness.ts";
 
 // The graph additions, exercised through the real Hono app.

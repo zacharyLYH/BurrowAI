@@ -6,11 +6,11 @@ import {
   detectAssetKind,
   isUploadAssetUrl,
   normalizeAssetUrl,
+  parseEvents,
   uploadAssetUrl,
-} from "../packages/types/src/assets.ts";
-import { fixtureBurrow } from "../packages/types/src/fixtures.ts";
-import { parseEvents } from "../packages/types/src/sse.ts";
-import type { Node as BurrowNode } from "../packages/types/src/types.ts";
+  type Node as BurrowNode,
+} from "@burrowai/types";
+import { fixtureBurrow } from "./fixtures.ts";
 import { countAssets, readAssets, readNodeRow, resetDemoBurrow } from "./db.ts";
 import { card, signIn } from "./helpers.ts";
 import {

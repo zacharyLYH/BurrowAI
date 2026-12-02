@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { parseEvents, type Node as BurrowNode } from "@burrowai/types";
 import { contentText } from "../apps/api/src/llm.ts";
-import type { Node as BurrowNode } from "../packages/types/src/types.ts";
 import { clearProviders, readProviderRow, resetDemoBurrow } from "./db.ts";
 import { burrowNodes, open, signIn } from "./helpers.ts";
 import {
@@ -10,7 +10,6 @@ import {
   type MockProvider,
   type MockReply,
 } from "./mock-provider.ts";
-import { parseEvents } from "../packages/types/src/sse.ts";
 
 const CHAT_MODEL = "mock/chat";
 const SEARCH_MODEL = "mock/search";

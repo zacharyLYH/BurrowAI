@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
-import { parseHeader, parseEvent } from "../packages/types/src/header.ts";
-import { fixtureBurrow, fixtureNodes } from "../packages/types/src/fixtures.ts";
+import { parseHeader, parseEvent } from "@burrowai/types";
+import { fixtureBurrow, fixtureNodes } from "./fixtures.ts";
 
 const schema = readFileSync(new URL("../db/migrations/001_init.sql", import.meta.url), "utf8");
 

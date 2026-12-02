@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { seal } from "../apps/api/src/secrets.ts";
-import { demoCredentials, fixtureBurrow, fixtureBurrows, fixtureNodes } from "../packages/types/src/fixtures.ts";
+import { demoCredentials, fixtureBurrow, fixtureBurrows, fixtureNodes } from "./fixtures.ts";
 import { MOCK_API_KEY, MOCK_PROVIDER_URL } from "./mock-provider.ts";
 
 const migrations = fileURLToPath(new URL("../db/migrations/", import.meta.url));

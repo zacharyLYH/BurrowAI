@@ -1,8 +1,8 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fixtureBurrow } from "../packages/types/src/fixtures.ts";
-import type { Node as BurrowNode } from "../packages/types/src/types.ts";
+import { fixtureBurrow } from "./fixtures.ts";
+import type { Node as BurrowNode } from "@burrowai/types";
 import { demoCookie } from "./api-auth.ts";
 import { seedDemo } from "./seed.ts";
 

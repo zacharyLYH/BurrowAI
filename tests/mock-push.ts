@@ -1,4 +1,4 @@
-import type { PushPayload } from "../packages/types/src/types.ts";
+import type { PushPayload } from "@burrowai/types";
 
 export const PUSH_PORT = 2527;
 const PUSH_ORIGIN = `http://127.0.0.1:${PUSH_PORT}`;

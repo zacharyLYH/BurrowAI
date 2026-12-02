@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { parseEvents } from "../packages/types/src/sse.ts";
+import { parseEvents } from "@burrowai/types";
 import { signIn } from "./helpers.ts";
 
 const baseUrl = process.env.REAL_PROVIDER_BASE_URL;

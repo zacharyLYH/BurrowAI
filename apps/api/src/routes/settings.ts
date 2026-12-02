@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { ProviderSummary, UserSettings } from "@burrowai/types";
 import type { AuthContext, AuthEnv } from "../auth.ts";
 import {
   readModelConfig,
@@ -8,7 +9,6 @@ import {
   writeSearchConfig,
   writeSettings,
 } from "../db.ts";
-import type { ProviderSummary, UserSettings } from "../../../../packages/types/src/types.ts";
 import { chatCompletion, type ProviderConfig } from "../llm.ts";
 import { searchWeb } from "../search.ts";
 import { text } from "../validation.ts";

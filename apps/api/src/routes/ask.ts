@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
-import { titleFromOrigin } from "../../../../packages/types/src/header.ts";
-import { NODE_STEP } from "../../../../packages/types/src/layout.ts";
-import type { Coords, Node, Origin } from "../../../../packages/types/src/types.ts";
-import { MAX_UPLOAD_FILES } from "../../../../packages/types/src/assets.ts";
+import {
+  MAX_UPLOAD_FILES,
+  NODE_STEP,
+  titleFromOrigin,
+  type Coords,
+  type Node,
+  type Origin,
+} from "@burrowai/types";
 import { uploadAsset, uploadProblem, type UploadFile } from "../assets.ts";
 import type { AuthEnv } from "../auth.ts";
 import { getBurrow, getNode, primaryBurrow, putNode } from "../db.ts";

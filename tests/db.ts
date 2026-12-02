@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { demoCredentials, fixtureBurrow } from "../packages/types/src/fixtures.ts";
+import { demoCredentials, fixtureBurrow } from "./fixtures.ts";
 import { seedDemo } from "./seed.ts";
 
 // Keep in sync with the webServer DATA_DIR in playwright.config.ts. Workspace

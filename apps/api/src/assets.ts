@@ -5,8 +5,9 @@ import {
   MAX_ASSET_BYTES,
   normalizeAssetUrl,
   uploadAssetUrl,
-} from "../../../packages/types/src/assets.ts";
-import type { AssetKind, NodeAsset } from "../../../packages/types/src/types.ts";
+  type AssetKind,
+  type NodeAsset,
+} from "@burrowai/types";
 import { findAsset, insertAsset, type StoredAsset } from "./db.ts";
 
 const MAX_BYTES = Number(process.env.ASSET_MAX_BYTES ?? MAX_ASSET_BYTES);

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fixtureBurrow } from "../packages/types/src/fixtures.ts";
+import { fixtureBurrow } from "./fixtures.ts";
 import { readNodeRow, readViewport, resetDemoBurrow } from "./db.ts";
 import { burrowNodes, card, drag, head, open, rootId, viewportMatrix } from "./helpers.ts";
 

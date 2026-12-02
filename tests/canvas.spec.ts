@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from "@playwright/test";
-import { fixtureNodes , fixtureBurrow} from "../packages/types/src/fixtures.ts";
+import { fixtureNodes , fixtureBurrow} from "./fixtures.ts";
 import { resetDemoBurrow } from "./db.ts";
 import { open, viewportMatrix } from "./helpers.ts";
 

@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { demoCredentials } from "../packages/types/src/fixtures.ts";
+import { demoCredentials } from "./fixtures.ts";
 import { latestCode } from "./mock-smtp.ts";
 
 type App = { fetch: (request: Request) => Response | Promise<Response> };

@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { TITLE_MAX } from "../../../../packages/types/src/types.ts";
+import { TITLE_MAX } from "@burrowai/types";
 import type { AuthEnv } from "../auth.ts";
 import {
   deleteBranch,

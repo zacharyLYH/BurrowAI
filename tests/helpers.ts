@@ -5,8 +5,8 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { demoCredentials, fixtureBurrow, fixtureNodes } from "../packages/types/src/fixtures.ts";
-import type { Node as BurrowNode } from "../packages/types/src/types.ts";
+import { demoCredentials, fixtureBurrow, fixtureNodes } from "./fixtures.ts";
+import type { Node as BurrowNode } from "@burrowai/types";
 import { latestCode } from "./mock-smtp.ts";
 
 export const baseCount = fixtureNodes.length;

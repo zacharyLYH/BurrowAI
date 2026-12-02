@@ -1,5 +1,4 @@
-import { readEventStream } from "@burrowai/types";
-import type { Event, Origin } from "@burrowai/types";
+import { readEventStream, type Event, type Origin } from "@burrowai/types";
 import { apiFetch } from "./api";
 
 type AskInput = {

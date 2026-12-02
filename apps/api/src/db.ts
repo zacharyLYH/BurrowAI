@@ -16,7 +16,7 @@ import {
   type PushSubscription,
   type UserSettings,
   type Viewport,
-} from "../../../packages/types/src/types.ts";
+} from "@burrowai/types";
 import type { ProviderConfig } from "./llm.ts";
 import { seal, unseal } from "./secrets.ts";
 

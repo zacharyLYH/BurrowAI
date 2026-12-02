@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
 import { signAccess } from "../apps/api/src/security.ts";
-import { demoCredentials } from "../packages/types/src/fixtures.ts";
+import { demoCredentials } from "./fixtures.ts";
 import { readCookies, type CookieJar } from "./api-auth.ts";
 import { resetDemoBurrow, TEST_DB_PATH } from "./db.ts";
 import { latestCode, mailCount } from "./mock-smtp.ts";
@@ -186,17 +186,21 @@ test("responses never reveal whether an account exists", async () => {
 });
 
 test("failed code attempts are rate limited per IP", async () => {
-  const headers = { "x-forwarded-for": "203.0.113.99" };
-  await call("/auth/email", { method: "POST", body: { email: demoCredentials.email } });
-  const attempt = () =>
-    call("/auth/verify", {
-      method: "POST",
-      headers,
-      body: { email: demoCredentials.email, code: "123456" },
-    });
+  // A fresh API keeps the in-memory failure map clean, so a reused server
+  // from an earlier run cannot leave this IP already throttled.
+  await withFreshApi({}, async (base) => {
+    const headers = { "x-forwarded-for": "203.0.113.99" };
+    expect((await post(base, "/auth/email", { email: demoCredentials.email })).status).toBe(202);
+    const attempt = () =>
+      request(base, "/auth/verify", {
+        method: "POST",
+        headers,
+        body: { email: demoCredentials.email, code: "123456" },
+      });
 
-  for (let index = 0; index < 10; index++) expect((await attempt()).status).toBe(401);
-  expect((await attempt()).status).toBe(429);
+    for (let index = 0; index < 10; index++) expect((await attempt()).status).toBe(401);
+    expect((await attempt()).status).toBe(429);
+  });
 });
 
 test("an expired code is refused", async () => {

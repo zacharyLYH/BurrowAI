@@ -1,5 +1,4 @@
-import { NODE_STEP } from "./layout.ts";
-import { DEFAULT_VIEWPORT, type Burrow, type Node } from "./types.ts";
+import { DEFAULT_VIEWPORT, NODE_STEP, type Burrow, type Node } from "@burrowai/types";
 
 const T = 1_760_000_000_000;
 

@@ -1,5 +1,5 @@
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
-import type { Event, Node } from "../../../packages/types/src/types.ts";
+import type { Event, Node } from "@burrowai/types";
 import type { AuthContext } from "./auth.ts";
 import { getNode, putNode } from "./db.ts";
 import { getRun, subscribe, type Run } from "./runs.ts";

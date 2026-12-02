@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { TITLE_MAX } from "../../../../packages/types/src/types.ts";
+import { TITLE_MAX } from "@burrowai/types";
 import type { AuthEnv } from "../auth.ts";
 import { createBurrow, getBurrow, listBurrows, patchBurrow } from "../db.ts";
 import { isViewport, text } from "../validation.ts";

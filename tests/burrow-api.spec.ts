@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { fixtureBurrow, fixtureBurrows } from "../packages/types/src/fixtures.ts";
-import type { Burrow } from "../packages/types/src/types.ts";
+import { fixtureBurrow, fixtureBurrows } from "./fixtures.ts";
+import type { Burrow } from "@burrowai/types";
 import { testApp, type TestApp } from "./app-harness.ts";
 
 let api: TestApp;

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fixtureNodes } from "../packages/types/src/fixtures.ts";
+import { fixtureNodes } from "./fixtures.ts";
 import { resetDemoBurrow } from "./db.ts";
 import { ask, cards, open, rootId, selectPassage } from "./helpers.ts";
 

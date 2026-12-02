@@ -1,6 +1,5 @@
 import { Annotation, END, START, StateGraph, type LangGraphRunnableConfig } from "@langchain/langgraph";
-import { assetKindFromUrl } from "../../../packages/types/src/assets.ts";
-import type { Meta, Source } from "../../../packages/types/src/types.ts";
+import { assetKindFromUrl, type Meta, type Source } from "@burrowai/types";
 import type { AssetResult } from "./assets.ts";
 import { type ChatMessage, type ChatReply, type Model, type ToolCall } from "./llm.ts";
 import { buildRequest, type LlmRequest, type PromptContext } from "./prompt.ts";

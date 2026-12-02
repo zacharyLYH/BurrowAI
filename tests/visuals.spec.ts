@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { demoCredentials } from "../packages/types/src/fixtures.ts";
+import { demoCredentials } from "./fixtures.ts";
 import { clearProviders, resetDemoBurrow } from "./db.ts";
 import {
   ask,

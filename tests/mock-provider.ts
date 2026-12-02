@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { contentText } from "../apps/api/src/llm.ts";
 import { ROOT_DIRECTIVE } from "../apps/api/src/prompts.ts";
-import { titleFromAsk } from "../packages/types/src/header.ts";
+import { titleFromAsk } from "@burrowai/types";
 
 export type MockToolCall = { id: string; function: { name: string; arguments: string } };
 export type MockMessage = {
@@ -138,9 +138,12 @@ export const toolCallReply = (query: string): MockResult => ({
 // Scripted entirely from the request, like a model reading the ask. Markers are
 // test-only; the browser never sends them.
 const defaultReply = (latencyMs: number): MockReply => {
+  // Keyed by session (the node id), not the ask text: a reused mock server must
+  // still fail a brand-new node, while a retry of the same node recovers.
   const failedOnce = new Set<string>();
   return (call) => {
     const ask = lastUserText(call.messages);
+    const key = call.session ?? ask;
     if (ask === "Reply with the single word: ready") return { content: "ready" };
     // A mock answer cannot be repaired; headers-only keeps the empty-body path real.
     if (ask.startsWith("Revise the previous response")) return { content: "TITLE:\n\n" };
@@ -150,8 +153,8 @@ const defaultReply = (latencyMs: number): MockReply => {
     const latency = ask.includes("zzslow") || ask.includes("double per RTT") ? 1500 : latencyMs;
     // The dedicated gap call is one extra model turn after the answer.
     if (ask.startsWith("Compare the user's prediction")) {
-      if (ask.includes("zzgapfail") && !failedOnce.has(ask)) {
-        failedOnce.add(ask);
+      if (ask.includes("zzgapfail") && !failedOnce.has(key)) {
+        failedOnce.add(key);
         return { status: 400, raw: "Gap model failed", delay: latency };
       }
       return {
@@ -160,8 +163,8 @@ const defaultReply = (latencyMs: number): MockReply => {
         delay: latency,
       };
     }
-    if (ask.includes("zzfail") && !failedOnce.has(ask)) {
-      failedOnce.add(ask);
+    if (ask.includes("zzfail") && !failedOnce.has(key)) {
+      failedOnce.add(key);
       // 400 is not retried automatically, so the card fails once for real.
       return { status: 400, raw: "Model timed out", delay: latency };
     }

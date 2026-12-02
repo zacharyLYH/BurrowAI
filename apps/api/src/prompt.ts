@@ -1,4 +1,4 @@
-import type { NodeAsset, Origin } from "../../../packages/types/src/types.ts";
+import type { NodeAsset, Origin } from "@burrowai/types";
 import type { ChatContentPart, ChatMessage, ToolSpec } from "./llm.ts";
 import {
   GAP_PROMPT,

@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { fixtureBurrow } from "../packages/types/src/fixtures.ts";
-import { parseEvents, readEventStream } from "../packages/types/src/sse.ts";
-import type { Node as BurrowNode } from "../packages/types/src/types.ts";
+import { parseEvents, readEventStream, type Node as BurrowNode } from "@burrowai/types";
+import { fixtureBurrow } from "./fixtures.ts";
 import { testApp, type TestApp } from "./app-harness.ts";
 
 let api: TestApp;

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
-import type { PushSubscription } from "../../../../packages/types/src/types.ts";
+import type { PushSubscription } from "@burrowai/types";
 import type { AuthEnv } from "../auth.ts";
 import {
   deletePushSubscription,

@@ -13,9 +13,9 @@ export default defineConfig({
   workers: 1,
   // A rich answer streams ~600 tokens, so give each test room past 30s.
   timeout: 30_000,
-  // 5% absorbs font and antialiasing drift between macOS and Linux; keep it
-  // tight enough that real layout regressions still fail.
-  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.05 } },
+  // Whole-page text antialiasing drifts between macOS and Linux; 7% absorbs
+  // that while still failing on real layout regressions.
+  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.07 } },
   use: { baseURL: "http://localhost:5173", viewport: { width: 1280, height: 800 } },
   webServer: [
     {

@@ -1,4 +1,4 @@
-import type { Source } from "../../../packages/types/src/types.ts";
+import type { Source } from "@burrowai/types";
 import { postToProvider, type ProviderConfig, type ToolSpec } from "./llm.ts";
 
 const BUDGET_MS = Number(process.env.SEARCH_TIMEOUT_MS ?? 300_000);
