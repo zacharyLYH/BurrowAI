@@ -1,6 +1,7 @@
 import type { Event, Meta, Node } from "../../../packages/types/src/types.ts";
 import { lineageWithAssets, listStoredAssets, putNode } from "./db.ts";
-import { buildGraph, type GraphChunk } from "./graph.ts";
+import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
+import type { ChatReply } from "./llm.ts";
 import { buildRequest, type PromptContext } from "./prompt.ts";
 import { agentProviders } from "./provider.ts";
 import { notifyCompletion } from "./push.ts";
@@ -42,6 +43,11 @@ async function execute(run: Run, node: Node) {
   };
   let answer = "";
   let gap = "";
+  // The first prompt and the last answer's completion define lineage size.
+  let firstPrompt: number | undefined;
+  let lastAnswer: ChatReply["usage"];
+  let calls = 0;
+  let ctxTokens: number | undefined;
 
   const ensureActive = () => {
     if (run.abort.signal.aborted) throw run.abort.signal.reason;
@@ -58,6 +64,7 @@ async function execute(run: Run, node: Node) {
       ...meta,
       markdown: answer,
       ...(storedGap ? { gap: storedGap } : {}),
+      ctxTokens,
       status,
       error,
     });
@@ -68,7 +75,17 @@ async function execute(run: Run, node: Node) {
     // placement, title or defaults.
     await broadcast(run, { nodeId: node.id, type: "node.pending", node });
 
-    const providers = agentProviders(run.userId, node.id);
+    const base = agentProviders(run.userId, node.id);
+    const providers: AgentProviders = {
+      ...base,
+      model: async (messages, options) => {
+        const reply = await base.model(messages, options);
+        // First prompt is the full lineage; the last call before meta is the answer.
+        if (calls++ === 0) firstPrompt = reply.usage?.promptTokens;
+        lastAnswer = reply.usage;
+        return reply;
+      },
+    };
     const graph = buildGraph(providers);
     // One stable session per turn: retries and the gap step reuse its cache.
     const sessionId = node.id;
@@ -98,11 +115,17 @@ async function execute(run: Run, node: Node) {
       // too, so stop and timeout still cut the visible stream.
       ensureActive();
       if (chunk.type === "meta") {
+        // Answer calls are done; ctx freezes here so the later gap call cannot shift it.
+        ctxTokens =
+          firstPrompt !== undefined && lastAnswer
+            ? firstPrompt + lastAnswer.completionTokens
+            : undefined;
         meta = {
           title: chunk.title,
           sources: chunk.sources,
           followups: chunk.followups,
           attachments: chunk.attachments,
+          ...(ctxTokens !== undefined ? { ctxTokens } : {}),
         };
         await broadcast(run, { nodeId: node.id, type: "node.meta", ...meta });
       } else if (chunk.type === "progress") {

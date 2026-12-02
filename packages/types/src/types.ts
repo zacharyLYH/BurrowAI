@@ -60,6 +60,8 @@ export type Node = {
   attachments: string[];
   prediction?: string;
   gap?: string;
+  // Provider-reported lineage size; absent when the provider sends no usage block.
+  ctxTokens?: number;
   status: NodeStatus;
   error: string;
   position: Coords;
@@ -72,6 +74,7 @@ export type Meta = {
   sources: Source[];
   followups: string[];
   attachments: string[];
+  ctxTokens?: number;
 };
 
 export type PushSubscription = { endpoint: string; p256dh: string; auth: string };

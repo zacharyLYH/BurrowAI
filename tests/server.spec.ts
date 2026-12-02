@@ -51,6 +51,8 @@ test("real server streams ordered events and persists the answer", async () => {
   if (meta.type !== "node.meta") throw new Error("no meta");
   expect(meta.title).toBe("Why double per RTT?");
   expect(meta.sources.length).toBeGreaterThan(0);
+  // Mock usage: first prompt 1200 + final completion 300.
+  expect(meta.ctxTokens).toBe(1500);
 
   const body = events
     .flatMap((event) => (event.type === "node.token" ? [event.text] : []))
@@ -65,6 +67,7 @@ test("real server streams ordered events and persists the answer", async () => {
   const saved = burrow.nodes.find((node) => node.id === nodeId);
   expect(saved?.status).toBe("answered");
   expect(saved?.markdown).toBe(body);
+  expect(saved?.ctxTokens).toBe(1500);
 
   const done = events.at(-1);
   if (done?.type !== "node.done") throw new Error("no terminal node");
@@ -100,10 +103,30 @@ test("a prediction streams its gap after the answer and persists both", async ()
   expect(done.node.prediction).toBe(prediction);
   expect(done.node.gap).toContain("Your prediction got the main idea");
   expect(done.node.markdown).toBe(answerTokens.join(""));
+  // The gap call must not change the lineage size.
+  expect(done.node.ctxTokens).toBe(1500);
 
   const saved = (await api.nodes()).find((node) => node.id === done.node.id);
   expect(saved?.prediction).toBe(prediction);
   expect(saved?.gap).toBe(done.node.gap);
+  expect(saved?.ctxTokens).toBe(1500);
+});
+
+test("a provider without usage stores no lineage size", async () => {
+  const response = await api.post("/ask", {
+    parentId: "node_root",
+    origin: { question: "zznotokens explain congestion" },
+  });
+  const events = parseEvents(await response.text());
+  const meta = events.find((event) => event.type === "node.meta");
+  expect(meta).not.toHaveProperty("ctxTokens");
+
+  const done = events.at(-1);
+  if (done?.type !== "node.done") throw new Error("no terminal node");
+  expect(done.node.ctxTokens).toBeUndefined();
+
+  const saved = (await api.nodes()).find((node) => node.id === done.node.id);
+  expect(saved?.ctxTokens).toBeUndefined();
 });
 
 test("a failed gap step keeps the answer but settles the node failed", async () => {

@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS nodes (
   attachments TEXT NOT NULL DEFAULT '[]',
   prediction TEXT,
   gap TEXT,
+  ctx_tokens INTEGER,
   status TEXT NOT NULL DEFAULT 'pending',
   error TEXT NOT NULL DEFAULT '',
   position_x REAL NOT NULL DEFAULT 0,

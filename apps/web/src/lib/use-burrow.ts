@@ -66,6 +66,7 @@ export function useBurrow(burrowId: string, initialFocusId?: string | null) {
           sources: event.sources,
           followups: event.followups,
           attachments: event.attachments,
+          ctxTokens: event.ctxTokens,
         });
         break;
       case "node.progress":

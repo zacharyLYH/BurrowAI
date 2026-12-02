@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Node as BurrowNode } from "@burrowai/types";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
-export type Command = { label: string; run: () => void };
+type Command = { label: string; run: () => void };
 
 type Props = {
   open: boolean;

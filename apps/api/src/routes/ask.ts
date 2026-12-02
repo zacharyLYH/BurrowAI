@@ -31,7 +31,6 @@ async function readAsk(c: Context<AuthEnv>): Promise<AskInput> {
     return { body: await c.req.json<AskBody>().catch(() => ({}) as AskBody), files: [] };
   }
   // `all` keeps every repeated `files` part; the default parser keeps only the last.
-  // `all` keeps every repeated `files` part; the default parser keeps only the last.
   const form = await c.req.parseBody({ all: true });
   // Hono types both shapes even with `all`, so accept the single and array forms.
   const payload = Array.isArray(form.payload) ? form.payload[0] : form.payload;

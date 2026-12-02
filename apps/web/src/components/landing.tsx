@@ -518,11 +518,9 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
                 Continue to workspace
               </a>
             ) : (
-              <>
-                <a href="/sign-in" data-testid="landing-signup" className={primary}>
-                  Start a burrow
-                </a>
-              </>
+              <a href="/sign-in" data-testid="landing-signup" className={primary}>
+                Start a burrow
+              </a>
             )}
           </div>
         </section>

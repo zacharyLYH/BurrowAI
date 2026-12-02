@@ -3,7 +3,7 @@ import { apiFetch } from "./api";
 import { createStore, useStore } from "./store";
 
 export type Surface = "selection" | "followUp";
-export type PresetSets = { selection: Preset[]; followUp: Preset[]; link: boolean };
+type PresetSets = { selection: Preset[]; followUp: Preset[]; link: boolean };
 
 export type Settings = Omit<UserSettings, "presets"> & { presets: PresetSets };
 

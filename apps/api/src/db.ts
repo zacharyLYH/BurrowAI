@@ -56,6 +56,7 @@ type NodeRow = {
   attachments: string;
   prediction: string | null;
   gap: string | null;
+  ctx_tokens: number | null;
   status: NodeStatus;
   error: string;
   position_x: number;
@@ -69,7 +70,7 @@ type NodeRow = {
 const USER_COLUMNS = "id, email, created_at";
 const BURROW_COLUMNS = "id, user_id, title, viewport, created_at, updated_at";
 const NODE_COLUMNS =
-  "id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, status, error, position_x, position_y, deleted_at, created_at, updated_at";
+  "id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, ctx_tokens, status, error, position_x, position_y, deleted_at, created_at, updated_at";
 // One field list: reads that only need metadata drop the inline bytes.
 const ASSET_META_FIELDS = ["id", "node_id", "url", "kind", "mime", "name", "size", "created_at"];
 const ASSET_COLUMNS = [...ASSET_META_FIELDS, "data_base64", "thumb_base64"].join(", ");
@@ -116,6 +117,7 @@ const toNode = (row: NodeRow): Node => ({
   attachments: JSON.parse(row.attachments) as string[],
   ...(row.prediction ? { prediction: row.prediction } : {}),
   ...(row.gap ? { gap: row.gap } : {}),
+  ...(row.ctx_tokens !== null ? { ctxTokens: row.ctx_tokens } : {}),
   status: row.status,
   error: row.error,
   position: { x: row.position_x, y: row.position_y },
@@ -172,12 +174,13 @@ export function primaryBurrow(userId: string): Burrow | null {
 }
 
 const upsertNode = db.prepare(
-  `INSERT INTO nodes (id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, status, error, position_x, position_y, created_at, updated_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `INSERT INTO nodes (id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, ctx_tokens, status, error, position_x, position_y, created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
    ON CONFLICT(id) DO UPDATE SET
      parent_id = excluded.parent_id, title = excluded.title, markdown = excluded.markdown,
      origin = excluded.origin, sources = excluded.sources, followups = excluded.followups,
      attachments = excluded.attachments, prediction = excluded.prediction, gap = excluded.gap,
+     ctx_tokens = excluded.ctx_tokens,
      status = excluded.status, error = excluded.error,
      position_x = excluded.position_x, position_y = excluded.position_y,
      updated_at = excluded.updated_at`,
@@ -199,6 +202,7 @@ export function putNode(userId: string, node: Node) {
     JSON.stringify(node.attachments),
     node.prediction ?? null,
     node.gap ?? null,
+    node.ctxTokens ?? null,
     node.status,
     node.error,
     node.position.x,

@@ -11,7 +11,7 @@ import {
 
 export const MAX_HISTORY_DEPTH = 64;
 
-export type PromptAsset = Pick<NodeAsset, "url" | "kind" | "name"> & {
+type PromptAsset = Pick<NodeAsset, "url" | "kind" | "name"> & {
   mime?: string;
   dataBase64?: string;
 };

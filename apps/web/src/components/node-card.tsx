@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { CARD_WIDTH } from "@/lib/layout";
 import { useLiveContent } from "@/lib/live-content";
 import { clampReading } from "@/lib/settings";
+import { tokenLabel } from "@/lib/token-stats";
 import { cn } from "@/lib/utils";
 
 export type CardActions = {
@@ -399,6 +400,14 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
               setDrawerOpen(true);
             }}
           />
+        )}
+        {status === "answered" && item.ctxTokens !== undefined && (
+          <div
+            data-testid={`tokens-${item.id}`}
+            className="shrink-0 border-t px-4 py-1.5 font-mono text-[11px] text-muted-foreground"
+          >
+            ctx {tokenLabel(item.ctxTokens)}
+          </div>
         )}
         {status === "failed" && (
           <div className="flex shrink-0 items-center border-t px-4 py-2">

@@ -251,6 +251,12 @@ export async function startMockProvider(
                   },
                 },
               ],
+              // OpenAI-compatible usage, unless a spec asks for a provider without it.
+              ...(call.messages.some((message) =>
+                contentText(message.content).includes("zznotokens"),
+              )
+                ? {}
+                : { usage: { prompt_tokens: 1200, completion_tokens: 300, total_tokens: 1500 } }),
             }),
     );
   });

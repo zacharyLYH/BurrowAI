@@ -2,7 +2,7 @@ import { useCallback, useSyncExternalStore } from "react";
 
 // Streamed text and progress, keyed by node. Never part of a Node row: it
 // overlays the card until the server's settled markdown lands, then drops.
-export type LiveContent = { text: string; gap: string; progress: string[] };
+type LiveContent = { text: string; gap: string; progress: string[] };
 
 const EMPTY: LiveContent = { text: "", gap: "", progress: [] };
 const entries = new Map<string, LiveContent>();

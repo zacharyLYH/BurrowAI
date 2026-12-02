@@ -14,7 +14,7 @@ export type ToolCall = { id: string; type: "function"; function: { name: string;
 export type ChatContentPart =
   | { type: "text"; text: string }
   | { type: "image_url"; image_url: { url: string; detail?: "auto" | "low" | "high" } };
-export type ChatContent = string | ChatContentPart[];
+type ChatContent = string | ChatContentPart[];
 export type ChatMessage = {
   role: "system" | "user" | "assistant" | "tool";
   content: ChatContent;
@@ -34,8 +34,10 @@ export const contentText = (content: unknown): string => {
     })
     .join("\n");
 };
-export type ChatReply = { content: string; toolCalls: ToolCall[] };
-export type ChatOptions = {
+// The two usage fields lineage size needs; omitted providers leave them absent.
+type Usage = { promptTokens: number; completionTokens: number };
+export type ChatReply = { content: string; toolCalls: ToolCall[]; usage?: Usage };
+type ChatOptions = {
   sessionId?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -72,17 +74,26 @@ export async function safeEndpoint(raw: string) {
   return url;
 }
 
-const messageOf = (raw: string) => {
+const replyOf = (raw: string) => {
   try {
     const parsed = JSON.parse(raw) as {
       choices?: { message?: { content?: unknown; tool_calls?: unknown } }[];
+      usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
     };
     const message = parsed.choices?.[0]?.message;
-    if (message) return message;
+    if (!message) throw new Error("no message");
+    const usage = parsed.usage;
+    const measured =
+      typeof usage?.prompt_tokens === "number" && typeof usage.completion_tokens === "number"
+        ? {
+            promptTokens: usage.prompt_tokens,
+            completionTokens: usage.completion_tokens,
+          }
+        : undefined;
+    return { message, usage: measured };
   } catch {
-    // Falls through to the shape error.
+    throw new Error(`Unexpected provider response: ${raw.trim().slice(0, 300)}`);
   }
-  throw new Error(`Unexpected provider response: ${raw.trim().slice(0, 300)}`);
 };
 
 const toolCallsOf = (value: unknown): ToolCall[] =>
@@ -169,11 +180,11 @@ export async function chatCompletion(
     },
     options,
   );
-  const message = messageOf(raw);
+  const { message, usage } = replyOf(raw);
   const content = typeof message.content === "string" ? message.content : "";
   const toolCalls = toolCallsOf(message.tool_calls);
   if (!content.trim() && toolCalls.length === 0) {
     throw new Error("Empty response from the provider");
   }
-  return { content, toolCalls } satisfies ChatReply;
+  return { content, toolCalls, ...(usage ? { usage } : {}) } satisfies ChatReply;
 }
