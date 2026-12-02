@@ -166,6 +166,8 @@ export function Canvas({
         multiSelectionKeyCode={null}
         minZoom={0.2}
         maxZoom={2}
+        // Two-finger scroll pans the plane; ⌘/ctrl + scroll still zooms.
+        panOnScroll
         proOptions={{ hideAttribution: true }}
       >
         <Background gap={24} />

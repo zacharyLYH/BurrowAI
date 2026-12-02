@@ -374,7 +374,9 @@ test("the settings sheet verifies a model before saving", async ({ page }) => {
   await page.getByTestId("model-model").fill(uiModel);
   await page.getByTestId("model-api-key").fill(KEY);
   await page.getByTestId("model-save").click();
-  await expect(page.getByTestId("model-status")).toContainText(`Verified · ${uiModel}`);
+  // A verified save clears the form; the badge then reads Registered.
+  await expect(page.getByTestId("model-model")).toHaveValue("");
+  await expect(page.getByTestId("model-status")).toHaveText("Registered");
 
   useReply(() => ({ status: 401, raw: '{"error":{"message":"Invalid API key"}}' }));
   await page.getByTestId("model-base-url").fill(baseUrl);
@@ -382,5 +384,5 @@ test("the settings sheet verifies a model before saving", async ({ page }) => {
   await page.getByTestId("model-api-key").fill("sk-bad");
   await page.getByTestId("model-save").click();
   await expect(page.getByTestId("model-error")).toContainText("Invalid API key");
-  await expect(page.getByTestId("model-status")).toContainText(`Verified · ${uiModel}`);
+  await expect(page.getByTestId("model-status")).toHaveText("Registered");
 });

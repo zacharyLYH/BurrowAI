@@ -148,11 +148,9 @@ const PROVIDER_FIELDS: {
 // then store it encrypted on the user row.
 function ProviderForm({
   kind,
-  status,
   onSaved,
 }: {
   kind: ProviderKind;
-  status?: ProviderSummary;
   onSaved: (status: ProviderSummary) => void;
 }) {
   const [form, setForm] = useState(EMPTY_FORM);
@@ -188,11 +186,6 @@ function ProviderForm({
 
   return (
     <form onSubmit={save} className="space-y-2">
-      <Row label="Status">
-        <span data-testid={`${kind}-status`} className="text-xs text-muted-foreground">
-          {status?.configured ? `Verified · ${status.model}` : "Not connected"}
-        </span>
-      </Row>
       {PROVIDER_FIELDS.map((field) => (
         <Input
           key={field.key}
@@ -344,11 +337,19 @@ export function SettingsSheet({
               <AccordionContent>
                 <div className="flex items-center justify-between gap-2">
                   <p className="db-hint">Model generates and validates answers.</p>
-                  <Badge>Required</Badge>
+                  <Badge
+                    data-testid="model-status"
+                    className={
+                      providers.model?.configured
+                        ? "bg-emerald-600 text-white"
+                        : "bg-red-600 text-white"
+                    }
+                  >
+                    {providers.model?.configured ? "Registered" : "Not registered"}
+                  </Badge>
                 </div>
                 <ProviderForm
                   kind="model"
-                  status={providers.model}
                   onSaved={(next) => {
                     setProviders((current) => ({ ...current, model: next }));
                     onModelSaved?.();
@@ -357,11 +358,19 @@ export function SettingsSheet({
 
                 <div className="mt-4 flex items-center justify-between gap-2">
                   <p className="db-hint">Search retrieves web pages as evidence for answers.</p>
-                  <Badge variant="outline">Optional</Badge>
+                  <Badge
+                    data-testid="search-status"
+                    className={
+                      providers.search?.configured
+                        ? "bg-emerald-600 text-white"
+                        : "bg-amber-500 text-black"
+                    }
+                  >
+                    {providers.search?.configured ? "Registered" : "Not registered"}
+                  </Badge>
                 </div>
                 <ProviderForm
                   kind="search"
-                  status={providers.search}
                   onSaved={(next) => setProviders((current) => ({ ...current, search: next }))}
                 />
               </AccordionContent>

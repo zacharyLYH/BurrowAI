@@ -43,20 +43,42 @@ export function usePassageSelection() {
 
   useEffect(() => {
     let timer: number | undefined;
+    let dragging = false;
+
+    const commit = () => {
+      const selected = window.getSelection();
+      if (!selected || selected.isCollapsed) return;
+      const anchor = selected.anchorNode;
+      const element = anchor instanceof Element ? anchor : anchor?.parentElement;
+      const sourceId = element?.closest<HTMLElement>("[data-card-id]")?.dataset.cardId;
+      if (sourceId) capture(sourceId);
+    };
+
+    // A mouse drag commits when the button comes up; keyboard selection settles
+    // after a pause, and touch commits during the press, since the OS builds the
+    // selection while the finger is still down.
     const onChange = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const selected = window.getSelection();
-        if (!selected || selected.isCollapsed) return;
-        const anchor = selected.anchorNode;
-        const element = anchor instanceof Element ? anchor : anchor?.parentElement;
-        const sourceId = element?.closest<HTMLElement>("[data-card-id]")?.dataset.cardId;
-        if (sourceId) capture(sourceId);
-      }, DEBOUNCE);
+      if (!dragging) timer = window.setTimeout(commit, DEBOUNCE);
     };
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      dragging = true;
+      window.clearTimeout(timer);
+    };
+    const onUp = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      dragging = false;
+      commit();
+    };
+
     document.addEventListener("selectionchange", onChange);
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("pointerup", onUp, true);
     return () => {
       document.removeEventListener("selectionchange", onChange);
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("pointerup", onUp, true);
       window.clearTimeout(timer);
     };
   }, [capture]);

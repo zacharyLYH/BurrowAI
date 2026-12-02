@@ -1,6 +1,7 @@
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toggleTheme, useSettings } from "@/lib/settings";
 
 function HomeIcon() {
@@ -58,6 +59,16 @@ function Sep() {
   return <span className="db-toolbar-sep" aria-hidden />;
 }
 
+// Every toolbar item carries a tooltip; aria-label stays for screen readers.
+function Tip({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function Toolbar({
   onFit,
   onSettings,
@@ -73,85 +84,101 @@ export function Toolbar({
   return (
     <div data-testid="toolbar" className="db-toolbar">
       <div className="db-toolbar-group">
-        <a
-          href="/"
-          data-testid="open-home"
-          aria-label="Back to BurrowAI home"
-          title="Back to home"
-          className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          <HomeIcon />
-        </a>
-        <SidebarTrigger />
-        <Button aria-label="Zoom out" title="Zoom out" size="xs" variant="ghost" onClick={() => void zoomOut({ duration: 150 })}>
-          −
-        </Button>
-        <Button
-          aria-label="Reset zoom"
-          title="Reset zoom to 100%"
-          data-testid="zoom-percent"
-          size="xs"
-          variant="ghost"
-          className="tabular-nums"
-          onClick={() => void zoomTo(1, { duration: 200 })}
-        >
-          {Math.round(zoom * 100)}%
-        </Button>
-        <Button aria-label="Zoom in" title="Zoom in" size="xs" variant="ghost" onClick={() => void zoomIn({ duration: 150 })}>
-          +
-        </Button>
+        <Tip label="Back to home">
+          <a
+            href="/"
+            data-testid="open-home"
+            aria-label="Back to BurrowAI home"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <HomeIcon />
+          </a>
+        </Tip>
+        <Tip label="Burrows">
+          <SidebarTrigger />
+        </Tip>
+        <Tip label="Zoom out">
+          <Button aria-label="Zoom out" size="xs" variant="ghost" onClick={() => void zoomOut({ duration: 150 })}>
+            −
+          </Button>
+        </Tip>
+        <Tip label="Reset zoom to 100%">
+          <Button
+            aria-label="Reset zoom"
+            data-testid="zoom-percent"
+            size="xs"
+            variant="ghost"
+            className="tabular-nums"
+            onClick={() => void zoomTo(1, { duration: 200 })}
+          >
+            {Math.round(zoom * 100)}%
+          </Button>
+        </Tip>
+        <Tip label="Zoom in">
+          <Button aria-label="Zoom in" size="xs" variant="ghost" onClick={() => void zoomIn({ duration: 150 })}>
+            +
+          </Button>
+        </Tip>
         <Sep />
-        <Button aria-label="Fit" title="Fit to screen" size="xs" variant="ghost" onClick={onFit}>
-          Fit
-        </Button>
+        <Tip label="Fit to screen">
+          <Button aria-label="Fit" size="xs" variant="ghost" onClick={onFit}>
+            Fit
+          </Button>
+        </Tip>
       </div>
 
       <div className="db-toolbar-group">
-        <Button
-          aria-label="Export as HTML"
-          title="Download a standalone HTML document"
-          data-testid="export"
-          size="xs"
-          variant="ghost"
-          disabled={!canExport}
-          onClick={onExport}
-        >
-          Export
-        </Button>
-        <Button
-          aria-label="Palette"
-          title="Search and commands (⌘K)"
-          data-testid="open-palette"
-          size="xs"
-          variant="ghost"
-          onClick={onPalette}
-        >
-          ⌘K
-        </Button>
-        <Button
-          aria-label="Toggle theme"
-          title={settings.theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-          data-testid="theme-toggle"
-          data-theme-value={settings.theme}
-          size="xs"
-          variant="ghost"
-          onClick={toggleTheme}
-        >
-          <ThemeIcon dark={settings.theme === "dark"} />
-        </Button>
-        <Button aria-label="Shortcuts" title="Keyboard shortcuts (?)" size="xs" variant="ghost" onClick={onShortcuts}>
-          ?
-        </Button>
-        <Button
-          aria-label="Settings"
-          title="Settings"
-          data-testid="open-settings"
-          size="xs"
-          variant="ghost"
-          onClick={onSettings}
-        >
-          ⚙
-        </Button>
+        <Tip label="Download a standalone HTML document">
+          <Button
+            aria-label="Export as HTML"
+            data-testid="export"
+            size="xs"
+            variant="ghost"
+            disabled={!canExport}
+            onClick={onExport}
+          >
+            Export
+          </Button>
+        </Tip>
+        <Tip label="Search and commands (⌘K)">
+          <Button
+            aria-label="Palette"
+            data-testid="open-palette"
+            size="xs"
+            variant="ghost"
+            onClick={onPalette}
+          >
+            ⌘K
+          </Button>
+        </Tip>
+        <Tip label={settings.theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
+          <Button
+            aria-label="Toggle theme"
+            data-testid="theme-toggle"
+            data-theme-value={settings.theme}
+            size="xs"
+            variant="ghost"
+            onClick={toggleTheme}
+          >
+            <ThemeIcon dark={settings.theme === "dark"} />
+          </Button>
+        </Tip>
+        <Tip label="Keyboard shortcuts (?)">
+          <Button aria-label="Shortcuts" size="xs" variant="ghost" onClick={onShortcuts}>
+            ?
+          </Button>
+        </Tip>
+        <Tip label="Settings">
+          <Button
+            aria-label="Settings"
+            data-testid="open-settings"
+            size="xs"
+            variant="ghost"
+            onClick={onSettings}
+          >
+            ⚙
+          </Button>
+        </Tip>
       </div>
     </div>
   );

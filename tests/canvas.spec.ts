@@ -92,6 +92,26 @@ test("long node body scrolls inside its card", async ({ page }) => {
   await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 });
 
+test("scrolling pans the plane, and the wheel still scrolls a card body", async ({ page }) => {
+  const before = await viewportMatrix(page);
+
+  // Over the plane: two-finger scroll pans; the zoom stays put.
+  await page.mouse.move(400, 690);
+  await page.mouse.wheel(0, 240);
+  await expect.poll(async () => (await viewportMatrix(page)).y).not.toBe(before.y);
+  expect((await viewportMatrix(page)).scale).toBe(before.scale);
+
+  // Over a card body: the wheel scrolls the text instead of the plane.
+  const panned = await viewportMatrix(page);
+  const body = page.getByTestId("card-node_long").locator('[data-slot="card-content"]');
+  const box = await body.boundingBox();
+  if (!box) throw new Error("no body");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect((await viewportMatrix(page)).y).toBe(panned.y);
+});
+
 test("edges leave the source card's bottom edge", async ({ page }) => {
   await expect(page.locator(".react-flow__edge")).toHaveCount(3);
 

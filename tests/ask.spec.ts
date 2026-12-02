@@ -222,6 +222,23 @@ test("selecting text asks a preset child", async ({ page }) => {
   await expect(card).toHaveAttribute("data-status", "answered", { timeout: 10000 });
 });
 
+test("a mouse drag commits the passage on release, not on pause", async ({ page }) => {
+  await open(page);
+  const body = page.getByTestId(`card-${rootId}`).locator('[data-slot="card-content"]');
+  const box = await body.locator("p").first().boundingBox();
+  if (!box) throw new Error("no body");
+
+  await page.mouse.move(box.x + 2, box.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 130, box.y + 4, { steps: 8 });
+  // Holding still mid-drag must not open the popover; releasing does.
+  await page.waitForTimeout(600);
+  await expect(page.getByTestId("ask-popover")).toHaveCount(0);
+
+  await page.mouse.up();
+  await expect(page.getByTestId("ask-popover")).toBeVisible();
+});
+
 test("stable answered card", async ({ page }) => {
   await open(page);
   const card = await ask(page, "What is CUBIC?");

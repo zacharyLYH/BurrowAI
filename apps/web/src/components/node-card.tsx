@@ -179,7 +179,7 @@ function CardBody({
   return (
     <CardContent
       data-testid={`body-${item.id}`}
-      className="nodrag nopan min-h-0 flex-1 select-text overflow-y-auto overscroll-contain px-4 py-3 [mask-image:linear-gradient(to_bottom,black_88%,transparent)]"
+      className="nodrag nopan nowheel min-h-0 flex-1 select-text overflow-y-auto overscroll-contain px-4 py-3 [mask-image:linear-gradient(to_bottom,black_88%,transparent)]"
       style={{ fontSize: `calc(var(--db-reading) * ${fontScale})` }}
     >
       {(item.origin.question || item.origin.preset?.label) && (
