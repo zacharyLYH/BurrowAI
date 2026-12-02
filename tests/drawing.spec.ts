@@ -72,12 +72,12 @@ test("draw opens lazily, exports a JPEG upload, and holds no sketch after close"
   await expect
     .poll(() => requests.some((url) => url.includes("drawing-dialog")))
     .toBe(true);
-  await expect(page.getByTestId("drawing-dialog")).toHaveScreenshot("drawing-empty.png", {
+  await expect(page).toHaveScreenshot("drawing-empty.png", {
     animations: "disabled",
   });
 
   await scribble(page);
-  await expect(page.getByTestId("drawing-dialog")).toHaveScreenshot("drawing-scribble.png", {
+  await expect(page).toHaveScreenshot("drawing-scribble.png", {
     animations: "disabled",
   });
   await page.getByTestId("drawing-add").click();
@@ -138,12 +138,12 @@ test.describe("mobile", () => {
     await expect(page.getByTestId("drawing-undo")).toBeVisible();
     await expect(page.getByTestId("drawing-copy")).toBeVisible();
     await expect(page.locator('[data-testid="drawing-canvas"] .tl-canvas')).toBeVisible();
-    await expect(page.getByTestId("drawing-dialog")).toHaveScreenshot("drawing-empty-mobile.png", {
+    await expect(page).toHaveScreenshot("drawing-empty-mobile.png", {
       animations: "disabled",
     });
 
     await scribble(page);
-    await expect(page.getByTestId("drawing-dialog")).toHaveScreenshot("drawing-scribble-mobile.png", {
+    await expect(page).toHaveScreenshot("drawing-scribble-mobile.png", {
       animations: "disabled",
     });
   });

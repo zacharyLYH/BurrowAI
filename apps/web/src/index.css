@@ -100,6 +100,31 @@
   max-height: min(620px, calc(100dvh - 120px));
 }
 
+/* One corner stub is the only place a card resizes; 18px is a finger target. */
+.db-resize-grip.react-flow__resize-control.handle {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  background: transparent;
+}
+
+.db-resize-grip::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--muted-foreground);
+  border-bottom: 2px solid var(--muted-foreground);
+  border-radius: 0 0 2px;
+  opacity: 0.5;
+}
+
+.db-card:hover .db-resize-grip::after {
+  opacity: 1;
+}
+
 .db-card-head {
   position: relative;
   display: flex;

@@ -34,6 +34,8 @@ export type Origin = {
 // React Flow flow coordinates: top-left of the card, independent of pan and zoom.
 export type Coords = { x: number; y: number };
 export type Viewport = Coords & { zoom: number };
+// A resized card; absent means the card keeps its default width and content height.
+export type Size = { width: number; height: number };
 
 // Shared contract constants: the API validates with these, the UI mirrors them.
 export const TITLE_MAX = 80;
@@ -65,6 +67,7 @@ export type Node = {
   status: NodeStatus;
   error: string;
   position: Coords;
+  size?: Size;
   createdAt: number;
   updatedAt: number;
 };

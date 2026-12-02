@@ -1,4 +1,4 @@
-.PHONY: start stop reset logs env
+.PHONY: start stop reset logs env seed
 
 env:
 	@touch apps/api/.env
@@ -20,3 +20,9 @@ reset:
 
 logs:
 	docker compose logs -f --tail=100
+
+# Fresh stack plus two seeded burrows, wired to the LOCAL_TEST_LLM_* provider.
+seed:
+	$(MAKE) reset
+	docker compose up -d --wait
+	docker compose exec -T api node apps/api/scripts/seed-test.ts

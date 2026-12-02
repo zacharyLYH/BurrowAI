@@ -247,7 +247,7 @@ test("stable answered card", async ({ page }) => {
   await settle(page);
   // Settling must not drop the edge layer: one edge per non-root card.
   await expect(page.locator(".react-flow__edge")).toHaveCount(baseCount);
-  await expect(page.getByTestId("canvas")).toHaveScreenshot("answered-card.png");
+  await expect(page).toHaveScreenshot("answered-card.png");
 });
 
 test("reload keeps answered cards and does not reattach", async ({ page }) => {
@@ -304,6 +304,6 @@ test.describe("mobile", () => {
     expect(body.height).toBeGreaterThan(60);
     await expect(input).toBeFocused();
 
-    await expect(page.getByTestId("canvas")).toHaveScreenshot("answered-card-mobile.png");
+    await expect(page).toHaveScreenshot("answered-card-mobile.png");
   });
 });

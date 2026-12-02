@@ -1,12 +1,11 @@
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
+import { migrate } from "../apps/api/src/migrate.ts";
 import { seal } from "../apps/api/src/secrets.ts";
 import { demoCredentials, fixtureBurrow, fixtureBurrows, fixtureNodes } from "./fixtures.ts";
 import { MOCK_API_KEY, MOCK_PROVIDER_URL } from "./mock-provider.ts";
 
-const migrations = fileURLToPath(new URL("../db/migrations/", import.meta.url));
 // Every browser-facing spec runs against the HTTP mock, never a fake in the API.
 const mockKey = Buffer.from(seal(MOCK_API_KEY));
 
@@ -14,9 +13,7 @@ export function seedDemo(dataDir: string) {
   mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(join(dataDir, "burrowai.db"));
   db.exec("PRAGMA foreign_keys = ON");
-  for (const file of readdirSync(migrations).sort()) {
-    db.exec(readFileSync(join(migrations, file), "utf8"));
-  }
+  migrate(db);
 
   db.exec("BEGIN");
   try {

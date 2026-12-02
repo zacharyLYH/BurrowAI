@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -14,10 +14,12 @@ import {
   type Origin,
   type Preset,
   type PushSubscription,
+  type Size,
   type UserSettings,
   type Viewport,
 } from "@burrowai/types";
 import type { ProviderConfig } from "./llm.ts";
+import { migrate } from "./migrate.ts";
 import { seal, unseal } from "./secrets.ts";
 
 type UserRow = {
@@ -61,6 +63,8 @@ type NodeRow = {
   error: string;
   position_x: number;
   position_y: number;
+  width: number | null;
+  height: number | null;
   deleted_at: number | null;
   created_at: number;
   updated_at: number;
@@ -70,7 +74,7 @@ type NodeRow = {
 const USER_COLUMNS = "id, email, created_at";
 const BURROW_COLUMNS = "id, user_id, title, viewport, created_at, updated_at";
 const NODE_COLUMNS =
-  "id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, ctx_tokens, status, error, position_x, position_y, deleted_at, created_at, updated_at";
+  "id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, ctx_tokens, status, error, position_x, position_y, width, height, deleted_at, created_at, updated_at";
 // One field list: reads that only need metadata drop the inline bytes.
 const ASSET_META_FIELDS = ["id", "node_id", "url", "kind", "mime", "name", "size", "created_at"];
 const ASSET_COLUMNS = [...ASSET_META_FIELDS, "data_base64", "thumb_base64"].join(", ");
@@ -91,9 +95,7 @@ const db = new DatabaseSync(join(dataDir, "burrowai.db"));
 db.exec("PRAGMA foreign_keys = ON");
 db.exec("PRAGMA journal_mode = WAL");
 
-const migrations = fileURLToPath(new URL("../../../db/migrations/", import.meta.url));
-for (const file of readdirSync(migrations).sort()) db.exec(readFileSync(`${migrations}${file}`, "utf8"));
-
+migrate(db);
 const toUser = (row: UserRow): User => ({ id: row.id, email: row.email });
 
 const toBurrow = (row: BurrowRow): Burrow => ({
@@ -121,6 +123,9 @@ const toNode = (row: NodeRow): Node => ({
   status: row.status,
   error: row.error,
   position: { x: row.position_x, y: row.position_y },
+  ...(row.width !== null && row.height !== null
+    ? { size: { width: row.width, height: row.height } }
+    : {}),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -174,8 +179,8 @@ export function primaryBurrow(userId: string): Burrow | null {
 }
 
 const upsertNode = db.prepare(
-  `INSERT INTO nodes (id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, ctx_tokens, status, error, position_x, position_y, created_at, updated_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `INSERT INTO nodes (id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, ctx_tokens, status, error, position_x, position_y, width, height, created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
    ON CONFLICT(id) DO UPDATE SET
      parent_id = excluded.parent_id, title = excluded.title, markdown = excluded.markdown,
      origin = excluded.origin, sources = excluded.sources, followups = excluded.followups,
@@ -183,6 +188,7 @@ const upsertNode = db.prepare(
      ctx_tokens = excluded.ctx_tokens,
      status = excluded.status, error = excluded.error,
      position_x = excluded.position_x, position_y = excluded.position_y,
+     width = excluded.width, height = excluded.height,
      updated_at = excluded.updated_at`,
 );
 
@@ -207,6 +213,8 @@ export function putNode(userId: string, node: Node) {
     node.error,
     node.position.x,
     node.position.y,
+    node.size?.width ?? null,
+    node.size?.height ?? null,
     node.createdAt,
     node.updatedAt,
   );
@@ -473,7 +481,7 @@ export function writeSearchConfig(userId: string, config: ProviderConfig) {
 export function patchNode(
   userId: string,
   id: string,
-  patch: { title?: string; position?: Coords },
+  patch: { title?: string; position?: Coords; size?: Size },
 ): Node | null {
   const node = getNode(userId, id);
   if (!node) return null;
@@ -481,6 +489,7 @@ export function patchNode(
     ...node,
     title: patch.title ?? node.title,
     position: patch.position ?? node.position,
+    ...(patch.size ? { size: patch.size } : {}),
     updatedAt: Date.now(),
   };
   putNode(userId, next);

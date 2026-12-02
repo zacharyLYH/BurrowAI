@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS nodes (
   error TEXT NOT NULL DEFAULT '',
   position_x REAL NOT NULL DEFAULT 0,
   position_y REAL NOT NULL DEFAULT 0,
+  -- A resized card keeps its own box; NULL means "default width, content height".
+  width REAL,
+  height REAL,
   deleted_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL

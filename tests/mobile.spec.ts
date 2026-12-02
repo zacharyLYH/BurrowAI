@@ -124,6 +124,31 @@ test("a finger long-press on text asks about the passage", async ({ page }) => {
   ).toBe(true);
 });
 
+test("a finger can resize a card from its corner stub", async ({ page }) => {
+  await open(page);
+  const root = card(page, rootId);
+  const before = await root.boundingBox();
+  const grip = await page.locator(".react-flow__resize-control.bottom.right").first().boundingBox();
+  if (!before || !grip) throw new Error("no card");
+
+  // Real touch input: one finger on the stub, dragged out and down.
+  const cdp = await page.context().newCDPSession(page);
+  const start = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+  for (let step = 1; step <= 10; step++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: start.x + step * 8, y: start.y + step * 6 }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+  const after = await root.boundingBox();
+  if (!after) throw new Error("no card");
+  expect(after.width).toBeGreaterThan(before.width + 30);
+  expect(after.height).toBeGreaterThan(before.height + 20);
+});
+
 test("mobile restores the shared camera", async ({ page }) => {
   await open(page);
   await expect.poll(async () => (await viewportMatrix(page)).x).toBeCloseTo(readViewport().x, 0);

@@ -35,6 +35,8 @@ export function Canvas({
   onReady,
 }: Props) {
   const [pos, setPos] = useState<Record<string, Coords>>({});
+  // Clicking a card raises it, so a card resized over a sibling stays reachable.
+  const [raisedId, setRaisedId] = useState<string | null>(null);
   // Coordinates are server-owned; the local copy only spans the drag itself.
   const posRef = useRef(pos);
   posRef.current = pos;
@@ -53,6 +55,9 @@ export function Canvas({
     setPos((current) => {
       let next: Record<string, Coords> | null = null;
       for (const change of changes) {
+        if (change.type === "select" && change.selected) setRaisedId(change.id);
+        // A resize raises its card, so the new box is never left under a sibling.
+        if (change.type === "dimensions" && change.resizing) setRaisedId(change.id);
         if (change.type !== "position" || !change.position) continue;
         next ??= { ...current };
         next[change.id] = change.position;
@@ -119,6 +124,12 @@ export function Canvas({
       id: item.id,
       type: "card",
       position: pos[item.id] ?? item.position,
+      // A resized card keeps its own box; an untouched one sizes to content.
+      style: {
+        width: item.size?.width ?? CARD_WIDTH,
+        height: item.size?.height,
+        zIndex: item.id === raisedId ? 1 : 0,
+      },
       // Seed size: the camera and first paint have geometry before measurement.
       measured: { width: CARD_WIDTH, height: CARD_HEIGHT },
       initialWidth: CARD_WIDTH,
@@ -160,6 +171,8 @@ export function Canvas({
         onNodeDragStop={onNodeDragStop}
         onMoveEnd={(_event, next) => onMoveEnd(next)}
         nodesConnectable={false}
+        // The canvas owns z-order: the last clicked card sits on top.
+        elevateNodesOnSelect={false}
         // Shift is ours: it drags a branch, so React Flow must not treat it as
         // a selection modifier.
         selectionKeyCode={null}

@@ -6,9 +6,10 @@ import {
   type Node as BurrowNode,
   type NodeStatus,
   type Preset,
+  type Size,
   type Source,
 } from "@burrowai/types";
-import { Handle, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
+import { Handle, NodeResizeControl, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
 import { FollowUpDrawer } from "@/components/follow-up-drawer";
 import { Markdown, Skeleton } from "@/components/markdown";
 import { PredictionPanel } from "@/components/prediction";
@@ -42,6 +43,7 @@ export type CardActions = {
   onDelete: (id: string) => void;
   onCopyCard: (id: string) => void;
   onSettings: () => void;
+  onResize: (id: string, size: Size) => void;
 };
 
 export type CardNodeData = {
@@ -315,9 +317,22 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
       data-card-id={item.id}
       data-status={status}
       data-root={item.parentId === null ? "true" : "false"}
-      className="db-card relative flex flex-col"
-      style={{ width: CARD_WIDTH }}
+      className="db-card relative flex h-full w-full flex-col"
+      // A chosen size wins over the content caps, so the card can grow.
+      style={item.size ? { maxWidth: "none", maxHeight: "none" } : undefined}
     >
+      <NodeResizeControl
+        position="bottom-right"
+        minWidth={CARD_WIDTH}
+        minHeight={160}
+        className="db-resize-grip"
+        onResizeEnd={(_event, params) =>
+          data.onResize(item.id, {
+            width: Math.round(params.width),
+            height: Math.round(params.height),
+          })
+        }
+      />
       <Handle
         id="in"
         type="target"

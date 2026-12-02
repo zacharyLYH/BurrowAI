@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { TITLE_MAX } from "@burrowai/types";
+import { TITLE_MAX, type Size } from "@burrowai/types";
 import type { AuthEnv } from "../auth.ts";
 import {
   deleteBranch,
@@ -12,9 +12,9 @@ import {
 } from "../db.ts";
 import { cancelRun } from "../runs.ts";
 import { streamNode } from "../stream.ts";
-import { isCoords } from "../validation.ts";
+import { isCoords, isSize } from "../validation.ts";
 
-type NodePatch = { title?: unknown; position?: unknown };
+type NodePatch = { title?: unknown; position?: unknown; size?: unknown };
 
 export const nodeRoutes = new Hono<AuthEnv>();
 
@@ -56,7 +56,7 @@ nodeRoutes.get("/:id/assets/:key", (c) => {
 
 nodeRoutes.patch("/:id", async (c) => {
   const body = await c.req.json<NodePatch>().catch(() => ({}) as NodePatch);
-  const patch: { title?: string; position?: { x: number; y: number } } = {};
+  const patch: { title?: string; position?: { x: number; y: number }; size?: Size } = {};
 
   if (body.title !== undefined) {
     const title = typeof body.title === "string" ? body.title.trim() : "";
@@ -68,7 +68,13 @@ nodeRoutes.patch("/:id", async (c) => {
     if (!isCoords(body.position)) return c.json({ error: "bad position" }, 400);
     patch.position = { x: body.position.x, y: body.position.y };
   }
-  if (!patch.title && !patch.position) return c.json({ error: "nothing to patch" }, 400);
+  if (body.size !== undefined) {
+    if (!isSize(body.size)) return c.json({ error: "bad size" }, 400);
+    patch.size = { width: Math.round(body.size.width), height: Math.round(body.size.height) };
+  }
+  if (!patch.title && !patch.position && !patch.size) {
+    return c.json({ error: "nothing to patch" }, 400);
+  }
 
   const node = patchNode(c.get("userId"), c.req.param("id"), patch);
   return node ? c.json({ node }) : c.json({ error: "node not found" }, 404);

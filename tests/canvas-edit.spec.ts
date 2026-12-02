@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { fixtureBurrow } from "./fixtures.ts";
 import { readNodeRow, readViewport, resetDemoBurrow } from "./db.ts";
-import { burrowNodes, card, drag, head, open, rootId, viewportMatrix } from "./helpers.ts";
+import { baseCount, burrowNodes, card, drag, head, open, rootId, viewportMatrix } from "./helpers.ts";
 
 test.beforeEach(() => resetDemoBurrow());
 
@@ -65,14 +65,36 @@ test("shift-drag carries the branch", async ({ page }) => {
   expect(childAfter.x - childBefore.x).toBeGreaterThan(50);
 });
 
-test("cards size to content and have no resize handle", async ({ page }) => {
+test("cards size to content until you resize one, and the size persists", async ({ page }) => {
   await open(page);
-  await expect(card(page, rootId).getByTestId(`resize-${rootId}`)).toHaveCount(0);
 
   const short = await card(page, rootId).boundingBox();
   const long = await card(page, "node_long").boundingBox();
   if (!short || !long) throw new Error("no card");
   expect(long.height).toBeGreaterThan(short.height + 40);
+
+  // The corner stub is always there; dragging it resizes the card.
+  const root = card(page, rootId);
+  const handle = page.locator(".react-flow__resize-control.bottom.right").first();
+  const from = await handle.boundingBox();
+  if (!from) throw new Error("no resize handle");
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 120, from.y + 60, { steps: 10 });
+  await page.mouse.up();
+
+  const resized = await root.boundingBox();
+  if (!resized) throw new Error("no card");
+  expect(resized.width).toBeGreaterThan(short.width + 60);
+  expect(resized.height).toBeGreaterThan(short.height + 30);
+
+  // The size is server-owned, so a reload keeps it.
+  await page.reload();
+  await expect(page.locator(".react-flow__node")).toHaveCount(baseCount);
+  const reloaded = await card(page, rootId).boundingBox();
+  if (!reloaded) throw new Error("no card");
+  expect(Math.abs(reloaded.width - resized.width)).toBeLessThan(2);
+  expect(Math.abs(reloaded.height - resized.height)).toBeLessThan(2);
 });
 
 // React Flow's auto-pan is the only thing that lets a drag reach past the edge.

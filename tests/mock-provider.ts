@@ -28,6 +28,9 @@ export type MockResult = {
 };
 export type MockReply = (call: MockCall) => MockResult;
 
+// A delay that outlives the API's model deadline, whatever the suite sets it to.
+export const pastDeadline = () => Number(process.env.LLM_TIMEOUT_MS ?? 10_000) + 1_000;
+
 export type MockProvider = {
   url: string;
   calls: MockCall[];
@@ -148,7 +151,7 @@ const defaultReply = (latencyMs: number): MockReply => {
     // A mock answer cannot be repaired; headers-only keeps the empty-body path real.
     if (ask.startsWith("Revise the previous response")) return { content: "TITLE:\n\n" };
     if (call.maxResults !== undefined) return { content: "Search results were unavailable." };
-    if (ask.includes("zztimeout")) return { delay: 5000 };
+    if (ask.includes("zztimeout")) return { delay: pastDeadline() };
 
     const latency = ask.includes("zzslow") || ask.includes("double per RTT") ? 1500 : latencyMs;
     // The dedicated gap call is one extra model turn after the answer.

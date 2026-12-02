@@ -4,6 +4,7 @@ import { contentText } from "../apps/api/src/llm.ts";
 import { clearProviders, readProviderRow, resetDemoBurrow } from "./db.ts";
 import { burrowNodes, open, signIn } from "./helpers.ts";
 import {
+  pastDeadline,
   startMockProvider,
   toolCallReply,
   type MockCall,
@@ -297,7 +298,7 @@ test("a transient provider error is retried once", async ({ page }) => {
 test("a model call that outlives its deadline fails the node", async ({ page }) => {
   await signIn(page);
   await connect(page, "model");
-  useReply(() => ({ content: ANSWER, delay: 2600 }));
+  useReply(() => ({ content: ANSWER, delay: pastDeadline() }));
 
   const events = await ask(page);
   const done = events.at(-1);

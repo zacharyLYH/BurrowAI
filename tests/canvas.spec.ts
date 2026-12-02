@@ -1,7 +1,7 @@
 import { devices, expect, test, type Page } from "@playwright/test";
 import { fixtureNodes , fixtureBurrow} from "./fixtures.ts";
 import { resetDemoBurrow } from "./db.ts";
-import { open, viewportMatrix } from "./helpers.ts";
+import { open, head, rootId, viewportMatrix } from "./helpers.ts";
 
 const viewportTransform = (page: Page) =>
   page
@@ -176,9 +176,63 @@ test("edges follow cards that are not in a row", async ({ page }) => {
     expect(Math.abs(end.y - child.top)).toBeLessThan(2);
   }
 
-  await expect(page.getByTestId("canvas")).toHaveScreenshot("scattered-edges.png", {
+  await expect(page).toHaveScreenshot("scattered-edges.png", {
     animations: "disabled",
   });
+});
+
+test("a resized card moves its content, not just its frame", async ({ page }) => {
+  const body = page.getByTestId(`card-${rootId}`).locator('[data-slot="card-content"]');
+  const beforeBody = await body.evaluate((element) => element.clientHeight);
+
+  const grip = page.locator(".react-flow__resize-control.bottom.right").first();
+  const from = await grip.boundingBox();
+  if (!from) throw new Error("no grip");
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 150, from.y + 90, { steps: 12 });
+  await page.mouse.up();
+
+  // The body grows with the card, so the text reflows inside the new box.
+  expect(await body.evaluate((element) => element.clientHeight)).toBeGreaterThan(beforeBody + 40);
+  await expect(page).toHaveScreenshot("resized-card.png", { animations: "disabled" });
+});
+
+test("a resized card can be sent behind and clicked back to the front", async ({ page }) => {
+  const grip = page.locator(".react-flow__resize-control.bottom.right").first();
+  const from = await grip.boundingBox();
+  if (!from) throw new Error("no grip");
+
+  // Grow the root card so it runs under its neighbour.
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 200, from.y + 60, { steps: 12 });
+  await page.mouse.up();
+
+  const overlap = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>('[data-card-id="node_root"]')!.getBoundingClientRect();
+    const why = document.querySelector<HTMLElement>('[data-card-id="node_why"]')!.getBoundingClientRect();
+    if (root.right < why.left + 20) throw new Error("cards do not overlap");
+    return { x: why.left + 10, y: why.top + 40 };
+  });
+  const topmost = () =>
+    page.evaluate(({ x, y }) => {
+      const element = document.elementFromPoint(x, y);
+      return element?.closest<HTMLElement>("[data-card-id]")?.dataset.cardId ?? "";
+    }, overlap);
+
+  // Resizing raises the card, so it sits over the neighbour it grew into.
+  expect(await topmost()).toBe("node_root");
+
+  // The neighbour's visible sliver brings it back to the front.
+  const whyBox = await page.locator('[data-card-id="node_why"]').boundingBox();
+  if (!whyBox) throw new Error("no neighbour");
+  await page.mouse.click(whyBox.x + whyBox.width - 20, whyBox.y + 40);
+  expect(await topmost()).toBe("node_why");
+
+  const rootHead = await head(page, rootId);
+  await page.mouse.click(rootHead.x, rootHead.y);
+  expect(await topmost()).toBe("node_root");
 });
 
 test("stable visuals", async ({ page }) => {
@@ -199,7 +253,7 @@ test.describe("mobile", () => {
   // whole shape — and every edge — is in frame.
   test("scattered edges stay attached when zoomed out", async ({ page }) => {
     await scatter(page, PHONE_CAMERA);
-    await expect(page.getByTestId("canvas")).toHaveScreenshot("scattered-edges-mobile.png", {
+    await expect(page).toHaveScreenshot("scattered-edges-mobile.png", {
       animations: "disabled",
     });
   });

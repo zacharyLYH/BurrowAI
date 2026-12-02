@@ -341,6 +341,7 @@ function Workspace({
       if (node) void navigator.clipboard.writeText(cardMarkdown(node)).then(() => toast("Card copied", { duration: 2000 }));
     },
     onSettings: () => setOverlay("settings"),
+    onResize: burrow.resizeNode,
   };
 
   const download = () => exportBurrowHtml(title);

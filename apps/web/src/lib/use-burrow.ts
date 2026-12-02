@@ -7,6 +7,7 @@ import {
   type Node as BurrowNode,
   type Origin,
   type Preset,
+  type Size,
   type Viewport,
 } from "@burrowai/types";
 import { apiFetch } from "./api";
@@ -219,6 +220,12 @@ export function useBurrow(burrowId: string, initialFocusId?: string | null) {
     void send(`/nodes/${id}`, "PATCH", { position });
   };
 
+  // Resize end writes one size, so a resized card survives a reload.
+  const resizeNode = (id: string, size: Size) => {
+    patch(id, { size });
+    void send(`/nodes/${id}`, "PATCH", { size });
+  };
+
   // One shared camera per burrow, so pan and zoom survive a reload.
   const saveViewport = (next: Viewport) => {
     setViewport(next);
@@ -264,6 +271,7 @@ export function useBurrow(burrowId: string, initialFocusId?: string | null) {
     remove,
     restore,
     moveNode,
+    resizeNode,
     saveViewport,
   };
 }
