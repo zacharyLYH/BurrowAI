@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Locator } from "@playwright/test";
 import { resetDemoBurrow } from "./db.ts";
 import { card, cards, drag, head, openDrawer, selectPassage, signIn } from "./helpers.ts";
+import { assetUrl, MOCK_PROVIDER_URL, PDF_BYTES } from "./mock-provider.ts";
 
 test.skip(process.env.WALKTHROUGH !== "1", "run npm run walkthrough");
 
@@ -47,7 +48,7 @@ const stamp = (ms: number) => {
 
 for (const profile of PROFILES) {
   test(`records the ${profile.name} walkthrough`, async ({ browser, baseURL }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     resetDemoBurrow();
 
     const context = await browser.newContext({
@@ -108,7 +109,7 @@ for (const profile of PROFILES) {
       await target.click();
     };
     const fitted = async () => {
-      await click(page.getByRole("button", { name: "Fit" }));
+      await click(page.getByTestId("toolbar").getByRole("button", { name: "Fit" }));
       await pause(500);
     };
     const nudge = async (id: string, dy: number) => {
@@ -116,6 +117,18 @@ for (const profile of PROFILES) {
       await rippleAt(from.x, from.y);
       await drag(page, from, 0, dy);
       await pause(500);
+    };
+    const scribble = async () => {
+      await click(page.getByTestId("tools.draw"));
+      const canvas = page.locator('[data-testid="drawing-canvas"] .tl-canvas');
+      await expect(canvas).toBeVisible();
+      const box = await canvas.boundingBox();
+      if (!box) throw new Error("no drawing canvas");
+      await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 12 });
+      await page.mouse.up();
+      await pause(200);
     };
     const answered = (target: Locator) =>
       expect(target).toHaveAttribute("data-status", "answered", { timeout: 20_000 });
@@ -148,6 +161,29 @@ for (const profile of PROFILES) {
     const rootId = await idOf(root);
     await pause(700);
     await fitted();
+
+    cue("Attach a file or sketch a diagram");
+    const rootCard = card(page, rootId);
+    await openDrawer(rootCard);
+    await click(page.getByTestId(`attach-${rootId}`));
+    await expect(page.getByTestId(`attach-dialog-${rootId}`)).toBeVisible();
+    await page
+      .locator(`[data-testid="attach-dialog-${rootId}"] input[type="file"]`)
+      .setInputFiles({ name: "spec.pdf", mimeType: "application/pdf", buffer: PDF_BYTES });
+    await expect(page.getByTestId(`attach-count-${rootId}`)).toContainText("1 of");
+    await pause(600);
+    await click(page.getByTestId(`attach-done-${rootId}`));
+    await pause(400);
+    await click(page.getByTestId(`draw-${rootId}`));
+    await expect(page.getByTestId("drawing-dialog")).toBeVisible();
+    await pause(400);
+    await scribble();
+    await click(page.getByTestId("drawing-add"));
+    await expect(page.getByTestId(`attach-file-${rootId}-1`)).toBeVisible();
+    await pause(900);
+    await page.getByTestId(`drawer-input-${rootId}`).focus();
+    await page.keyboard.press("Escape");
+    await pause(500);
 
     cue("Branch in any direction");
     const firstInput = await openDrawer(card(page, rootId));
@@ -212,7 +248,9 @@ for (const profile of PROFILES) {
 
     cue("⌘K searches every card by a word");
     await click(page.getByTestId("open-palette"));
-    await page.getByTestId("palette-input").fill(SEARCH);
+    const paletteInput = page.getByTestId("palette-input");
+    await paletteInput.click();
+    await paletteInput.pressSequentially(SEARCH, { delay: 140 });
     await expect(page.getByTestId("palette-row-0")).toBeVisible();
     await pause(1100);
     await click(page.getByTestId("palette-row-0"));
@@ -240,6 +278,32 @@ for (const profile of PROFILES) {
       { timeout: 20_000 },
     );
     await pause(2000);
+
+    cue("Images and PDFs render on the card");
+    await fitted();
+    const assetUrls = [
+      assetUrl(MOCK_PROVIDER_URL, "/asset.png"),
+      assetUrl(MOCK_PROVIDER_URL, "/doc.pdf"),
+    ];
+    for (const url of assetUrls) {
+      const before = await cards(page).count();
+      const input = await openDrawer(card(page, rootId));
+      await input.fill(url);
+      await pause(900);
+      await input.press("Enter");
+      await expect(cards(page)).toHaveCount(before + 1);
+      await answered(cards(page).last());
+      await pause(500);
+      await fitted();
+    }
+    const assetId = await idOf(cards(page).last());
+    await pulse(cards(page).last().getByTestId(`attachments-${assetId}`));
+    await pause(1000);
+
+    cue("Every card shows the context it carries");
+    await fitted();
+    await pulse(page.getByTestId(`tokens-${rootId}`));
+    await pause(1500);
 
     const stem = `walkthrough-${profile.name}`;
     await page.screenshot({ path: `${PUBLIC_DIR}${stem}-poster.png` });

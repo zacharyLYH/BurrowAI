@@ -1,40 +1,49 @@
 WEBVTT
 
-00:00:00.520 --> 00:00:01.441
+00:00:00.640 --> 00:00:01.541
 Start from a blank canvas
 
-00:00:01.441 --> 00:00:02.679
+00:00:01.541 --> 00:00:02.773
 Ask a question to start a burrow
 
-00:00:02.679 --> 00:00:05.442
+00:00:02.773 --> 00:00:05.521
 The answer streams into the root card
 
-00:00:05.442 --> 00:00:08.221
+00:00:05.521 --> 00:00:11.043
+Attach a file or sketch a diagram
+
+00:00:11.043 --> 00:00:14.366
 Branch in any direction
 
-00:00:08.221 --> 00:00:09.755
+00:00:14.366 --> 00:00:15.935
 Drag cards to arrange the tree
 
-00:00:09.755 --> 00:00:15.122
+00:00:15.935 --> 00:00:21.334
 Chips suggest the next follow-up
 
-00:00:15.122 --> 00:00:18.573
+00:00:21.334 --> 00:00:24.786
 Follow up from a child card
 
-00:00:18.573 --> 00:00:22.498
+00:00:24.786 --> 00:00:28.766
 Select any passage to ask about it
 
-00:00:22.498 --> 00:00:24.076
+00:00:28.766 --> 00:00:30.379
 One root, many branches
 
-00:00:24.076 --> 00:00:26.148
+00:00:30.379 --> 00:00:32.447
 Every burrow stays in the sidebar
 
-00:00:26.148 --> 00:00:28.424
+00:00:32.447 --> 00:00:36.190
 ⌘K searches every card by a word
 
-00:00:28.424 --> 00:00:33.212
+00:00:36.190 --> 00:00:40.997
 Optional: predict before you read
 
-00:00:33.212 --> 00:00:35.949
+00:00:40.997 --> 00:00:43.158
 Your prediction is compared with the answer
+
+00:00:43.158 --> 00:00:52.084
+Images and PDFs render on the card
+
+00:00:52.084 --> 00:00:55.143
+Every card shows the context it carries
