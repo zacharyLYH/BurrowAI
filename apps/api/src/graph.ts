@@ -1,10 +1,9 @@
 import { Annotation, END, START, StateGraph, type LangGraphRunnableConfig } from "@langchain/langgraph";
 import { assetKindFromUrl } from "../../../packages/types/src/assets.ts";
-import { titleFromAsk } from "../../../packages/types/src/header.ts";
 import type { Meta, Source } from "../../../packages/types/src/types.ts";
 import type { AssetResult } from "./assets.ts";
-import type { ChatMessage, ChatReply, Model, ToolCall, ToolSpec } from "./llm.ts";
-import { REPAIR_PROMPT, SYSTEM_PROMPT } from "./prompts.ts";
+import { type ChatMessage, type ChatReply, type Model, type ToolCall } from "./llm.ts";
+import { buildRequest, type LlmRequest, type PromptContext } from "./prompt.ts";
 import { SEARCH_TOOL, sourcesFromMarkdown } from "./search.ts";
 import { validateAnswer } from "./validate.ts";
 
@@ -22,7 +21,7 @@ export type AgentProviders = {
 };
 
 const MAX_REPAIRS = 2;
-const MAX_RESEARCH_ROUNDS = 3;
+const MAX_RESEARCH_ROUNDS = 6;
 
 // Every channel replaces its value; defaults make extra state optional.
 const replace = <T>(defaultValue: () => T) => ({
@@ -31,8 +30,9 @@ const replace = <T>(defaultValue: () => T) => ({
 });
 
 const State = Annotation.Root({
-  ask: Annotation<string>,
-  lineage: Annotation<string>,
+  // The inputs a prompt request needs; buildRequest turns them into messages.
+  context: Annotation<PromptContext | null>(replace<PromptContext | null>(() => null)),
+  fallbackTitle: Annotation<string>(replace<string>(() => "")),
   sessionId: Annotation<string>,
   // Conversation nodes return only their new turns; the reducer appends.
   messages: Annotation<ChatMessage[]>({
@@ -42,7 +42,6 @@ const State = Annotation.Root({
   rounds: Annotation<number>(replace<number>(() => 0)),
   sources: Annotation<Source[]>(replace<Source[]>(() => [])),
   attachments: Annotation<string[]>(replace<string[]>(() => [])),
-  assets: Annotation<string>(replace<string>(() => "")),
   answer: Annotation<string>(replace<string>(() => "")),
   meta: Annotation<Meta>(
     replace<Meta>(() => ({ title: "", sources: [], followups: [], attachments: [] })),
@@ -62,29 +61,20 @@ const progress = (config: LangGraphRunnableConfig, line: string) =>
 
 const complete = (
   providers: AgentProviders,
-  messages: ChatMessage[],
+  request: LlmRequest,
   state: GraphState,
   config: LangGraphRunnableConfig,
-  tools?: ToolSpec[],
 ) =>
-  providers.model(messages, {
+  providers.model(request.messages, {
     sessionId: state.sessionId,
     signal: config.signal,
-    ...(tools ? { tools } : {}),
+    ...(request.tools ? { tools: request.tools } : {}),
   });
 
-// System prompt plus the burrow's downloaded-asset manifest, root→node
-// transcript, then the ask. Search results join as tool messages.
-const withContext = (state: GraphState): ChatMessage[] => [
-  {
-    role: "system",
-    content: state.assets.trim()
-      ? `${SYSTEM_PROMPT}\n\nAttached assets (reference by URL):\n${state.assets}`
-      : SYSTEM_PROMPT,
-  },
-  ...(state.lineage.trim() ? [{ role: "user" as const, content: state.lineage }] : []),
-  { role: "user", content: state.ask },
-];
+const contextOf = (state: GraphState): PromptContext => {
+  if (!state.context) throw new Error("Missing prompt context");
+  return state.context;
+};
 
 // A tool request is the last assistant turn, not a second copy in state.
 const pendingToolCalls = (state: GraphState) => state.messages.at(-1)?.tool_calls ?? [];
@@ -104,16 +94,24 @@ const generateAnswer = (providers: AgentProviders) => async (
 ) => {
   progress(config, "Writing the answer…");
   // The first call seeds the conversation; later calls carry the tool history.
-  const messages = state.messages.length ? state.messages : withContext(state);
+  const firstTurn = state.messages.length === 0;
   // The tool is on the first call and each round until the budget is spent.
-  const tools = state.rounds < MAX_RESEARCH_ROUNDS ? [SEARCH_TOOL] : undefined;
-  const reply: ChatReply = await complete(providers, messages, state, config, tools);
+  const request = buildRequest({
+    ...contextOf(state),
+    tools: state.rounds < MAX_RESEARCH_ROUNDS ? [SEARCH_TOOL] : undefined,
+  });
+  const reply: ChatReply = await complete(
+    providers,
+    { messages: firstTurn ? request.messages : state.messages, tools: request.tools },
+    state,
+    config,
+  );
   // Seed the transcript once, then append only this assistant turn. A final
   // answer still lives in `answer`; only tool calls need to stay in history.
   return {
     answer: reply.content,
     messages: [
-      ...(state.messages.length ? [] : withContext(state)),
+      ...(firstTurn ? request.messages : []),
       ...(reply.toolCalls.length
         ? [
             {
@@ -192,6 +190,7 @@ const validate = () => async (state: GraphState) => {
   const next = await validateAnswer(
     state.answer,
     new Set(state.sources.map((source) => source.url)),
+    contextOf(state).isRoot,
   );
   // Repairs may return nothing. Keep the last header and any usable body, so a
   // failed node still shows what it knew and the original can still answer.
@@ -212,22 +211,20 @@ const repairAnswer = (providers: AgentProviders) => async (
   config: LangGraphRunnableConfig,
 ) => {
   progress(config, "Fixing the answer…");
-  const prompt = REPAIR_PROMPT.replace("{{response}}", state.answer).replace(
-    "{{errors}}",
-    state.errors.join("\n"),
-  );
-  const messages: ChatMessage[] = [
-    { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: prompt },
-  ];
-  const reply = await complete(providers, messages, state, config);
+  const request = buildRequest({
+    kind: "repair",
+    context: contextOf(state),
+    answer: state.answer,
+    errors: state.errors,
+  });
+  const reply = await complete(providers, request, state, config);
   return { answer: reply.content, repairs: state.repairs + 1 };
 };
 
 const streamAnswer = () => (state: GraphState, config: LangGraphRunnableConfig) => {
   emit(config, {
     type: "meta",
-    title: state.meta.title.trim() || titleFromAsk(state.ask),
+    title: state.meta.title.trim() || state.fallbackTitle,
     sources: state.sources.length ? state.sources : state.meta.sources,
     followups: state.meta.followups,
     attachments: state.attachments,

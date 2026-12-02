@@ -1,5 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
+import { contentText } from "../apps/api/src/llm.ts";
+import { ROOT_DIRECTIVE } from "../apps/api/src/prompts.ts";
 import { titleFromAsk } from "../packages/types/src/header.ts";
 
 export type MockToolCall = { id: string; function: { name: string; arguments: string } };
@@ -101,17 +103,25 @@ const header = (title: string) => [
 ];
 
 const lastUserText = (messages: MockMessage[]) =>
-  messages.filter((message) => message.role === "user").at(-1)?.content ?? "";
+  contentText(messages.filter((message) => message.role === "user").at(-1)?.content);
 
-const answerFor = (ask: string) => {
+const isRootCall = (call: MockCall) =>
+  contentText(call.messages.find((message) => message.role === "system")?.content).includes(
+    ROOT_DIRECTIVE,
+  );
+
+const answerFor = (ask: string, isRoot = false) => {
   const title = titleFromAsk(ask) || "Untitled";
   if (ask.includes("zzempty")) return [...header(title), ""].join("\n");
   if (ask.includes("zzmd") || ask.includes("diagram and math")) {
     return [...header(title), "FOLLOWUPS: Why probe? | When back off?", "", RICH_BODY].join("\n");
   }
+  const followups = isRoot
+    ? "Why double per RTT? | When does CUBIC win? | Where does delay fit?"
+    : "Why double per RTT? | When does CUBIC win?";
   return [
     ...header(title),
-    "FOLLOWUPS: Why double per RTT? | When does CUBIC win?",
+    `FOLLOWUPS: ${followups}`,
     "",
     `${title} comes down to how the sender reads congestion signals, then when it backs off. Start with the signal, then the growth rule, then the failure case.`,
   ].join("\n");
@@ -159,7 +169,7 @@ const defaultReply = (latencyMs: number): MockReply => {
     if (canSearch && !call.messages.some((message) => message.role === "tool")) {
       return toolCallReply(ask);
     }
-    return { content: answerFor(ask), delay: latency };
+    return { content: answerFor(ask, isRootCall(call)), delay: latency };
   };
 };
 

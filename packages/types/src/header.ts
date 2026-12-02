@@ -60,17 +60,6 @@ export const titleFromAsk = (ask: string) =>
 export const titleFromOrigin = (origin: Origin) =>
   titleFromAsk(origin.question) || origin.preset?.label || "New branch";
 
-// One prompt builder: the client stores the origin, the server derives the ask.
-export function buildAsk(origin: Origin) {
-  return [
-    origin.preset?.instruction,
-    origin.question.trim(),
-    origin.selectedText ? `Selected text: ${origin.selectedText}` : undefined,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-}
-
 export function parseHeader(text: string): { meta: Meta; body: string } {
   const lines = text.split("\n");
   const meta: Meta = { title: "", sources: [], followups: [], attachments: [] };

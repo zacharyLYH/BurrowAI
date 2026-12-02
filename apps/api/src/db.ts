@@ -70,8 +70,10 @@ const USER_COLUMNS = "id, email, created_at";
 const BURROW_COLUMNS = "id, user_id, title, viewport, created_at, updated_at";
 const NODE_COLUMNS =
   "id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, status, error, position_x, position_y, deleted_at, created_at, updated_at";
-const ASSET_COLUMNS =
-  "id, node_id, url, kind, mime, name, size, data_base64, thumb_base64, created_at";
+// One field list: reads that only need metadata drop the inline bytes.
+const ASSET_META_FIELDS = ["id", "node_id", "url", "kind", "mime", "name", "size", "created_at"];
+const ASSET_COLUMNS = [...ASSET_META_FIELDS, "data_base64", "thumb_base64"].join(", ");
+const ASSET_META_COLUMNS = ASSET_META_FIELDS.join(", ");
 
 export type User = { id: string; email: string };
 export type RefreshRecord = {
@@ -251,7 +253,9 @@ type AssetRow = {
 
 export type StoredAsset = NodeAsset & { dataBase64: string; thumbBase64: string | null };
 
-const toAsset = (row: AssetRow): StoredAsset => ({
+type AssetMetaRow = Pick<AssetRow, "id" | "node_id" | "url" | "kind" | "mime" | "name" | "size" | "created_at">;
+
+const toNodeAsset = (row: AssetMetaRow): NodeAsset => ({
   id: row.id,
   nodeId: row.node_id,
   url: row.url,
@@ -260,6 +264,10 @@ const toAsset = (row: AssetRow): StoredAsset => ({
   name: row.name,
   size: row.size,
   createdAt: row.created_at,
+});
+
+const toAsset = (row: AssetRow): StoredAsset => ({
+  ...toNodeAsset(row),
   dataBase64: row.data_base64,
   thumbBase64: row.thumb_base64,
 });
@@ -297,7 +305,7 @@ export function getAssetById(userId: string, nodeId: string, id: string): Stored
   return row ? toAsset(row) : null;
 }
 
-export function listAssets(userId: string, nodeId: string): NodeAsset[] {
+export function listStoredAssets(userId: string, nodeId: string): StoredAsset[] {
   return (assetRows.all(nodeId, userId) as AssetRow[]).map(toAsset);
 }
 
@@ -522,25 +530,60 @@ export function restoreBranch(userId: string, id: string): string[] {
   return rows.map((item) => item.id);
 }
 
-// Root → node, markdown only. Siblings never enter context, and a deleted node
-// ends the chain.
-export function lineage(userId: string, nodeId: string): string {
+type LineageNode = Pick<Node, "id" | "origin" | "markdown">;
+
+// Root → node as typed rows, so each ancestor keeps its own user turn and answer.
+function lineageNodes(userId: string, nodeId: string): LineageNode[] {
   const node = getNode(userId, nodeId);
-  if (!node) return "";
+  if (!node) return [];
   const rows = db
     .prepare(
-      `WITH RECURSIVE up (id, parent_id, title, markdown, depth) AS (
-         SELECT id, parent_id, title, markdown, 0 FROM nodes
+      `WITH RECURSIVE up (id, parent_id, origin, markdown, depth) AS (
+         SELECT id, parent_id, origin, markdown, 0 FROM nodes
          WHERE id = ? AND burrow_id = ? AND deleted_at IS NULL
          UNION ALL
-         SELECT n.id, n.parent_id, n.title, n.markdown, up.depth + 1
+         SELECT n.id, n.parent_id, n.origin, n.markdown, up.depth + 1
          FROM nodes n JOIN up ON n.id = up.parent_id
          WHERE up.depth < ${MAX_DEPTH} AND n.deleted_at IS NULL AND n.burrow_id = ?
        )
-       SELECT title, markdown FROM up ORDER BY depth DESC`,
+       SELECT id, origin, markdown FROM up ORDER BY depth DESC`,
     )
-    .all(nodeId, node.burrowId, node.burrowId) as { title: string; markdown: string }[];
-  return rows.map((row) => `${row.title}\n${row.markdown}`).join("\n\n");
+    .all(nodeId, node.burrowId, node.burrowId) as {
+    id: string;
+    origin: string;
+    markdown: string;
+  }[];
+  return rows.map((row) => ({
+    id: row.id,
+    origin: JSON.parse(row.origin) as Origin,
+    markdown: row.markdown,
+  }));
+}
+
+// The whole ancestor context in two queries: the chain, then its metadata.
+export function lineageWithAssets(
+  userId: string,
+  nodeId: string,
+): (LineageNode & { assets: NodeAsset[] })[] {
+  const nodes = lineageNodes(userId, nodeId);
+  if (nodes.length === 0) return [];
+
+  const ids = nodes.map((node) => node.id);
+  const placeholders = ids.map(() => "?").join(",");
+  const rows = db
+    .prepare(
+      `SELECT ${ASSET_META_COLUMNS} FROM node_assets
+       WHERE node_id IN (${placeholders}) AND ${ownedNode} ORDER BY created_at, id`,
+    )
+    .all(...ids, userId) as AssetMetaRow[];
+  const byNode = new Map<string, NodeAsset[]>();
+  for (const row of rows) {
+    const assets = byNode.get(row.node_id) ?? [];
+    assets.push(toNodeAsset(row));
+    byNode.set(row.node_id, assets);
+  }
+
+  return nodes.map((node) => ({ ...node, assets: byNode.get(node.id) ?? [] }));
 }
 
 export function createRefreshToken(

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { MAX_ASSET_BYTES, MAX_UPLOAD_FILES } from "@burrowai/types";
 import { create, type FilePondFile, type FilePondOptions } from "filepond";
 import "filepond/dist/filepond.min.css";
@@ -8,10 +8,30 @@ import { cn } from "@/lib/utils";
 
 const MEGABYTES = Math.round(MAX_ASSET_BYTES / 1024 / 1024);
 
+// The canvas and its styles load only when someone opens the drawing modal.
+const DrawingDialog = lazy(() => import("@/components/drawing-dialog"));
+
 const asFiles = ({ file }: FilePondFile): File[] =>
   file
     ? [new File([file], file.name, { type: file.type, lastModified: file.lastModified })]
     : [];
+
+function Pencil({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={className}
+    >
+      <path d="m15 5 4 4M4 20l4-1 10-10a2.8 2.8 0 0 0-4-4L4 15l-1 4Z" />
+    </svg>
+  );
+}
 
 function Paperclip({ className }: { className?: string }) {
   return (
@@ -82,9 +102,15 @@ export function AttachmentPicker({
   className,
 }: AttachmentPickerProps) {
   const [open, setOpen] = useState(false);
+  const [drawOpen, setDrawOpen] = useState(false);
 
   const show = (next: boolean) => {
     setOpen(next);
+    onDialogOpenChange?.(next);
+  };
+
+  const setDrawing = (next: boolean) => {
+    setDrawOpen(next);
     onDialogOpenChange?.(next);
   };
 
@@ -105,6 +131,18 @@ export function AttachmentPicker({
           <Paperclip className="size-3.5" />
           Attach
         </Button>
+        <Button
+          type="button"
+          data-testid={`draw-${scope}`}
+          size="xs"
+          variant="ghost"
+          className="shrink-0 text-muted-foreground"
+          disabled={files.length >= MAX_UPLOAD_FILES}
+          onClick={() => setDrawing(true)}
+        >
+          <Pencil className="size-3.5" />
+          Draw
+        </Button>
         {files.map((file, index) => (
           <button
             key={`${file.name}-${index}`}
@@ -121,6 +159,24 @@ export function AttachmentPicker({
           </button>
         ))}
       </div>
+
+      {drawOpen && (
+        <Suspense
+          fallback={
+            <div
+              data-testid="drawing-loading"
+              className="fixed inset-0 z-50 grid place-items-center bg-background/80 text-sm text-muted-foreground"
+            >
+              Loading canvas…
+            </div>
+          }
+        >
+          <DrawingDialog
+            onAdd={(file) => onChange([...files, file].slice(0, MAX_UPLOAD_FILES))}
+            onClose={() => setDrawing(false)}
+          />
+        </Suspense>
+      )}
 
       <Dialog open={open} onOpenChange={show}>
         <DialogContent

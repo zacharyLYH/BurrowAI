@@ -14,7 +14,7 @@ type Props = {
 
 type Hit = { id: string; title: string; why: string };
 
-// Title, origin question, selected passage and body all match.
+// Everything the card displays is searchable, including a preset-only origin.
 function searchNodes(nodes: BurrowNode[], query: string): Hit[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
@@ -23,6 +23,7 @@ function searchNodes(nodes: BurrowNode[], query: string): Hit[] {
     const fields: [string, string | undefined][] = [
       ["title", node.title],
       ["question", node.origin.question],
+      ["preset", node.origin.preset?.label],
       ["passage", node.origin.selectedText],
       ["body", node.markdown],
     ];

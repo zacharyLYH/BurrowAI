@@ -1,9 +1,7 @@
 import type { Event, Meta, Node } from "../../../packages/types/src/types.ts";
-import { assetManifest } from "./assets.ts";
-import { lineage, listAssets, putNode } from "./db.ts";
+import { lineageWithAssets, listStoredAssets, putNode } from "./db.ts";
 import { buildGraph, type GraphChunk } from "./graph.ts";
-import type { ChatMessage } from "./llm.ts";
-import { GAP_PROMPT } from "./prompts.ts";
+import { buildRequest, type PromptContext } from "./prompt.ts";
 import { agentProviders } from "./provider.ts";
 import { notifyCompletion } from "./push.ts";
 
@@ -11,24 +9,6 @@ import { notifyCompletion } from "./push.ts";
 const TOKEN_PACE_MS = Number(process.env.TOKEN_PACE_MS ?? 18);
 // Eight minutes per run, search included; the graph enforces its own call limits.
 const RUN_TIMEOUT_MS = Number(process.env.RUN_TIMEOUT_MS ?? 480_000);
-// Keeps the lineage under a model's context window. Deterministic, tail first.
-const MAX_CONTEXT_CHARS = 24_000;
-
-const clip = (text: string) =>
-  text.length > MAX_CONTEXT_CHARS
-    ? `…earlier context trimmed…\n${text.slice(-MAX_CONTEXT_CHARS)}`
-    : text;
-
-const gapMessages = (node: Node, answer: string): ChatMessage[] => [
-  { role: "system", content: "You explain the gap between a prediction and an answer." },
-  {
-    role: "user",
-    content: GAP_PROMPT.replaceAll("{{question}}", () => node.origin.question || node.title)
-      .replaceAll("{{answer}}", () => answer)
-      .replaceAll("{{prediction}}", () => node.prediction ?? ""),
-  },
-];
-
 type Subscriber = (event: Event) => Promise<void>;
 
 export type Run = {
@@ -52,7 +32,7 @@ async function broadcast(run: Run, event: Event) {
   for (const subscriber of run.subscribers) await subscriber(event);
 }
 
-async function execute(run: Run, node: Node, ask: string) {
+async function execute(run: Run, node: Node) {
   const timer = setTimeout(() => run.abort.abort("timeout"), RUN_TIMEOUT_MS);
   let meta: Meta = {
     title: node.title,
@@ -92,13 +72,23 @@ async function execute(run: Run, node: Node, ask: string) {
     const graph = buildGraph(providers);
     // One stable session per turn: retries and the gap step reuse its cache.
     const sessionId = node.id;
+    // Ancestors carry metadata only; the current node carries image bytes, which
+    // live in this request and are never written back to markdown.
+    const context: PromptContext = {
+      ancestors: node.parentId ? lineageWithAssets(run.userId, node.parentId) : [],
+      current: {
+        origin: node.origin,
+        markdown: node.markdown,
+        assets: listStoredAssets(run.userId, node.id),
+      },
+      isRoot: node.parentId === null,
+    };
     const events = await graph.stream(
       {
-        ask,
+        context,
+        fallbackTitle: node.title,
         sessionId,
-        lineage: node.parentId ? clip(lineage(run.userId, node.parentId)) : "",
         attachments: node.attachments,
-        assets: assetManifest(listAssets(run.userId, node.id)),
       },
       { streamMode: "custom", signal: run.abort.signal },
     );
@@ -128,7 +118,13 @@ async function execute(run: Run, node: Node, ask: string) {
     if (!answer.trim()) throw new Error("Empty answer");
 
     if (node.prediction) {
-      const reply = await providers.model(gapMessages(node, answer), {
+      const request = buildRequest({
+        kind: "gap",
+        question: node.origin.question || node.title,
+        answer,
+        prediction: node.prediction,
+      });
+      const reply = await providers.model(request.messages, {
         sessionId,
         signal: run.abort.signal,
       });
@@ -154,7 +150,7 @@ async function execute(run: Run, node: Node, ask: string) {
   }
 }
 
-export function startRun(userId: string, node: Node, ask: string): Run {
+export function startRun(userId: string, node: Node): Run {
   const run: Run = {
     userId,
     nodeId: node.id,
@@ -164,7 +160,7 @@ export function startRun(userId: string, node: Node, ask: string): Run {
   };
   activeRuns.set(node.id, run);
   // Let the starter subscribe before the first event is emitted.
-  run.done = Promise.resolve().then(() => execute(run, node, ask));
+  run.done = Promise.resolve().then(() => execute(run, node));
   return run;
 }
 

@@ -24,13 +24,18 @@ const flatten = (node: MdNode): MdNode[] =>
 const reason = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split("\n")[0];
 
-export async function validateAnswer(raw: string, evidence: ReadonlySet<string> = new Set()) {
+export async function validateAnswer(
+  raw: string,
+  evidence: ReadonlySet<string> = new Set(),
+  isRoot = false,
+) {
   const { meta, body } = parseHeader(raw);
   const errors: string[] = [];
 
   if (!meta.title.trim()) errors.push("TITLE is missing");
-  if (meta.followups.length < 2 || meta.followups.length > 3) {
-    errors.push("FOLLOWUPS must list 2–3 questions");
+  const [minFollowups, maxFollowups] = isRoot ? [3, 5] : [2, 3];
+  if (meta.followups.length < minFollowups || meta.followups.length > maxFollowups) {
+    errors.push(`FOLLOWUPS must list ${minFollowups}–${maxFollowups} questions`);
   }
   if (!body.trim()) errors.push("Answer body is empty");
   if ((body.match(FENCES) ?? []).length % 2) errors.push("Unclosed code fence");

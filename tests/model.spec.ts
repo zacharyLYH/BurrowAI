@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { buildAsk } from "../packages/types/src/header.ts";
+import { contentText } from "../apps/api/src/llm.ts";
 import type { Node as BurrowNode } from "../packages/types/src/types.ts";
 import { clearProviders, readProviderRow, resetDemoBurrow } from "./db.ts";
 import { burrowNodes, open, signIn } from "./helpers.ts";
@@ -182,16 +182,25 @@ test("the model calls web_search and answers from the raw results verbatim", asy
   expect(chat[0].bodySession).toBe(chat[0].session);
   expect(chat[1].bodySession).toBe(chat[0].session);
 
-  // First turn: system, root→node transcript, frontend message, plus the tool.
+  // First turn: system, one user/assistant pair per ancestor, then the ask.
   const firstTurn = chat[0].messages;
-  expect(firstTurn.map((message) => message.role)).toEqual(["system", "user", "user"]);
+  expect(firstTurn.map((message) => message.role)).toEqual([
+    "system",
+    "user",
+    "assistant",
+    "user",
+    "assistant",
+    "user",
+  ]);
   expect(firstTurn[0].content).toContain("wise, human-sounding teacher");
   expect(firstTurn[0].content).toContain("web_search");
-  expect(firstTurn[1].content).toContain("TCP avoids collapse");
-  expect(firstTurn[1].content).toContain("Each ACK acknowledges two segments");
+  expect(firstTurn[1].content).toContain("How does TCP congestion control work?");
+  expect(firstTurn[2].content).toContain("TCP avoids collapse");
+  expect(firstTurn[3].content).toContain("Why does slow start double per RTT?");
+  expect(firstTurn[4].content).toContain("Each ACK acknowledges two segments");
   // Siblings stay out of the transcript.
-  expect(firstTurn[1].content).not.toContain("CUBIC's cubic growth");
-  expect(firstTurn.at(-1)?.content).toBe(buildAsk({ question: QUESTION }));
+  expect(contentText(firstTurn[1].content)).not.toContain("CUBIC's cubic growth");
+  expect(firstTurn.at(-1)?.content).toBe(QUESTION);
   expect(chat[0].tools?.map((tool) => tool.function?.name)).toEqual(["web_search"]);
 
   // Second turn carries the assistant tool call and the raw response as a tool result.
@@ -199,13 +208,16 @@ test("the model calls web_search and answers from the raw results verbatim", asy
   expect(answerTurn.map((message) => message.role)).toEqual([
     "system",
     "user",
+    "assistant",
+    "user",
+    "assistant",
     "user",
     "assistant",
     "tool",
   ]);
   expect(answerTurn[1].content).toBe(firstTurn[1].content);
-  expect(answerTurn[3].tool_calls?.[0]?.function.name).toBe("web_search");
-  expect(answerTurn[4]).toEqual({ role: "tool", tool_call_id: "call_search", content: EVIDENCE });
+  expect(answerTurn[6].tool_calls?.[0]?.function.name).toBe("web_search");
+  expect(answerTurn[7]).toEqual({ role: "tool", tool_call_id: "call_search", content: EVIDENCE });
 
   const saved = (await burrowNodes(page)).find((node) => node.origin.question === QUESTION);
   expect(saved?.status).toBe("answered");
@@ -342,7 +354,9 @@ test("a long branch keeps every root-to-leaf ancestor in the prompt", async ({ p
   resetTurns();
   await ask(page, "level four", parentId);
 
-  const transcript = provider.calls.at(-1)?.messages[1]?.content ?? "";
+  const transcript = (provider.calls.at(-1)?.messages ?? [])
+    .map((message) => contentText(message.content))
+    .join("\n");
   const needles = ["TCP avoids collapse", ...levels.map((level) => `Marker ${level}.`)];
   const positions = needles.map((needle) => transcript.indexOf(needle));
   expect(positions.every((at) => at >= 0)).toBe(true);

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { buildGraph, type AgentProviders, type GraphChunk } from "../apps/api/src/graph.ts";
-import type { ChatMessage, ChatReply, Model, ToolSpec } from "../apps/api/src/llm.ts";
+import { contentText, type ChatMessage, type ChatReply, type Model, type ToolSpec } from "../apps/api/src/llm.ts";
 import { sourcesFromMarkdown } from "../apps/api/src/search.ts";
 import { validateAnswer } from "../apps/api/src/validate.ts";
 
@@ -35,7 +35,7 @@ function script(options: {
   const fixes = [...(options.fixes ?? [])];
   const model: Model = async (messages, setup = {}) => {
     turns.push({ messages, tools: setup.tools, sessionId: setup.sessionId });
-    if ((messages.at(-1)?.content ?? "").startsWith("Revise the previous response")) {
+    if (contentText(messages.at(-1)?.content ?? "").startsWith("Revise the previous response")) {
       return reply(fixes.shift() ?? "");
     }
     return replies.shift() ?? reply("");
@@ -45,8 +45,12 @@ function script(options: {
 
 async function run(providers: AgentProviders, input = "What is additive increase?", lineage = "") {
   const chunks: GraphChunk[] = [];
+  const context = {
+    ancestors: lineage ? [{ origin: { question: "Parent question" }, markdown: lineage }] : [],
+    current: { origin: { question: input }, markdown: "" },
+  };
   const events = await buildGraph(providers).stream(
-    { ask: input, lineage, sessionId: "session_1" },
+    { context, fallbackTitle: input, sessionId: "session_1" },
     { streamMode: "custom" },
   );
   for await (const chunk of events) chunks.push(chunk as GraphChunk);
@@ -82,12 +86,13 @@ test("a web_search tool call answers from the raw results with mechanical source
   expect(turns[1].messages.map((message) => message.role)).toEqual([
     "system",
     "user",
+    "assistant",
     "user",
     "assistant",
     "tool",
   ]);
-  expect(turns[1].messages[3].tool_calls?.[0]).toMatchObject({ id: "call_1", type: "function" });
-  expect(turns[1].messages[4]).toEqual({
+  expect(turns[1].messages[4].tool_calls?.[0]).toMatchObject({ id: "call_1", type: "function" });
+  expect(turns[1].messages[5]).toEqual({
     role: "tool",
     tool_call_id: "call_1",
     content: EVIDENCE,
@@ -109,13 +114,11 @@ test("a web_search tool call answers from the raw results with mechanical source
   ]);
 });
 
-test("search stops after three rounds, then the model answers without the tool", async () => {
+test("search stops after six rounds, then the model answers without the tool", async () => {
   let searches = 0;
   const { turns, providers } = script({
     replies: [
-      searchCall("one", "call_1"),
-      searchCall("two", "call_2"),
-      searchCall("three", "call_3"),
+      ...Array.from({ length: 6 }, (_, index) => searchCall(`query ${index}`, `call_${index}`)),
       reply(ANSWER),
     ],
     search: async () => {
@@ -126,17 +129,12 @@ test("search stops after three rounds, then the model answers without the tool",
 
   const chunks = await run(providers);
 
-  expect(searches).toBe(3);
-  expect(turns).toHaveLength(4);
-  expect(turns[3].tools).toBeUndefined();
+  expect(searches).toBe(6);
+  expect(turns).toHaveLength(7);
+  expect(turns[6].tools).toBeUndefined();
   expect(progress(chunks)).toEqual([
     "Writing the answer…",
-    "Searching the web…",
-    "Writing the answer…",
-    "Searching the web…",
-    "Writing the answer…",
-    "Searching the web…",
-    "Writing the answer…",
+    ...Array.from({ length: 6 }, () => ["Searching the web…", "Writing the answer…"]).flat(),
   ]);
   // URLs are deduped across rounds.
   expect(metaOf(chunks).sources).toHaveLength(2);
@@ -194,7 +192,7 @@ test("a malformed answer is repaired before anything streams", async () => {
   const chunks = await run(providers);
 
   expect(turns).toHaveLength(2);
-  const repair = turns[1].messages.at(-1)?.content ?? "";
+  const repair = contentText(turns[1].messages.at(-1)?.content ?? "");
   expect(repair).toContain("Draft body.");
   expect(repair).toContain("FOLLOWUPS must list 2–3 questions");
   expect(tokens(chunks)).toBe(BODY);
@@ -227,7 +225,11 @@ test("cancellation aborts the run mid-call", async () => {
     });
 
   const events = await buildGraph({ model }).stream(
-    { ask: "Q", lineage: "", sessionId: "session_1" },
+    {
+      context: { ancestors: [], current: { origin: { question: "Q" }, markdown: "" } },
+      fallbackTitle: "Q",
+      sessionId: "session_1",
+    },
     { streamMode: "custom", signal: controller.signal },
   );
   const drain = async () => {
@@ -239,6 +241,9 @@ test("cancellation aborts the run mid-call", async () => {
 test("validation defers to the real math and mermaid runtimes", async () => {
   expect((await validateAnswer(ANSWER)).errors).toEqual([]);
   expect((await validateAnswer("TITLE: x\n\nBody")).errors).toContain("FOLLOWUPS must list 2–3 questions");
+  expect((await validateAnswer("TITLE: x\nFOLLOWUPS: a? | b?\n\nBody", new Set(), true)).errors).toContain(
+    "FOLLOWUPS must list 3–5 questions",
+  );
   expect((await validateAnswer("FOLLOWUPS: a? | b?\n\nBody")).errors).toContain("TITLE is missing");
   expect(
     (await validateAnswer("TITLE: x\nFOLLOWUPS: a? | b?\n\n```js\nx")).errors,

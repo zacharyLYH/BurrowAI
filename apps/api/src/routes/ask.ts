@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
-import { buildAsk, titleFromOrigin } from "../../../../packages/types/src/header.ts";
+import { titleFromOrigin } from "../../../../packages/types/src/header.ts";
 import { NODE_STEP } from "../../../../packages/types/src/layout.ts";
 import type { Coords, Node, Origin } from "../../../../packages/types/src/types.ts";
 import { MAX_UPLOAD_FILES } from "../../../../packages/types/src/assets.ts";
@@ -88,8 +88,9 @@ export async function ask(c: Context<AuthEnv>) {
   // A new ask supplies the origin; a retry keeps the one already on the row.
   const origin = existing?.origin ?? body.origin;
   if (!origin) return c.json({ error: "origin required" }, 400);
-  const prompt = buildAsk(origin);
-  if (!prompt.trim()) return c.json({ error: "ask required" }, 400);
+  if (!origin.question.trim() && !origin.preset?.instruction.trim()) {
+    return c.json({ error: "ask required" }, 400);
+  }
   const requested = text(body.prediction);
   const prediction = existing?.prediction ?? (requested || undefined);
   const id = existing?.id ?? randomUUID();
@@ -125,5 +126,5 @@ export async function ask(c: Context<AuthEnv>) {
     putNode(userId, node);
   }
 
-  return relay(c, userId, startRun(userId, node, prompt), node.id);
+  return relay(c, userId, startRun(userId, node), node.id);
 }

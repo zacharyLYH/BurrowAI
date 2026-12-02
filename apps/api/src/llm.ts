@@ -11,11 +11,28 @@ export type ToolSpec = {
   };
 };
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
+export type ChatContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string; detail?: "auto" | "low" | "high" } };
+export type ChatContent = string | ChatContentPart[];
 export type ChatMessage = {
   role: "system" | "user" | "assistant" | "tool";
-  content: string;
+  content: ChatContent;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
+};
+
+// Request bodies cross a trust boundary, so accept unknown content and read only
+// text parts. Typed messages get the same path as parsed provider payloads.
+export const contentText = (content: unknown): string => {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .flatMap((part) => {
+      const text = part && typeof part === "object" ? (part as { text?: unknown }).text : null;
+      return typeof text === "string" ? [text] : [];
+    })
+    .join("\n");
 };
 export type ChatReply = { content: string; toolCalls: ToolCall[] };
 export type ChatOptions = {

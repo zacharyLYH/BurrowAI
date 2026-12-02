@@ -176,9 +176,3 @@ export function uploadAsset(nodeId: string, file: UploadFile): Promise<AssetResu
   const url = uploadAssetUrl(nodeId, id, file.mime, file.name);
   return store(nodeId, url, file.name, file.mime, file.bytes, id);
 }
-
-export function assetManifest(assets: NodeAsset[]) {
-  return assets
-    .map((asset) => `${asset.url} · ${asset.kind} · ${asset.name} · ${asset.size} bytes`)
-    .join("\n");
-}
