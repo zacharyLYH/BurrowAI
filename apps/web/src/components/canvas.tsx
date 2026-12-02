@@ -136,6 +136,8 @@ export function Canvas({
         id: `${parentId}-${item.id}`,
         source: parentId,
         target: item.id,
+        sourceHandle: "out",
+        targetHandle: "in",
         type: "smoothstep",
         style: { stroke: "var(--muted-foreground)", strokeWidth: 1.5 },
         markerEnd: { type: MarkerType.ArrowClosed, color: "var(--muted-foreground)" },

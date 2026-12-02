@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { resetDemoBurrow } from "./db.ts";
 import { signIn } from "./helpers.ts";
 
 test("signed-out visitors see the public landing page and its sign-in links", async ({ page }) => {
@@ -82,6 +83,7 @@ test("videos open in a wide lightbox", async ({ page }) => {
 });
 
 test("sign-in and workspace link back to the landing page", async ({ page }) => {
+  resetDemoBurrow();
   await page.goto("/sign-in");
   await expect(page.getByTestId("auth-home")).toHaveAttribute("href", "/");
   await page.getByTestId("auth-home").click();

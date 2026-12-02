@@ -73,16 +73,14 @@ function DragGrip() {
   );
 }
 
-// Invisible DOM anchors on the header line: React Flow measures them directly.
+// Invisible DOM anchors on the top and bottom edges: React Flow measures them directly.
 const HANDLE_STYLE: CSSProperties = {
-  top: 21,
   width: 1,
   height: 1,
   minWidth: 1,
   minHeight: 1,
   border: 0,
   opacity: 0,
-  transform: "none",
 };
 
 function SourceLinks({ id, sources }: { id: string; sources: Source[] }) {
@@ -321,14 +319,16 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
       style={{ width: CARD_WIDTH }}
     >
       <Handle
+        id="in"
         type="target"
-        position={Position.Left}
+        position={Position.Top}
         isConnectable={false}
         style={HANDLE_STYLE}
       />
       <Handle
+        id="out"
         type="source"
-        position={Position.Right}
+        position={Position.Bottom}
         isConnectable={false}
         style={HANDLE_STYLE}
       />

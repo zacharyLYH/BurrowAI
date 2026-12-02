@@ -92,7 +92,7 @@ test("long node body scrolls inside its card", async ({ page }) => {
   await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 });
 
-test("edges leave the source card's right edge", async ({ page }) => {
+test("edges leave the source card's bottom edge", async ({ page }) => {
   await expect(page.locator(".react-flow__edge")).toHaveCount(3);
 
   const geometry = await page.evaluate(() => {
@@ -103,19 +103,19 @@ test("edges leave the source card's right edge", async ({ page }) => {
     const start = path.getPointAtLength(0);
     const point = new DOMPoint(start.x, start.y).matrixTransform(matrix);
     const rect = node.getBoundingClientRect();
-    return { x: point.x, y: point.y, rect: { top: rect.top, bottom: rect.bottom, right: rect.right } };
+    return { x: point.x, y: point.y, rect: { left: rect.left, right: rect.right, bottom: rect.bottom } };
   });
 
-  // The parent's source handle is on its right border, mid-height; a stale
+  // The parent's source handle is on its bottom border, mid-width; a stale
   // measurement leaves the edge drawing inside the card, where the body hides it.
-  expect(Math.abs(geometry.x - geometry.rect.right)).toBeLessThan(8);
-  expect(geometry.y).toBeGreaterThan(geometry.rect.top);
-  expect(geometry.y).toBeLessThan(geometry.rect.bottom);
+  expect(geometry.x).toBeGreaterThan(geometry.rect.left);
+  expect(geometry.x).toBeLessThan(geometry.rect.right);
+  expect(Math.abs(geometry.y - geometry.rect.bottom)).toBeLessThan(8);
 });
 
 test("edges follow cards that are not in a row", async ({ page }) => {
-  // Two columns, no shared row, and the longest card in the middle: the header
-  // anchors must route each edge wherever the cards sit.
+  // Two columns, no shared row, and the longest card in the middle: the edge
+  // anchors must route each edge from the parent's bottom into the child's top.
   await scatter(page, DESKTOP_CAMERA);
 
   const pairs = fixtureNodes.flatMap((node) =>
@@ -125,8 +125,7 @@ test("edges follow cards that are not in a row", async ({ page }) => {
     const box = (id: string) => {
       const node = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
       const rect = node.getBoundingClientRect();
-      const head = node.querySelector(".db-card-head")!.getBoundingClientRect();
-      return { left: rect.left, right: rect.right, head: head.top + head.height / 2 };
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
     };
 
     return pairs.map(({ parentId, childId }) => {
@@ -149,10 +148,12 @@ test("edges follow cards that are not in a row", async ({ page }) => {
 
   expect(routed).toHaveLength(3);
   for (const { start, end, parent, child } of routed) {
-    expect(Math.abs(start.x - parent.right)).toBeLessThan(2);
-    expect(Math.abs(start.y - parent.head)).toBeLessThan(3);
-    expect(Math.abs(end.x - child.left)).toBeLessThan(2);
-    expect(Math.abs(end.y - child.head)).toBeLessThan(3);
+    expect(start.x).toBeGreaterThan(parent.left);
+    expect(start.x).toBeLessThan(parent.right);
+    expect(Math.abs(start.y - parent.bottom)).toBeLessThan(2);
+    expect(end.x).toBeGreaterThan(child.left);
+    expect(end.x).toBeLessThan(child.right);
+    expect(Math.abs(end.y - child.top)).toBeLessThan(2);
   }
 
   await expect(page.getByTestId("canvas")).toHaveScreenshot("scattered-edges.png", {

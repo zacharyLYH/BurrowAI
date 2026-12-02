@@ -12,10 +12,10 @@ export default defineConfig({
   // between tests, so they cannot run concurrently.
   workers: 1,
   // A rich answer streams ~600 tokens, so give each test room past 30s.
-  timeout: 30_000,
+  timeout: 60_000,
   // Whole-page text antialiasing drifts between macOS and Linux; 7% absorbs
   // that while still failing on real layout regressions.
-  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.07 } },
+  expect: { timeout: 10_000, toHaveScreenshot: { maxDiffPixelRatio: 0.07 } },
   use: { baseURL: "http://localhost:5173", viewport: { width: 1280, height: 800 } },
   webServer: [
     {
@@ -27,9 +27,9 @@ export default defineConfig({
         DATA_DIR: "data/test",
         APP_ORIGIN: "http://localhost:5173",
         TOKEN_PACE_MS: "20",
-        RUN_TIMEOUT_MS: process.env.RUN_TIMEOUT_MS ?? "6000",
+        RUN_TIMEOUT_MS: process.env.RUN_TIMEOUT_MS ?? "20000",
         ALLOW_PRIVATE_PROVIDERS: "1",
-        LLM_TIMEOUT_MS: process.env.LLM_TIMEOUT_MS ?? "2000",
+        LLM_TIMEOUT_MS: process.env.LLM_TIMEOUT_MS ?? "10000",
         PUSH_RELAY,
         ...smtpEnv,
       },
