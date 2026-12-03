@@ -509,6 +509,14 @@
 .db-bottom-overlay {
   bottom: calc(var(--db-safe-bottom) + 1rem);
 }
+/* A page that scrolls owns the safe area itself, so it never lands under the
+   island or the home indicator; fixed chrome offsets itself instead. */
+.db-page-safe {
+  padding-top: var(--db-safe-top);
+  padding-right: var(--db-safe-right);
+  padding-bottom: var(--db-safe-bottom);
+  padding-left: var(--db-safe-left);
+}
 
 /* ---------- sidebar sheet ---------- */
 

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useAttachments } from "@/lib/use-attachments";
+import { isTouch } from "@/lib/utils";
 import { usePredictionInput } from "@/lib/use-prediction";
 
 type Props = {
@@ -80,7 +81,8 @@ export function NewBurrowDialog({ open, onOpenChange, onCreate }: Props) {
             className="resize-none"
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              // A phone keyboard only types; Start is the send button there.
+              if (event.key === "Enter" && !event.shiftKey && !isTouch()) {
                 event.preventDefault();
                 void submit();
               }

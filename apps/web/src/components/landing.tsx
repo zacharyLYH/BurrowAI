@@ -513,7 +513,7 @@ function GuideStep({
 export function Landing({ signedIn }: { signedIn: boolean }) {
   const [preview, setPreview] = useState<Video | null>(null);
   return (
-    <div data-testid="landing" className="min-h-dvh bg-background">
+    <div data-testid="landing" className="db-page-safe min-h-dvh bg-background">
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-5">
         <a href="/" className="flex items-center gap-2.5">
           <img

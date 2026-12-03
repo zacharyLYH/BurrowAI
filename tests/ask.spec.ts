@@ -277,11 +277,20 @@ test("double-clicking a word shows the ask step", async ({ page }) => {
   await expect(pill).toBeVisible();
   await expect(page.getByTestId("ask-popover")).toHaveCount(0);
 
-  // The confirm step sits beside the highlight, not pinned to the screen bottom
-  // where status overlays live.
+  // The confirm step sits below the highlight: that is the band the OS
+  // selection menu never takes, on every device.
+  const rect = await page.evaluate(() => {
+    const range = window.getSelection()?.getRangeAt(0);
+    const box = range?.getBoundingClientRect();
+    return box ? { bottom: box.bottom, left: box.left, right: box.right } : null;
+  });
+  if (!rect) throw new Error("no selection");
   const pillBox = await pill.boundingBox();
   if (!pillBox) throw new Error("no pill");
-  expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(box.y + 1);
+  expect(pillBox.y).toBeGreaterThanOrEqual(rect.bottom);
+  // Centered on the highlight, so the two boxes overlap horizontally.
+  expect(pillBox.x).toBeLessThan(rect.right);
+  expect(pillBox.x + pillBox.width).toBeGreaterThan(rect.left);
 });
 
 test("a mouse drag shows the ask step on release, not on pause", async ({ page }) => {

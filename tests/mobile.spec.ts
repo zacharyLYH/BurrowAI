@@ -55,7 +55,13 @@ test("tapping the follow-up button opens the drawer", async ({ page }) => {
   const input = page.getByTestId(`drawer-input-${rootId}`);
   await expect(input).toBeFocused();
   await input.fill("Why does the window grow?");
+  // A phone keyboard types: Return is a newline, never send.
   await input.press("Enter");
+  await expect(input).toHaveValue("Why does the window grow?\n");
+  await expect(cards(page)).toHaveCount(4);
+
+  // Send is the only way out on touch.
+  await tap(page, `drawer-send-${rootId}`);
   await expect(cards(page)).toHaveCount(5);
 });
 

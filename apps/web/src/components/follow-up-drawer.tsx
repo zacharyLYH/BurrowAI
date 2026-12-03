@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { presetFromKey } from "@/lib/settings";
 import { useAttachments } from "@/lib/use-attachments";
 import { usePredictionInput } from "@/lib/use-prediction";
-import { cn } from "@/lib/utils";
+import { cn, isTouch } from "@/lib/utils";
 
 const MAX_INPUT_HEIGHT = 90;
 const FOCUS = { preventScroll: true } as const;
@@ -138,6 +138,9 @@ export function FollowUpDrawer({
                 event.stopPropagation();
                 close();
               }
+              // A phone keyboard only types: Return is a newline and digits are
+              // text. Sending is the Send button's job there.
+              if (isTouch()) return;
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
                 submit();
@@ -165,7 +168,7 @@ export function FollowUpDrawer({
             compact
             className="mt-2"
           />
-          <div className="mt-1 flex gap-1">
+          <div className="mt-1 flex flex-wrap items-center gap-1">
             {presets.map((preset, index) => (
               <Button
                 key={`${preset.label}-${index}`}
@@ -177,6 +180,15 @@ export function FollowUpDrawer({
                 {index + 1} {preset.label}
               </Button>
             ))}
+            {/* The only way to send without a Return key. */}
+            <Button
+              data-testid={`drawer-send-${item.id}`}
+              size="xs"
+              className="ml-auto"
+              onClick={() => submit()}
+            >
+              Send
+            </Button>
           </div>
         </div>
       </div>

@@ -3,6 +3,7 @@ import type { Preset } from "@burrowai/types";
 import { PredictionField } from "@/components/prediction";
 import { presetFromKey } from "@/lib/settings";
 import { usePredictionInput } from "@/lib/use-prediction";
+import { isTouch } from "@/lib/utils";
 import { PILL_SIZE, POPOVER_WIDTH } from "@/lib/use-passage";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -73,6 +74,9 @@ export function AskPopover({ text, presets, style, onAsk, onClose }: Props) {
           onChange={(event) => setQuestion(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") onClose();
+            // A phone keyboard only types: Return is a newline and digits are
+            // text. Ask is the send button there.
+            if (isTouch()) return;
             if (event.key === "Enter") {
               event.preventDefault();
               submit();

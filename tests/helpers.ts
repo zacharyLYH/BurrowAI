@@ -89,7 +89,8 @@ export async function ask(page: Page, text: string, parentId = rootId) {
   const before = await cards(page).count();
   const input = await openDrawer(card(page, parentId));
   await input.fill(text);
-  await input.press("Enter");
+  // The Send button works on both platforms; Return only sends on desktop.
+  await card(page, parentId).getByTestId(`drawer-send-${parentId}`).click();
   await expect(cards(page)).toHaveCount(before + 1);
   return cards(page).last();
 }

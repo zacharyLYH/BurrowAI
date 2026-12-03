@@ -33,7 +33,8 @@ const askWithPrediction = async (
   await input.fill(question);
   await page.getByTestId(`drawer-prediction-${rootId}-toggle`).click();
   await page.getByTestId(`drawer-prediction-${rootId}`).fill(prediction);
-  await input.press("Enter");
+  // Send, not Return: Return is a newline on touch.
+  await page.getByTestId(`drawer-send-${rootId}`).click();
   await expect(cards(page)).toHaveCount(baseCount + 1);
   const created = cards(page).last();
   const id = (await created.getAttribute("data-testid"))!.replace("card-", "");

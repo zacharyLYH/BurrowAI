@@ -16,9 +16,9 @@ type Passage = {
 // a gutter.
 export const POPOVER_WIDTH = 320;
 const POPOVER = { width: POPOVER_WIDTH, height: 190, gutter: 12, gap: 8 };
-// The confirm pill floats beside the selection, clear of native touch handles
-// and of bottom overlays such as the notification prompt. The size is applied
-// by ask-popover, so placement here and rendering there cannot drift.
+// The confirm pill floats under the selection, clear of native touch handles.
+// The size is applied by ask-popover, so placement here and rendering there
+// cannot drift.
 export const PILL_SIZE = { width: 150, height: 36 };
 const PILL = { ...PILL_SIZE, gutter: 12, gap: 8 };
 // Long enough to finish a drag, short enough to feel live on touch.
@@ -40,13 +40,23 @@ export function usePassageSelection() {
     if (!text || !selected?.rangeCount) return;
 
     const rect = selected.getRangeAt(0).getBoundingClientRect();
-    const safeTop =
-      Number.parseFloat(
-        getComputedStyle(document.documentElement).getPropertyValue("--db-safe-top"),
-      ) || 0;
-    const above = rect.top - PILL.gap - PILL.height;
-    const below = rect.bottom + PILL.gap;
-    const minTop = safeTop + PILL.gutter;
+    const root = getComputedStyle(document.documentElement);
+    const inset = (name: string) => Number.parseFloat(root.getPropertyValue(name)) || 0;
+    const { width, height, gap, gutter } = PILL;
+    const minLeft = gutter + width / 2;
+    const maxLeft = window.innerWidth - minLeft;
+    const minTop = inset("--db-safe-top") + gutter;
+    const maxTop = window.innerHeight - inset("--db-safe-bottom") - gutter - height;
+    const center = clamp(rect.left + rect.width / 2, minLeft, maxLeft);
+    // A phone's selection menu takes the band above the selection and flips
+    // below only when it has no room above. So the pill goes below the
+    // selection, then beside it (right, then left), then the bottom edge.
+    const below = rect.bottom + gap;
+    const menuAbove = rect.top - gap - height >= minTop;
+    const right = rect.right + gap + width / 2;
+    const left = rect.left - gap - width / 2;
+    const belowFits = below <= maxTop && menuAbove;
+    const besideFits = right <= maxLeft || left >= minLeft;
     setPassage({
       sourceId,
       text,
@@ -57,16 +67,8 @@ export function usePassageSelection() {
         window.innerWidth - POPOVER.width - POPOVER.gutter,
       ),
       popoverTop: Math.min(rect.bottom + POPOVER.gap, window.innerHeight - POPOVER.height),
-      pillLeft: clamp(
-        rect.left + rect.width / 2,
-        PILL.gutter + PILL.width / 2,
-        window.innerWidth - PILL.gutter - PILL.width / 2,
-      ),
-      // Above the selection unless that would clip under the safe area, then below.
-      pillTop:
-        above >= minTop
-          ? above
-          : clamp(below, minTop, window.innerHeight - PILL.height - PILL.gutter),
+      pillLeft: !belowFits && besideFits ? (right <= maxLeft ? right : left) : center,
+      pillTop: belowFits ? below : besideFits ? clamp(rect.top, minTop, maxTop) : maxTop,
     });
   }, []);
 
