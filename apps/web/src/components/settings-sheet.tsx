@@ -301,7 +301,7 @@ export function SettingsSheet({
 
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
-      <SheetContent data-testid="settings" aria-describedby={undefined} aria-label="Settings">
+      <SheetContent data-testid="settings" aria-describedby={undefined} aria-label="Settings" onDismiss={onClose}>
         <header className="db-sheet-head">
           <SheetTitle className="text-sm font-semibold">Settings</SheetTitle>
           <SheetClose asChild>

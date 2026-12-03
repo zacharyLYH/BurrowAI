@@ -571,6 +571,33 @@
   font-size: 11px;
   border-top: 1px solid var(--border);
 }
+/* A quiet grabber for the phone bottom sheet; it overlays the header so the
+   desktop layout is untouched. */
+.db-sheet-grip {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  width: 44px;
+  height: 14px;
+  padding-top: 6px;
+  background: transparent;
+  border: 0;
+  cursor: grab;
+  touch-action: none;
+  transform: translateX(-50%);
+}
+.db-sheet-grip span {
+  width: 36px;
+  height: 4px;
+  background: color-mix(in oklch, var(--muted-foreground) 40%, transparent);
+  border-radius: 999px;
+}
+.db-sheet-grip:active {
+  cursor: grabbing;
+}
 .db-setting-row {
   display: flex;
   align-items: center;
@@ -613,9 +640,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   border-radius: 7px;
+  transition: transform 100ms ease;
 }
 .db-palette-row.active {
   background: var(--accent);
+}
+.db-palette-row:active {
+  transform: scale(0.97);
 }
 .db-palette-empty {
   padding: 10px;
@@ -702,17 +733,9 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: 0 4px 18px rgb(28 25 18 / 0.08);
-  opacity: 0;
   pointer-events: auto;
-  transform: translateY(calc(-100% - 34px));
-  transition:
-    transform 340ms cubic-bezier(0.3, 1.4, 0.45, 1),
-    opacity 160ms ease,
-    border-color 120ms ease;
-}
-.db-follow-up-drawer.open .db-follow-up-panel {
-  opacity: 1;
-  transform: translateY(0);
+  /* Motion owns the open/close transform and opacity; only the border eases. */
+  transition: border-color 120ms ease;
 }
 .db-follow-up-panel:focus-within {
   border-color: color-mix(in oklch, var(--ring) 55%, var(--border));

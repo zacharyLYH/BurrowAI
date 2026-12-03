@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   assetDisplayName,
   assetHref,
@@ -10,6 +10,7 @@ import {
   type Source,
 } from "@burrowai/types";
 import { Handle, NodeResizeControl, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
+import { motion } from "motion/react";
 import { FollowUpDrawer } from "@/components/follow-up-drawer";
 import { Markdown, Skeleton } from "@/components/markdown";
 import { PredictionPanel } from "@/components/prediction";
@@ -23,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { haptics } from "@/lib/haptics";
 import { CARD_WIDTH } from "@/lib/layout";
 import { useLiveContent } from "@/lib/live-content";
 import { clampReading } from "@/lib/settings";
@@ -300,6 +302,12 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const { status } = item;
   const canFollowUp = status === "answered" || status === "stopped";
+  // Fixtures are older; a card created just now gets one entrance pulse.
+  const [isNew] = useState(() => Date.now() - item.createdAt < 2000);
+
+  useEffect(() => {
+    if (isNew) haptics.soft();
+  }, [isNew]);
 
   const commitTitle = () => {
     if (titleDraft === null) return;
@@ -309,15 +317,32 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
   };
 
   return (
-    <div
+    <motion.div
       ref={card}
       data-testid={`card-${item.id}`}
       data-card-id={item.id}
       data-status={status}
       data-root={item.parentId === null ? "true" : "false"}
-      className="db-card relative flex h-full w-full flex-col"
+      className="db-card relative flex h-full w-full flex-col rounded-xl"
       // A chosen size wins over the content caps, so the card can grow.
       style={item.size ? { maxWidth: "none", maxHeight: "none" } : undefined}
+      initial={isNew ? { scale: 0.9 } : false}
+      animate={
+        isNew
+          ? {
+              scale: 1,
+              boxShadow: [
+                "0 0 0 0 rgba(99,102,241,0)",
+                "0 0 22px 3px rgba(99,102,241,0.35)",
+                "0 0 0 0 rgba(99,102,241,0)",
+              ],
+            }
+          : undefined
+      }
+      transition={{
+        scale: { type: "spring", stiffness: 300, damping: 22 },
+        boxShadow: { duration: 0.6, ease: "easeOut" },
+      }}
     >
       <NodeResizeControl
         position="bottom-right"
@@ -450,6 +475,6 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
           onFollowUp={data.onFollowUp}
         />
       )}
-    </div>
+    </motion.div>
   );
 });

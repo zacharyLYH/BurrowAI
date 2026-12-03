@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useReactFlow } from "@xyflow/react";
+import { motion } from "motion/react";
 import type { Node as BurrowNode, Preset } from "@burrowai/types";
 import { AttachmentPicker } from "@/components/attach-dialog";
 import { PredictionField } from "@/components/prediction";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { haptics } from "@/lib/haptics";
 import { presetFromKey } from "@/lib/settings";
 import { useAttachments } from "@/lib/use-attachments";
 import { usePredictionInput } from "@/lib/use-prediction";
@@ -60,6 +62,11 @@ export function FollowUpDrawer({
   const focusInput = useCallback(() => input.current?.focus(FOCUS), []);
   const attachments = useAttachments(() => requestAnimationFrame(focusInput));
 
+  // The spring snap is the moment the drawer lands; give it a soft tick.
+  useEffect(() => {
+    if (open) haptics.soft();
+  }, [open]);
+
   // The canvas is a transformed, non-scrolling layer, so the browser cannot
   // reveal the input when the keyboard opens. Nudge the camera instead.
   const keepInputVisible = useCallback(() => {
@@ -113,6 +120,7 @@ export function FollowUpDrawer({
 
   const submit = (preset?: Preset) => {
     if (!text.trim() && !preset) return;
+    haptics.success();
     onFollowUp(item.id, preset, text, prediction.submitValue, attachments.submitFiles);
     attachments.clear();
     onTextChange("");
@@ -126,7 +134,12 @@ export function FollowUpDrawer({
       className={cn("db-follow-up-drawer", open && "open", text.trim() && "has-draft")}
     >
       <div className="db-follow-up-clip">
-        <div className="db-follow-up-panel p-2">
+        <motion.div
+          className="db-follow-up-panel p-2"
+          initial={false}
+          animate={open ? { y: 0, opacity: 1 } : { y: "-100%", opacity: 0 }}
+          transition={{ type: "spring", stiffness: 400, damping: 40 }}
+        >
           <Textarea
             ref={input}
             data-testid={`drawer-input-${item.id}`}
@@ -190,7 +203,7 @@ export function FollowUpDrawer({
               Send
             </Button>
           </div>
-        </div>
+        </motion.div>
       </div>
       <Button
         ref={handle}

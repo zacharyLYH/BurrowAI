@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Toaster, toast } from "@/components/ui/sonner";
 import { cardMarkdown } from "@/lib/copy";
 import { exportBurrowHtml } from "@/lib/export";
+import { haptics } from "@/lib/haptics";
 import { CARD_HEIGHT, CARD_WIDTH } from "@/lib/layout";
 import { removePush } from "@/lib/push";
 import { loadSettings, presetsFor, resetSettings, toggleTheme, useSettings } from "@/lib/settings";
@@ -355,7 +356,11 @@ function Workspace({
     },
     onCopyCard: (id) => {
       const node = byId.get(id);
-      if (node) void navigator.clipboard.writeText(cardMarkdown(node)).then(() => toast("Card copied", { duration: 2000 }));
+      if (node)
+        void navigator.clipboard.writeText(cardMarkdown(node)).then(() => {
+          haptics.success();
+          toast("Card copied", { duration: 2000 });
+        });
     },
     onSettings: () => setOverlay("settings"),
     onResize: burrow.resizeNode,

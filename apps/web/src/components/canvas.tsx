@@ -11,6 +11,7 @@ import {
   type NodeTypes,
 } from "@xyflow/react";
 import { NodeCard, type CardActions, type CardNodeData } from "@/components/node-card";
+import { haptics } from "@/lib/haptics";
 import { CARD_HEIGHT, CARD_WIDTH, descendantsOf } from "@/lib/layout";
 
 const nodeTypes = { card: NodeCard } as NodeTypes;
@@ -77,6 +78,7 @@ export function Canvas({
   };
 
   const onNodeDragStart = (event: MouseEvent | TouchEvent, node: FlowNode<CardNodeData>) => {
+    haptics.dragStart();
     branch.current =
       "shiftKey" in event && event.shiftKey
         ? {
@@ -104,6 +106,7 @@ export function Canvas({
   };
 
   const onNodeDragStop = (_event: MouseEvent | TouchEvent, node: FlowNode<CardNodeData>) => {
+    haptics.dragEnd();
     const active = branch.current;
     branch.current = null;
     onMove(node.id, node.position);
