@@ -9,6 +9,7 @@ import {
   head,
   open,
   openDrawer,
+  openPassageAsk,
   rootId,
   selectPassage,
   signIn,
@@ -171,7 +172,7 @@ test("records guide-select", async ({ browser, baseURL }) => {
   await record(browser, baseURL, "guide-select", async (page) => {
     await open(page);
     await selectPassage(page, rootId, 40);
-    await expect(page.getByTestId("ask-popover")).toBeVisible();
+    await openPassageAsk(page);
     await page.waitForTimeout(500);
     await page.getByTestId("ask-input").fill("Why does that matter here?");
     await page.waitForTimeout(600);

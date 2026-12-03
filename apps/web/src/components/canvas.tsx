@@ -20,6 +20,7 @@ type Props = {
   presets: Preset[];
   actions: CardActions;
   onMove: (id: string, position: Coords) => void;
+  onCameraMove: (viewport: Viewport) => void;
   onMoveEnd: (viewport: Viewport) => void;
   viewport: Viewport;
   onReady: () => void;
@@ -30,6 +31,7 @@ export function Canvas({
   presets,
   actions,
   onMove,
+  onCameraMove,
   onMoveEnd,
   viewport,
   onReady,
@@ -171,6 +173,7 @@ export function Canvas({
         onNodeDragStart={onNodeDragStart}
         onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
+        onMove={(_event, next) => onCameraMove(next)}
         onMoveEnd={(_event, next) => onMoveEnd(next)}
         nodesConnectable={false}
         // The canvas owns z-order: the last clicked card sits on top.

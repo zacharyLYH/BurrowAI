@@ -251,7 +251,7 @@ test("a malformed answer is repaired using validator errors", async ({ page }) =
   const broken = ["TITLE: Draft answer", "", "Draft body."].join("\n");
   useReply((call) => {
     const last = call.messages.at(-1)?.content ?? "";
-    return { content: last.startsWith("Revise the previous response") ? ANSWER : broken };
+    return { content: last.includes("Fix the previous response") ? ANSWER : broken };
   });
 
   const events = await ask(page);

@@ -35,6 +35,10 @@
   color-scheme: light;
   --radius: 0.625rem;
   --db-reading: 0.875rem;
+  --db-safe-top: env(safe-area-inset-top, 0px);
+  --db-safe-right: env(safe-area-inset-right, 0px);
+  --db-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --db-safe-left: env(safe-area-inset-left, 0px);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -466,8 +470,8 @@
 
 .db-toolbar {
   position: absolute;
-  top: 20px;
-  right: 10px;
+  top: calc(var(--db-safe-top) + 20px);
+  right: calc(var(--db-safe-right) + 10px);
   z-index: 30;
   display: flex;
   flex-wrap: nowrap;
@@ -501,11 +505,9 @@
   border-radius: 9px;
   backdrop-filter: blur(6px);
 }
-.db-toolbar-sep {
-  width: 1px;
-  height: 16px;
-  margin: 0 3px;
-  background: var(--border);
+/* Fixed status strips sit above the bottom safe area, never on it. */
+.db-bottom-overlay {
+  bottom: calc(var(--db-safe-bottom) + 1rem);
 }
 
 /* ---------- sidebar sheet ---------- */
@@ -744,9 +746,9 @@
 
 @media (max-width: 640px) {
   .db-toolbar {
-    right: 0;
-    left: 0;
-    top: max(52px, calc(env(safe-area-inset-top, 0px) + 8px));
+    right: var(--db-safe-right);
+    left: var(--db-safe-left);
+    top: calc(var(--db-safe-top) + 8px);
     width: fit-content;
     max-width: calc(100% - 12px);
     margin-inline: auto;
@@ -756,12 +758,18 @@
     flex-wrap: nowrap;
     justify-content: flex-start;
   }
+  .db-follow-up-panel {
+    max-height: min(52dvh, 420px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   .db-sheet {
     top: auto;
     bottom: 0;
     left: 0;
     width: 100vw;
     max-height: 82dvh;
+    padding-bottom: var(--db-safe-bottom);
     border-top: 1px solid var(--border);
     border-left: none;
     border-radius: 14px 14px 0 0;

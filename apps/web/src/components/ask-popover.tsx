@@ -1,10 +1,11 @@
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Preset } from "@burrowai/types";
 import { PredictionField } from "@/components/prediction";
 import { presetFromKey } from "@/lib/settings";
 import { usePredictionInput } from "@/lib/use-prediction";
-import { POPOVER_WIDTH } from "@/lib/use-passage";
+import { PILL_SIZE, POPOVER_WIDTH } from "@/lib/use-passage";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
 type Props = {
@@ -17,7 +18,39 @@ type Props = {
 
 export function AskPopover({ text, presets, style, onAsk, onClose }: Props) {
   const [question, setQuestion] = useState("");
+  const card = useRef<HTMLDivElement>(null);
+  const baseTop = typeof style.top === "number" ? style.top : 0;
+  const [top, setTop] = useState(baseTop);
   const prediction = usePredictionInput();
+
+  useEffect(() => setTop(baseTop), [baseTop]);
+
+  // A keyboard shrinks the visible viewport rather than the layout; keep the
+  // whole dialog reachable by moving it up as space disappears.
+  useEffect(() => {
+    const fit = () => {
+      const element = card.current;
+      if (!element) return;
+      const viewport = window.visualViewport;
+      const safeTop =
+        Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--db-safe-top"),
+        ) || 0;
+      const visibleTop = (viewport?.offsetTop ?? 0) + safeTop + 12;
+      const visibleBottom = (viewport ? viewport.offsetTop + viewport.height : window.innerHeight) - 12;
+      setTop(Math.max(visibleTop, Math.min(baseTop, visibleBottom - element.offsetHeight)));
+    };
+    fit();
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", fit);
+    viewport?.addEventListener("scroll", fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
+      window.removeEventListener("resize", fit);
+    };
+  }, [baseTop]);
   const submit = (preset?: Preset) => {
     if (!question.trim() && !preset) return;
     onAsk(question, preset, prediction.submitValue);
@@ -26,10 +59,11 @@ export function AskPopover({ text, presets, style, onAsk, onClose }: Props) {
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div
+      <Card
+        ref={card}
         data-testid="ask-popover"
-        style={{ ...style, width: POPOVER_WIDTH }}
-        className="fixed z-50 rounded-lg border bg-card p-3 shadow-lg"
+        style={{ ...style, top, width: POPOVER_WIDTH }}
+        className="fixed z-50 gap-0 rounded-lg p-3 shadow-lg"
       >
         <p className="mb-2 line-clamp-2 text-xs text-muted-foreground">"{text}"</p>
         <Input
@@ -71,7 +105,21 @@ export function AskPopover({ text, presets, style, onAsk, onClose }: Props) {
             Ask
           </Button>
         </div>
-      </div>
+      </Card>
     </>
+  );
+}
+
+export function SelectionAsk({ style, onAsk }: { style: CSSProperties; onAsk: () => void }) {
+  return (
+    <Button
+      type="button"
+      data-testid="selection-ask"
+      onClick={onAsk}
+      className="fixed z-50 -translate-x-1/2 rounded-full bg-foreground text-sm font-medium text-background shadow-lg hover:bg-foreground/90 active:scale-95"
+      style={{ ...style, ...PILL_SIZE }}
+    >
+      Ask about this
+    </Button>
   );
 }

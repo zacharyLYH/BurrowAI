@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { resetDemoBurrow } from "./db.ts";
-import { burrowNodes, cards, open, rootId, selectPassage } from "./helpers.ts";
+import { burrowNodes, cards, open, openPassageAsk, rootId, selectPassage } from "./helpers.ts";
 
 test.beforeEach(() => resetDemoBurrow());
 
 test("selecting text opens the popover and the child keeps the reference", async ({ page }) => {
   await open(page);
   const passage = await selectPassage(page, rootId);
-  await expect(page.getByTestId("ask-popover")).toBeVisible();
+  await openPassageAsk(page);
 
   // Digit 1 fires the first selection preset without typing.
   await page.keyboard.press("1");
@@ -29,6 +29,7 @@ test("selecting text opens the popover and the child keeps the reference", async
 test("the question travels with the selection", async ({ page }) => {
   await open(page);
   await selectPassage(page, rootId, 30);
+  await openPassageAsk(page);
   await page.getByTestId("ask-input").fill("What does probing buy us?");
   await page.getByTestId("ask-submit").click();
 
@@ -44,9 +45,9 @@ test("the question travels with the selection", async ({ page }) => {
 test("the popover uses the selection preset set and Esc closes it", async ({ page }) => {
   await open(page);
   await selectPassage(page, rootId, 40);
+  await openPassageAsk(page);
 
   const popover = page.getByTestId("ask-popover");
-  await expect(popover).toBeVisible();
   await expect(page.getByTestId("ask-preset-0")).toContainText("1 Explain");
   await expect(page.getByTestId("ask-preset-2")).toContainText("3 Go deeper");
 

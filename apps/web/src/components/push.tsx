@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import {
@@ -75,10 +76,10 @@ export function PushPrompt({ push, userId }: { push: PushController; userId: str
   const [hidden, setHidden] = useState(() => localStorage.getItem(key) === "1");
   if (hidden || state !== "off") return null;
 
-  return (
+  return createPortal(
     <div
       data-testid="push-prompt"
-      className="absolute bottom-4 left-1/2 z-20 flex w-[min(92%,420px)] -translate-x-1/2 items-center gap-2 rounded-lg border bg-card p-2 text-xs shadow-lg"
+      className="db-bottom-overlay fixed left-1/2 z-40 flex w-[min(92%,420px)] -translate-x-1/2 items-center gap-2 rounded-lg border bg-card p-2 text-xs shadow-lg"
     >
       <span className="min-w-0 flex-1 text-muted-foreground">
         Get a notification when an answer is ready.
@@ -97,7 +98,8 @@ export function PushPrompt({ push, userId }: { push: PushController; userId: str
       >
         Later
       </Button>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

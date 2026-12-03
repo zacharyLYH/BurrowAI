@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Locator } from "@playwright/test";
 import { resetDemoBurrow } from "./db.ts";
-import { card, cards, drag, head, openDrawer, selectPassage, signIn } from "./helpers.ts";
+import { card, cards, drag, head, openDrawer, openPassageAsk, selectPassage, signIn } from "./helpers.ts";
 import { assetUrl, MOCK_PROVIDER_URL, PDF_BYTES } from "./mock-provider.ts";
 
 test.skip(process.env.WALKTHROUGH !== "1", "run npm run walkthrough");
@@ -226,7 +226,7 @@ for (const profile of PROFILES) {
 
     cue("Select any passage to ask about it");
     await selectPassage(page, rootId, 36);
-    await expect(page.getByTestId("ask-popover")).toBeVisible();
+    await openPassageAsk(page);
     await pause(700);
     await page.getByTestId("ask-input").fill(PASSAGE_ASK);
     await pause(900);

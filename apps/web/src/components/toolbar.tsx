@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toggleTheme, useSettings } from "@/lib/settings";
@@ -57,7 +58,7 @@ type Props = {
 };
 
 function Sep() {
-  return <span className="db-toolbar-sep" aria-hidden />;
+  return <Separator orientation="vertical" className="mx-0.5 h-4" />;
 }
 
 // Every toolbar item carries a tooltip; aria-label stays for screen readers.
@@ -95,14 +96,17 @@ export function Toolbar({
             <HomeIcon />
           </a>
         </Tip>
+        <Sep />
         <Tip label="Burrows">
           <SidebarTrigger />
         </Tip>
+        <Sep />
         <Tip label="Zoom out">
           <Button aria-label="Zoom out" size="xs" variant="ghost" onClick={() => void zoomOut({ duration: 150 })}>
             −
           </Button>
         </Tip>
+        <Sep />
         <Tip label="Reset zoom to 100%">
           <Button
             aria-label="Reset zoom"
@@ -115,6 +119,7 @@ export function Toolbar({
             {Math.round(zoom * 100)}%
           </Button>
         </Tip>
+        <Sep />
         <Tip label="Zoom in">
           <Button aria-label="Zoom in" size="xs" variant="ghost" onClick={() => void zoomIn({ duration: 150 })}>
             +
@@ -126,9 +131,7 @@ export function Toolbar({
             Fit
           </Button>
         </Tip>
-      </div>
-
-      <div className="db-toolbar-group">
+        <Sep />
         <Tip label="Download a standalone HTML document">
           <Button
             aria-label="Export as HTML"
@@ -141,6 +144,7 @@ export function Toolbar({
             Export
           </Button>
         </Tip>
+        <Sep />
         <Tip label="Search and commands (⌘K)">
           <Button
             aria-label="Palette"
@@ -152,6 +156,7 @@ export function Toolbar({
             ⌘K
           </Button>
         </Tip>
+        <Sep />
         <Tip label={settings.theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
           <Button
             aria-label="Toggle theme"
@@ -164,11 +169,13 @@ export function Toolbar({
             <ThemeIcon dark={settings.theme === "dark"} />
           </Button>
         </Tip>
+        <Sep />
         <Tip label="Keyboard shortcuts (?)">
           <Button aria-label="Shortcuts" size="xs" variant="ghost" onClick={onShortcuts}>
             ?
           </Button>
         </Tip>
+        <Sep />
         <Tip label="Settings">
           <Button
             aria-label="Settings"

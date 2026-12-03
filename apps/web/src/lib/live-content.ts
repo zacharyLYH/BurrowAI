@@ -52,6 +52,14 @@ export const liveContent = {
     queued.delete(id);
     if (entries.delete(id)) emit(id);
   },
+  // A workspace owns the streams it started: when it unmounts, its live
+  // overlays must not shadow the settled rows on the next visit.
+  clear: () => {
+    queued.clear();
+    const ids = [...entries.keys()];
+    entries.clear();
+    for (const id of ids) emit(id);
+  },
 };
 
 export function useLiveContent(id: string) {

@@ -140,3 +140,23 @@ test("unsubscribing removes the device", async ({ page }) => {
     ).status(),
   ).toBe(404);
 });
+
+test("the push prompt lives outside the workspace and never moves the toolbar", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "Notification", {
+      configurable: true,
+      value: { permission: "default", requestPermission: async () => "granted" },
+    });
+  });
+  await page.goto("/app");
+  await expect(page.getByTestId("push-prompt")).toBeVisible();
+  expect(
+    await page.getByTestId("push-prompt").evaluate((element) => element.parentElement === document.body),
+  ).toBe(true);
+
+  const withPrompt = await page.getByTestId("toolbar").boundingBox();
+  await page.getByTestId("push-later").click();
+  await expect(page.getByTestId("push-prompt")).toHaveCount(0);
+  const withoutPrompt = await page.getByTestId("toolbar").boundingBox();
+  expect(withPrompt).toEqual(withoutPrompt);
+});

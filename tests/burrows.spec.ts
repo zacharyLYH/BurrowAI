@@ -76,6 +76,41 @@ test("a first ask that fails keeps the current burrow and says so", async ({ pag
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
 });
 
+test("holding Enter while a new burrow starts creates it once", async ({ page }) => {
+  await open(page);
+  let creates = 0;
+  await page.route("**/api/burrows", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    creates += 1;
+    // Keep the dialog open long enough for key repeat to hit submit again.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await route.continue();
+  });
+
+  await page.getByTestId("new-burrow").click();
+  const input = page.getByTestId("new-burrow-input");
+  await input.fill("Ask only once");
+  await input.press("Enter");
+  await input.press("Enter");
+  await input.press("Enter");
+
+  await expect(page.getByTestId("new-burrow-dialog")).toHaveCount(0, { timeout: 10000 });
+  expect(creates).toBe(1);
+});
+
+test("reopening the new burrow dialog starts without the last error", async ({ page }) => {
+  await open(page);
+  await startBurrow(page, fixtureBurrow.title);
+  await expect(page.getByTestId("new-burrow-error")).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("new-burrow-dialog")).toHaveCount(0);
+  await page.getByTestId("new-burrow").click();
+
+  await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
+  await expect(page.getByTestId("new-burrow-error")).toHaveCount(0);
+});
+
 test("the first message is a root card in the new burrow", async ({ page }) => {
   await open(page);
   await startBurrow(page, "What is a signal?");

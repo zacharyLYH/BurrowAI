@@ -1,4 +1,5 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
+import { useReactFlow } from "@xyflow/react";
 import type { Node as BurrowNode, Preset } from "@burrowai/types";
 import { AttachmentPicker } from "@/components/attach-dialog";
 import { PredictionField } from "@/components/prediction";
@@ -10,6 +11,11 @@ import { usePredictionInput } from "@/lib/use-prediction";
 import { cn } from "@/lib/utils";
 
 const MAX_INPUT_HEIGHT = 90;
+const FOCUS = { preventScroll: true } as const;
+const VISIBLE_MARGIN = 12;
+// Re-measure after the drawer and the on-screen keyboard have settled.
+const SETTLE_MS = [0, 120, 360, 700];
+const RESIZE_DEBOUNCE_MS = 80;
 
 // Grow to fit the text up to the cap, then scroll. A fixed rows=1 base keeps the
 // card body from moving while the drawer animates.
@@ -49,22 +55,60 @@ export function FollowUpDrawer({
 }: FollowUpDrawerProps) {
   const input = useRef<HTMLTextAreaElement>(null);
   const handle = useRef<HTMLButtonElement>(null);
+  const { getViewport, setViewport } = useReactFlow();
   const prediction = usePredictionInput();
-  const attachments = useAttachments(() =>
-    requestAnimationFrame(() => input.current?.focus({ preventScroll: true })),
-  );
+  const focusInput = useCallback(() => input.current?.focus(FOCUS), []);
+  const attachments = useAttachments(() => requestAnimationFrame(focusInput));
+
+  // The canvas is a transformed, non-scrolling layer, so the browser cannot
+  // reveal the input when the keyboard opens. Nudge the camera instead.
+  const keepInputVisible = useCallback(() => {
+    const field = input.current;
+    if (!field) return;
+    const viewport = window.visualViewport;
+    const top = (viewport?.offsetTop ?? 0) + VISIBLE_MARGIN;
+    const bottom = viewport
+      ? viewport.offsetTop + viewport.height - VISIBLE_MARGIN
+      : window.innerHeight - VISIBLE_MARGIN;
+    const rect = field.getBoundingClientRect();
+    const delta = rect.bottom > bottom ? bottom - rect.bottom : rect.top < top ? top - rect.top : 0;
+    if (Math.abs(delta) < 1) return;
+    const camera = getViewport();
+    void setViewport({ ...camera, y: camera.y + delta }, { duration: 0 });
+  }, [getViewport, setViewport]);
 
   useEffect(() => {
     autoGrow(input.current);
-  }, [text, open]);
+    if (open) keepInputVisible();
+  }, [text, open, keepInputVisible]);
 
   useEffect(() => {
-    if (open) input.current?.focus({ preventScroll: true });
-  }, [open]);
+    if (!open) return;
+    focusInput();
+    // The drawer and the keyboard both reflow after opening. Retry briefly so
+    // the final layout, not an intermediate frame, decides the camera.
+    const timers = SETTLE_MS.map((ms) => window.setTimeout(keepInputVisible, ms));
+    let resizeTimer: number | undefined;
+    const onResize = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(keepInputVisible, RESIZE_DEBOUNCE_MS);
+    };
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", onResize);
+    viewport?.addEventListener("scroll", onResize);
+    window.addEventListener("orientationchange", onResize);
+    return () => {
+      for (const timer of timers) window.clearTimeout(timer);
+      window.clearTimeout(resizeTimer);
+      viewport?.removeEventListener("resize", onResize);
+      viewport?.removeEventListener("scroll", onResize);
+      window.removeEventListener("orientationchange", onResize);
+    };
+  }, [open, focusInput, keepInputVisible]);
 
   const close = () => {
     onOpenChange(false);
-    requestAnimationFrame(() => handle.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => handle.current?.focus(FOCUS));
   };
 
   const submit = (preset?: Preset) => {

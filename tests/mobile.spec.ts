@@ -6,7 +6,9 @@ import {
   cards,
   jump,
   open,
+  openPassageAsk,
   rootId,
+  selectPassage,
   signInContext,
   viewportMatrix,
 } from "./helpers.ts";
@@ -69,47 +71,47 @@ test("tapping a preset in the drawer asks without closing it", async ({ page }) 
   await expect(page.getByTestId(`drawer-input-${rootId}`)).toHaveCount(1);
 });
 
-test("a finger long-press on text asks about the passage", async ({ page }) => {
+test("a real long-press selection opens the ask step, not the popover", async ({ page }) => {
   await open(page);
 
-  // Real touch input from the browser, held over the paragraph. Chromium cannot
-  // synthesize the OS selection a long-press produces, so the range the OS would
-  // send is settled in between the touch events.
+  // Real touch input: a held finger makes Chromium select the word under it.
+  // No range injection and no mocked selection hook.
   const paragraph = card(page, "node_root").locator(".db-markdown p").first();
   const target = await paragraph.boundingBox();
   if (!target) throw new Error("no paragraph");
   const cdp = await page.context().newCDPSession(page);
-  const point = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-
-  const passage = await page.evaluate(() => {
-    const host = document.querySelector(`[data-card-id="node_root"]`);
-    const textNode = host?.querySelector(".db-markdown p")?.firstChild;
-    if (!textNode?.textContent) throw new Error("no text");
-    const range = document.createRange();
-    range.setStart(textNode, 0);
-    range.setEnd(textNode, 36);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-    document.dispatchEvent(new Event("selectionchange"));
-    return textNode.textContent.slice(0, 36);
+  await cdp.send("Input.synthesizeTapGesture", {
+    x: target.x + target.width / 2,
+    y: target.y + target.height / 2,
+    duration: 900,
+    tapCount: 1,
+    gestureSourceType: "touch",
   });
 
+  const passage = await page.evaluate(() => window.getSelection()?.toString().trim() ?? "");
+  expect(passage.length).toBeGreaterThan(0);
+
+  const pill = page.getByTestId("selection-ask");
+  await expect(pill).toBeVisible();
+  await expect(page.getByTestId("ask-popover")).toHaveCount(0);
+  // Showing the ask step must not consume the native selection.
+  expect(await page.evaluate(() => window.getSelection()?.toString().trim() ?? "")).toBe(passage);
+
+  // The pill is a real tap target, placed clear of the safe area.
+  const pillBox = await pill.boundingBox();
+  const viewport = page.viewportSize();
+  if (!pillBox || !viewport) throw new Error("no pill");
+  expect(pillBox.x).toBeGreaterThanOrEqual(0);
+  expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(viewport.width + 1);
+
+  await pill.tap();
   const popover = page.getByTestId("ask-popover");
   await expect(popover).toBeVisible();
-
-  // Lifting the finger must not dismiss what the selection opened.
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await page.waitForTimeout(300);
-  await expect(popover).toBeVisible();
   const box = await popover.boundingBox();
-  const viewport = page.viewportSize();
-  if (!box || !viewport) throw new Error("no popover");
+  if (!box) throw new Error("no popover");
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
 
-  // Presets submit from the popover on touch too.
   await page.getByTestId("ask-preset-0").tap();
   await expect(cards(page)).toHaveCount(5);
   const child = cards(page).last();
@@ -122,6 +124,111 @@ test("a finger long-press on text asks about the passage", async ({ page }) => {
       (node) => node.parentId === "node_root" && node.origin.selectedText === passage,
     ),
   ).toBe(true);
+
+  // The canvas still pans with a finger after selection and asking.
+  const panePoint = await page.evaluate(() => {
+    for (let y = 100; y < window.innerHeight - 100; y += 20) {
+      for (let x = 20; x < window.innerWidth - 20; x += 20) {
+        if (document.elementFromPoint(x, y)?.classList.contains("react-flow__pane")) {
+          return { x, y };
+        }
+      }
+    }
+    return null;
+  });
+  if (!panePoint) throw new Error("no empty pane");
+  const beforePan = await viewportMatrix(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [panePoint] });
+  for (let step = 1; step <= 8; step++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: panePoint.x + step * 10, y: panePoint.y + step * 5 }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect
+    .poll(async () => {
+      const afterPan = await viewportMatrix(page);
+      return Math.abs(afterPan.x - beforePan.x) + Math.abs(afterPan.y - beforePan.y);
+    })
+    .toBeGreaterThan(8);
+});
+
+test("the settings sheet clears the bottom safe area", async ({ page }) => {
+  await open(page);
+  await page.addStyleTag({ content: ":root{--db-safe-bottom:34px}" });
+  await page.getByTestId("open-settings").tap();
+  await expect(page.getByTestId("settings")).toBeVisible();
+
+  const footer = await page.locator(".db-sheet-foot").boundingBox();
+  if (!footer) throw new Error("no sheet footer");
+  expect(footer.y + footer.height).toBeLessThanOrEqual(page.viewportSize()!.height - 34);
+});
+
+test("the ask step clears the top safe area", async ({ page }) => {
+  await open(page);
+  // Put the card at the top, where an island/status bar actually is.
+  await page.request.patch("/api/burrows/burrow_fixture", {
+    data: { viewport: { x: 60, y: 10, zoom: 0.8 } },
+  });
+  await page.reload();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await page.addStyleTag({ content: ":root{--db-safe-top:59px}" });
+
+  await selectPassage(page, rootId);
+  const pill = page.getByTestId("selection-ask");
+  await expect(pill).toBeVisible();
+  const box = await pill.boundingBox();
+  if (!box) throw new Error("no pill");
+  expect(box.y).toBeGreaterThanOrEqual(59);
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+});
+
+test("the passage dialog stays visible when the viewport shrinks", async ({ page }) => {
+  await open(page);
+  // A passage low on the screen, where a keyboard covers it.
+  await page.request.patch(`/api/nodes/${rootId}`, { data: { position: { x: 0, y: 350 } } });
+  await page.reload();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+
+  await selectPassage(page, rootId);
+  await openPassageAsk(page, { touch: true });
+  const popover = page.getByTestId("ask-popover");
+
+  await page.setViewportSize({ width: 390, height: 500 });
+  await expect
+    .poll(async () => {
+      const box = await popover.boundingBox();
+      return box ? box.y + box.height : Number.POSITIVE_INFINITY;
+    })
+    .toBeLessThanOrEqual(500);
+  const box = await popover.boundingBox();
+  if (!box) throw new Error("no popover");
+  expect(box.y).toBeGreaterThanOrEqual(0);
+});
+
+test("a follow-up input stays above a shrinking viewport", async ({ page }) => {
+  await open(page);
+  // Put the root card low, then reload so the camera keeps the stored position.
+  await page.request.patch(`/api/nodes/${rootId}`, { data: { position: { x: 0, y: 350 } } });
+  await page.reload();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+
+  await tap(page, `drawer-handle-${rootId}`);
+  const input = page.getByTestId(`drawer-input-${rootId}`);
+  await expect(input).toBeFocused();
+  const before = await input.boundingBox();
+  if (!before) throw new Error("no input");
+  // The simulated keyboard would cover it before the camera moves.
+  expect(before.y + before.height).toBeGreaterThan(500);
+
+  await page.setViewportSize({ width: 390, height: 500 });
+  await expect
+    .poll(async () => {
+      const box = await input.boundingBox();
+      return box ? box.y + box.height : Number.POSITIVE_INFINITY;
+    })
+    .toBeLessThanOrEqual(500 - 12 + 1);
 });
 
 test("a finger can resize a card from its corner stub", async ({ page }) => {

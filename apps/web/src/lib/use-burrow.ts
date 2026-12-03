@@ -41,6 +41,7 @@ export function useBurrow(
 
   const controllers = useRef(new Map<string, AbortController>());
   const viewportTimer = useRef<number | undefined>(undefined);
+  const pendingViewport = useRef<Viewport | null>(null);
 
   const patch = (id: string, next: Partial<BurrowNode>) =>
     setNodes((current) => current.map((node) => (node.id === id ? { ...node, ...next } : node)));
@@ -196,6 +197,7 @@ export function useBurrow(
     for (const gone of ids) {
       controllers.current.get(gone)?.abort();
       controllers.current.delete(gone);
+      liveContent.reset(gone);
     }
     setNodes((current) => current.filter((node) => !ids.includes(node.id)));
     return ids;
@@ -242,11 +244,21 @@ export function useBurrow(
   };
 
   // One shared camera per burrow, so pan and zoom survive a reload.
+  // onMove keeps the latest camera without re-rendering the workspace; if the
+  // user leaves before onMoveEnd, the unmount flush still has the last frame.
+  const trackViewport = (next: Viewport) => {
+    pendingViewport.current = next;
+  };
+
   const saveViewport = (next: Viewport) => {
     setViewport(next);
+    pendingViewport.current = next;
     window.clearTimeout(viewportTimer.current);
     viewportTimer.current = window.setTimeout(() => {
-      persist(`/burrows/${burrowId}`, { viewport: next });
+      const last = pendingViewport.current;
+      if (!last) return;
+      pendingViewport.current = null;
+      persist(`/burrows/${burrowId}`, { viewport: last });
     }, 300);
   };
 
@@ -267,8 +279,13 @@ export function useBurrow(
     return () => {
       active.forEach((controller) => controller.abort());
       window.clearTimeout(viewportTimer.current);
+      // Leaving before the debounce must not lose the last pan.
+      const last = pendingViewport.current;
+      pendingViewport.current = null;
+      if (last) void apiJson(`/burrows/${burrowId}`, "PATCH", { viewport: last });
+      liveContent.clear();
     };
-  }, []);
+  }, [burrowId]);
 
   return {
     viewport,
@@ -287,6 +304,7 @@ export function useBurrow(
     restore,
     moveNode,
     resizeNode,
+    trackViewport,
     saveViewport,
   };
 }

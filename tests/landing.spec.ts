@@ -172,3 +172,26 @@ test("metadata, sitemap, robots and production assets are published", async ({ p
     expect((await page.request.get(asset)).ok(), asset).toBe(true);
   }
 });
+
+test("the mobile frame wears iPhone chrome", async ({ page }) => {
+  await page.goto("/");
+
+  const frame = page.getByTestId("walkthrough-mobile");
+  const video = page.getByTestId("walkthrough-mobile-video");
+  const status = page.getByTestId("walkthrough-mobile-status");
+  const island = page.getByTestId("walkthrough-mobile-island");
+  const home = page.getByTestId("walkthrough-mobile-home");
+
+  await expect(frame).toBeVisible();
+  await expect(video).toBeVisible();
+  await expect(status).toContainText("9:41");
+  await expect(island).toBeVisible();
+  await expect(home).toBeVisible();
+
+  const frameBox = await frame.boundingBox();
+  const videoBox = await video.boundingBox();
+  if (!frameBox || !videoBox) throw new Error("missing frame");
+  expect(videoBox.x).toBeGreaterThanOrEqual(frameBox.x - 1);
+  expect(videoBox.y).toBeGreaterThanOrEqual(frameBox.y - 1);
+  expect(videoBox.width).toBeLessThanOrEqual(frameBox.width + 1);
+});

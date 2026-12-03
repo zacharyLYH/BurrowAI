@@ -149,13 +149,13 @@ const defaultReply = (latencyMs: number): MockReply => {
     const key = call.session ?? ask;
     if (ask === "Reply with the single word: ready") return { content: "ready" };
     // A mock answer cannot be repaired; headers-only keeps the empty-body path real.
-    if (ask.startsWith("Revise the previous response")) return { content: "TITLE:\n\n" };
+    if (ask.includes("Fix the previous response")) return { content: "TITLE:\n\n" };
     if (call.maxResults !== undefined) return { content: "Search results were unavailable." };
     if (ask.includes("zztimeout")) return { delay: pastDeadline() };
 
     const latency = ask.includes("zzslow") || ask.includes("double per RTT") ? 1500 : latencyMs;
     // The dedicated gap call is one extra model turn after the answer.
-    if (ask.startsWith("Compare the user's prediction")) {
+    if (ask.includes("Compare the user's prediction")) {
       if (ask.includes("zzgapfail") && !failedOnce.has(key)) {
         failedOnce.add(key);
         return { status: 400, raw: "Gap model failed", delay: latency };

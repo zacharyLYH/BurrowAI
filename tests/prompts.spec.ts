@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { fixtureNodes } from "./fixtures.ts";
 import { resetDemoBurrow } from "./db.ts";
-import { ask, cards, open, rootId, selectPassage } from "./helpers.ts";
+import { ask, cards, open, openPassageAsk, rootId, selectPassage } from "./helpers.ts";
 
 test.beforeEach(() => resetDemoBurrow());
 
@@ -25,6 +25,7 @@ test("root and child cards quote their question above the answer", async ({ page
 test("a preset label is the prompt and the selected passage stays separate", async ({ page }) => {
   await open(page);
   const passage = await selectPassage(page, rootId);
+  await openPassageAsk(page);
   await page.getByTestId("ask-preset-0").click();
 
   await expect(cards(page)).toHaveCount(fixtureNodes.length + 1);

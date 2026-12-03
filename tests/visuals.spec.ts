@@ -10,6 +10,7 @@ import {
   menu,
   open,
   openDrawer,
+  openPassageAsk,
   rootId,
   selectPassage,
   signIn,
@@ -95,6 +96,19 @@ test("dark canvas", async ({ page }) => {
   await page.getByTestId("theme-toggle").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await shot(page, "dark-canvas.png");
+});
+
+test("selection ask step and popover", async ({ page }) => {
+  await open(page);
+  const passage = await selectPassage(page, rootId);
+  await expect(page.getByTestId("selection-ask")).toBeVisible();
+  await expect(page.getByTestId("ask-popover")).toHaveCount(0);
+  await shot(page, "selection-ask.png");
+
+  await openPassageAsk(page);
+  await expect(page.getByTestId("ask-input")).toBeVisible();
+  await shot(page, "ask-popover.png");
+  expect(passage.length).toBeGreaterThan(0);
 });
 
 test("rich markdown card", async ({ page }) => {
@@ -249,6 +263,18 @@ test.describe("mobile", () => {
     await shot(page, "palette-mobile.png");
   });
 
+  test("selection ask step and popover", async ({ page }) => {
+    await open(page);
+    await selectPassage(page, rootId);
+    await expect(page.getByTestId("selection-ask")).toBeVisible();
+    await expect(page.getByTestId("ask-popover")).toHaveCount(0);
+    await shot(page, "selection-ask-mobile.png");
+
+    await openPassageAsk(page, { touch: true });
+    await expect(page.getByTestId("ask-input")).toBeVisible();
+    await shot(page, "ask-popover-mobile.png");
+  });
+
   test("card menu", async ({ page }) => {
     await open(page);
     await page.getByTestId(`menu-${rootId}`).tap();
@@ -301,6 +327,7 @@ test.describe("mobile", () => {
   test("reference answer", async ({ page }) => {
     await open(page);
     const passage = await selectPassage(page, rootId);
+    await openPassageAsk(page, { touch: true });
     await page.getByTestId("ask-preset-0").tap();
 
     await expect(cards(page)).toHaveCount(5);

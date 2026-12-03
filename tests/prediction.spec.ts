@@ -7,6 +7,7 @@ import {
   cards,
   open,
   openDrawer,
+  openPassageAsk,
   rootId,
   selectPassage,
 } from "./helpers.ts";
@@ -80,7 +81,7 @@ test("a new burrow's root ask can carry a prediction", async ({ page }) => {
 test("a selection ask can carry a prediction", async ({ page }) => {
   await open(page);
   await selectPassage(page, rootId, 40);
-  await expect(page.getByTestId("ask-popover")).toBeVisible();
+  await openPassageAsk(page);
   await page.getByTestId("ask-input").fill("What does this passage imply?");
   await page.getByTestId("ask-prediction-toggle").click();
   await page.getByTestId("ask-prediction").fill(prediction);

@@ -123,12 +123,14 @@ function VideoSurface({
   testId,
   expandTestId,
   controls = false,
+  chromeTop = 12,
   onOpen,
 }: {
   video: Video;
   testId: string;
   expandTestId: string;
   controls?: boolean;
+  chromeTop?: number;
   onOpen: (video: Video) => void;
 }) {
   return (
@@ -161,7 +163,10 @@ function VideoSurface({
           controls ? "bottom-12" : "bottom-0",
         )}
       >
-        <span className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-md bg-black/70 px-2 py-1 text-[11px] font-medium text-white opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+        <span
+          className="absolute right-3 inline-flex items-center gap-1.5 rounded-md bg-black/70 px-2 py-1 text-[11px] font-medium text-white opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+          style={{ top: chromeTop }}
+        >
           <ExpandIcon className="size-3.5" />
           Expand
         </span>
@@ -198,6 +203,25 @@ function BrowserFrame({ onOpen }: { onOpen: (video: Video) => void }) {
   );
 }
 
+function PhoneStatusIcons() {
+  return (
+    <span className="flex items-center gap-[3px]">
+      <svg viewBox="0 0 18 12" className="h-3 w-[18px] fill-current" aria-hidden>
+        <rect x="0" y="7" width="3" height="5" rx="0.8" />
+        <rect x="5" y="5" width="3" height="7" rx="0.8" />
+        <rect x="10" y="3" width="3" height="9" rx="0.8" />
+        <rect x="15" y="1" width="3" height="11" rx="0.8" />
+      </svg>
+      <svg viewBox="0 0 16 12" className="h-3 w-4 fill-current" aria-hidden>
+        <path d="M8 9.5a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8Zm0-3.2a4.6 4.6 0 0 1 3.3 1.4l-1.1 1.1a3 3 0 0 0-4.4 0L4.7 7.7A4.6 4.6 0 0 1 8 6.3Zm0-3.2a7.8 7.8 0 0 1 5.6 2.3l-1.1 1.1a6.2 6.2 0 0 0-9 0L2.4 5.4A7.8 7.8 0 0 1 8 3.1Z" />
+      </svg>
+      <span className="flex h-3 w-6 items-center rounded-[3px] border border-current p-[1px]">
+        <span className="h-full w-4 rounded-[1.5px] bg-current" />
+      </span>
+    </span>
+  );
+}
+
 function PhoneFrame({ onOpen }: { onOpen: (video: Video) => void }) {
   return (
     <figure
@@ -211,12 +235,31 @@ function PhoneFrame({ onOpen }: { onOpen: (video: Video) => void }) {
             testId="walkthrough-mobile-video"
             expandTestId="walkthrough-mobile-expand"
             controls
+            // Clears the 32px status bar and the Dynamic Island.
+            chromeTop={42}
             onOpen={onOpen}
           />
-          <span
-            className="pointer-events-none absolute left-1/2 top-2.5 h-6 w-24 -translate-x-1/2 rounded-full bg-zinc-950/95 shadow-sm"
+          <div
+            className="pointer-events-none absolute inset-0 text-black/90"
+            data-testid="walkthrough-mobile-chrome"
             aria-hidden
-          />
+          >
+            <div
+              data-testid="walkthrough-mobile-status"
+              className="absolute inset-x-0 top-0 flex h-8 items-center justify-between px-5 pt-1 text-[10px] font-semibold tracking-tight"
+            >
+              <span>9:41</span>
+              <PhoneStatusIcons />
+            </div>
+            <span
+              data-testid="walkthrough-mobile-island"
+              className="absolute left-1/2 top-[9px] h-[26px] w-[90px] -translate-x-1/2 rounded-full bg-zinc-950"
+            />
+            <span
+              data-testid="walkthrough-mobile-home"
+              className="absolute bottom-[7px] left-1/2 h-[5px] w-[96px] -translate-x-1/2 rounded-full bg-black/80"
+            />
+          </div>
         </div>
       </div>
       <figcaption className="mt-2 text-center text-xs text-muted-foreground">Mobile</figcaption>

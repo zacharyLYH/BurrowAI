@@ -5,7 +5,7 @@ import { apiFetch, onAuthExpired, type Session } from "@/lib/api";
 import { AuthScreen } from "@/components/auth-screen";
 import { BurrowSidebar } from "@/components/burrow-sidebar";
 import { Landing } from "@/components/landing";
-import { AskPopover } from "@/components/ask-popover";
+import { AskPopover, SelectionAsk } from "@/components/ask-popover";
 import { Canvas } from "@/components/canvas";
 import { Lightbox } from "@/components/markdown";
 import type { CardActions } from "@/components/node-card";
@@ -57,7 +57,7 @@ function OfflineNotice() {
   return online ? null : (
     <div
       data-testid="offline-notice"
-      className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md bg-foreground px-3 py-2 text-xs text-background shadow-lg"
+      className="db-bottom-overlay fixed left-1/2 z-50 -translate-x-1/2 rounded-md bg-foreground px-3 py-2 text-xs text-background shadow-lg"
     >
       You’re offline. Sign-in, burrow loading, asks and completion notifications need a connection; nothing was queued.
     </div>
@@ -297,7 +297,7 @@ function Workspace({
   const [overlay, setOverlay] = useState<Overlay | null>(null);
 
   const byId = useMemo(() => new Map(burrow.nodes.map((node) => [node.id, node])), [burrow.nodes]);
-  const { passage, clearPassage } = usePassageSelection();
+  const { passage, askPassage, clearPassage } = usePassageSelection();
 
   // The server owns the camera: the canvas starts at the stored viewport and
   // every later move writes back. Writes stay off until React Flow is ready.
@@ -378,6 +378,7 @@ function Workspace({
           presets={presetsFor(settings, "followUp")}
           actions={actions}
           onMove={burrow.moveNode}
+          onCameraMove={burrow.trackViewport}
           onMoveEnd={(next) => {
             if (cameraReady) burrow.saveViewport(next);
           }}
@@ -423,11 +424,15 @@ function Workspace({
         </DialogContent>
       </Dialog>
 
-      {passage && (
+      {passage?.stage === "confirm" && (
+        <SelectionAsk style={{ left: passage.pillLeft, top: passage.pillTop }} onAsk={askPassage} />
+      )}
+
+      {passage?.stage === "ask" && (
         <AskPopover
           text={passage.text}
           presets={presetsFor(settings, "selection")}
-          style={{ left: passage.left, top: passage.top }}
+          style={{ left: passage.popoverLeft, top: passage.popoverTop }}
           onAsk={(question, preset, prediction) => {
             burrow.ask(
               passage.sourceId,

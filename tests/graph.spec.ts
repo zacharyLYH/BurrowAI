@@ -35,7 +35,7 @@ function script(options: {
   const fixes = [...(options.fixes ?? [])];
   const model: Model = async (messages, setup = {}) => {
     turns.push({ messages, tools: setup.tools, sessionId: setup.sessionId });
-    if (contentText(messages.at(-1)?.content ?? "").startsWith("Revise the previous response")) {
+    if (contentText(messages.at(-1)?.content ?? "").includes("Fix the previous response")) {
       return reply(fixes.shift() ?? "");
     }
     return replies.shift() ?? reply("");

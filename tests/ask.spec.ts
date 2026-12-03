@@ -135,6 +135,29 @@ test("reloading during research reattaches and finishes", async ({ page }) => {
   expect(streams).toHaveLength(1);
 });
 
+test("returning to a burrow mid-answer shows the stored answer", async ({ page }) => {
+  await open(page);
+  const created = await ask(page, "zzslow show generation");
+  const id = (await created.getAttribute("data-testid"))!.replace("card-", "");
+  const body = card(page, id).locator('[data-testid^="body-"] .db-markdown');
+  await expect(body).not.toHaveText("", { timeout: 5000 });
+
+  // Leave while tokens are still arriving; the run finishes server-side.
+  await page.getByTestId("burrow-row-burrow_second").click();
+  await expect(page.getByTestId("empty-canvas")).toBeVisible();
+  await expect
+    .poll(async () => (await burrowNodes(page)).find((node) => node.id === id)?.status, {
+      timeout: 20000,
+    })
+    .toBe("answered");
+  const stored = (await burrowNodes(page)).find((node) => node.id === id)!;
+
+  await page.getByTestId("burrow-row-burrow_fixture").click();
+  await expect(card(page, id)).toHaveAttribute("data-status", "answered");
+  const returned = card(page, id).locator('[data-testid^="body-"] .db-markdown');
+  await expect(returned).toContainText(stored.markdown.trim().slice(-30));
+});
+
 test("load failure offers retry", async ({ page }) => {
   await signIn(page);
   let failing = true;
@@ -227,6 +250,9 @@ test("selecting text asks a preset child", async ({ page }) => {
   await page.mouse.move(box.x + 130, box.y + 4, { steps: 8 });
   await page.mouse.up();
 
+  await expect(page.getByTestId("ask-popover")).toHaveCount(0);
+  await expect(page.getByTestId("selection-ask")).toBeVisible();
+  await page.getByTestId("selection-ask").click();
   await expect(page.getByTestId("ask-popover")).toBeVisible();
   await page.getByTestId("ask-input").fill("What does the window do?");
   await page.getByTestId("ask-popover").getByRole("button", { name: /Go deeper/ }).click();
@@ -236,7 +262,29 @@ test("selecting text asks a preset child", async ({ page }) => {
   await expect(card).toHaveAttribute("data-status", "answered", { timeout: 10000 });
 });
 
-test("a mouse drag commits the passage on release, not on pause", async ({ page }) => {
+test("double-clicking a word shows the ask step", async ({ page }) => {
+  await open(page);
+  const paragraph = card(page, rootId)
+    .locator('[data-slot="card-content"] p')
+    .first();
+  const box = await paragraph.boundingBox();
+  if (!box) throw new Error("no body");
+
+  // The word selection is applied by the mouseup default action, so the pill
+  // must appear after the browser has finalized the range.
+  await page.mouse.dblclick(box.x + 24, box.y + 6);
+  const pill = page.getByTestId("selection-ask");
+  await expect(pill).toBeVisible();
+  await expect(page.getByTestId("ask-popover")).toHaveCount(0);
+
+  // The confirm step sits beside the highlight, not pinned to the screen bottom
+  // where status overlays live.
+  const pillBox = await pill.boundingBox();
+  if (!pillBox) throw new Error("no pill");
+  expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(box.y + 1);
+});
+
+test("a mouse drag shows the ask step on release, not on pause", async ({ page }) => {
   await open(page);
   const body = page.getByTestId(`card-${rootId}`).locator('[data-slot="card-content"]');
   const box = await body.locator("p").first().boundingBox();
@@ -245,11 +293,15 @@ test("a mouse drag commits the passage on release, not on pause", async ({ page 
   await page.mouse.move(box.x + 2, box.y + 4);
   await page.mouse.down();
   await page.mouse.move(box.x + 130, box.y + 4, { steps: 8 });
-  // Holding still mid-drag must not open the popover; releasing does.
+  // Holding still mid-drag must not open the popover or the ask step.
   await page.waitForTimeout(600);
   await expect(page.getByTestId("ask-popover")).toHaveCount(0);
+  await expect(page.getByTestId("selection-ask")).toHaveCount(0);
 
   await page.mouse.up();
+  await expect(page.getByTestId("selection-ask")).toBeVisible();
+  await expect(page.getByTestId("ask-popover")).toHaveCount(0);
+  await page.getByTestId("selection-ask").click();
   await expect(page.getByTestId("ask-popover")).toBeVisible();
 });
 

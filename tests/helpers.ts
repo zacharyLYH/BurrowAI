@@ -136,8 +136,9 @@ export async function head(page: Page, id = rootId) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-// Selection is the ask path on both desktop and touch; a real long-press and a
-// mouse drag both end in one selectionchange, which is what this drives.
+// Selection is the ask path on both desktop and touch. This primes a range for
+// specs that are not about the selection gesture itself; the mobile usability
+// spec drives a real long-press through CDP instead.
 export async function selectPassage(page: Page, id: string, length = 42) {
   return page.evaluate(
     ({ id, length }) => {
@@ -156,4 +157,12 @@ export async function selectPassage(page: Page, id: string, length = 42) {
     },
     { id, length },
   );
+}
+
+// The extra confirm step between a selection and the ask popover.
+export async function openPassageAsk(page: Page, { touch = false } = {}) {
+  const pill = page.getByTestId("selection-ask");
+  await expect(pill).toBeVisible();
+  await (touch ? pill.tap() : pill.click());
+  await expect(page.getByTestId("ask-popover")).toBeVisible();
 }

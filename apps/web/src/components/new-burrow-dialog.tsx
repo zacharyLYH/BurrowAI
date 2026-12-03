@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AttachmentPicker } from "@/components/attach-dialog";
 import { PredictionField } from "@/components/prediction";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,14 @@ export function NewBurrowDialog({ open, onOpenChange, onCreate }: Props) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
+  // A repeat Enter must not start a second burrow, and an old error must not
+  // greet the next attempt.
+  useEffect(() => {
+    if (open) setError("");
+  }, [open]);
+
   const submit = async () => {
+    if (pending) return;
     const question = text.trim();
     if (!question) {
       setError("Ask a question or paste a link.");

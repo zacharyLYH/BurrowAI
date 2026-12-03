@@ -53,6 +53,21 @@ test("position and camera survive a reload", async ({ page }) => {
   expect(root?.position.y).toBeCloseTo(savedPosition.position_y, 1);
 });
 
+test("panning then switching burrows still saves the camera", async ({ page }) => {
+  await open(page);
+  const pane = await page.locator(".react-flow__pane").boundingBox();
+  if (!pane) throw new Error("no pane");
+  await drag(page, { x: pane.x + 60, y: pane.y + pane.height - 80 }, -150, 40);
+  const panned = await viewportMatrix(page);
+
+  // Switch before the 300ms viewport debounce would fire.
+  await page.getByTestId("burrow-row-burrow_second").click();
+  await expect(page.getByTestId("empty-canvas")).toBeVisible();
+  await expect
+    .poll(() => Math.abs(readViewport().x - panned.x), { timeout: 5000 })
+    .toBeLessThan(1);
+});
+
 test("shift-drag carries the branch", async ({ page }) => {
   await open(page);
   const childBefore = await card(page, "node_why").boundingBox();
