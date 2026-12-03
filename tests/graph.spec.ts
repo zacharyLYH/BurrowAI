@@ -186,6 +186,47 @@ test("an empty search response answers as if there were no evidence", async () =
   });
 });
 
+test("a tool call with no search provider is logged, not silently dropped", async () => {
+  const { turns, providers } = script({
+    replies: [searchCall("additive increase"), reply(ANSWER)],
+  });
+  const chunks = await run(providers);
+
+  expect(chunks).toContainEqual({
+    type: "log",
+    event: "search.skipped",
+    fields: { reason: "no provider", query: "additive increase" },
+  });
+  expect(turns[1].messages.at(-1)).toEqual({
+    role: "tool",
+    tool_call_id: "call_1",
+    content: "No search provider is configured.",
+  });
+});
+
+test("an OpenAI chat envelope is unwrapped and a fetched URL is its own source", async () => {
+  const envelope = JSON.stringify({
+    id: "chatcmpl-1",
+    object: "chat.completion",
+    choices: [{ index: 0, message: { role: "assistant", content: BODY }, finish_reason: "stop" }],
+  });
+  const page = "https://x.com/someone/status/123";
+  const { turns, providers } = script({
+    replies: [searchCall(page), reply(ANSWER)],
+    search: async () => envelope,
+  });
+  const chunks = await run(providers, `What is this? ${page}`);
+
+  // The model reads Markdown, never the envelope.
+  expect(turns[1].messages.at(-1)).toEqual({
+    role: "tool",
+    tool_call_id: "call_1",
+    content: BODY,
+  });
+  // No links in the page text, so the fetched URL itself is the source.
+  expect(metaOf(chunks).sources).toEqual([{ title: page, url: page }]);
+});
+
 test("a malformed answer is repaired before anything streams", async () => {
   const broken = ["TITLE: Draft", "", "Draft body."].join("\n");
   const { turns, providers } = script({ replies: [reply(broken)], fixes: [ANSWER] });

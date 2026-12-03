@@ -54,6 +54,19 @@ const trimUrl = (url: string) => {
   return next;
 };
 
+// A provider may answer in the OpenAI chat envelope. Read its content when it
+// does, so the model gets Markdown either way; a bare body is already the text.
+export function searchText(raw: string): string {
+  try {
+    const body = JSON.parse(raw) as { choices?: { message?: { content?: unknown } }[] };
+    const content = body.choices?.[0]?.message?.content;
+    if (typeof content === "string") return content;
+  } catch {
+    // Not JSON: the body is the page text.
+  }
+  return raw;
+}
+
 // Sources are mechanical: every https URL in the raw response, once, titled by URL.
 export function sourcesFromMarkdown(markdown: string): Source[] {
   const urls = (markdown.match(URL_PATTERN) ?? [])

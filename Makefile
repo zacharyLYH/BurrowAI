@@ -1,4 +1,4 @@
-.PHONY: start stop reset logs env seed
+.PHONY: start stop reset logs env seed check-search
 
 env:
 	@touch apps/api/.env
@@ -26,3 +26,7 @@ seed:
 	$(MAKE) reset
 	docker compose up -d --wait
 	docker compose exec -T api node apps/api/scripts/seed-test.ts
+
+# Is this user's search provider stored, reachable, and answering?
+check-search:
+	docker compose exec -T api node apps/api/scripts/check-search.ts $(EMAIL) $(PROBE)

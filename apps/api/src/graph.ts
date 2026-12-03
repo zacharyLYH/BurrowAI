@@ -3,7 +3,7 @@ import { assetKindFromUrl, type Meta, type Source } from "@burrowai/types";
 import type { AssetResult } from "./assets.ts";
 import { type ChatMessage, type ChatReply, type Model, type ToolCall } from "./llm.ts";
 import { buildRequest, type LlmRequest, type PromptContext } from "./prompt.ts";
-import { SEARCH_TOOL, sourcesFromMarkdown } from "./search.ts";
+import { SEARCH_TOOL, searchText, sourcesFromMarkdown } from "./search.ts";
 import { validateAnswer } from "./validate.ts";
 
 export type GraphChunk =
@@ -136,7 +136,10 @@ const research = (providers: AgentProviders) => async (
 
   const searchOne = async (call: ToolCall) => {
     const query = queryOf(call);
-    if (!query) return "Search failed: the query was empty.";
+    if (!query) {
+      emit(config, { type: "log", event: "search.skipped", fields: { reason: "empty query" } });
+      return "Search failed: the query was empty.";
+    }
 
     const url = URL.canParse(query) ? new URL(query) : null;
     if (url && providers.asset && assetKindFromUrl(query)) {
@@ -160,13 +163,20 @@ const research = (providers: AgentProviders) => async (
       }
     }
 
-    if (!providers.search) return "No search provider is configured.";
+    // A missing provider is the one silent path: log it, so the run's logs show
+    // the tool was requested and why nothing was fetched.
+    if (!providers.search) {
+      emit(config, { type: "log", event: "search.skipped", fields: { reason: "no provider", query } });
+      return "No search provider is configured.";
+    }
     progress(config, "Searching the web…");
     try {
-      const raw = await providers.search(query, config.signal);
-      if (!raw.trim()) return "No search results.";
-      for (const source of sourcesFromMarkdown(raw)) sources.set(source.url, source);
-      return raw;
+      const text = searchText(await providers.search(query, config.signal));
+      if (!text.trim()) return "No search results.";
+      // A page fetched by URL is its own source, even when the text links nothing.
+      if (url) sources.set(url.href, { title: url.href, url: url.href });
+      for (const source of sourcesFromMarkdown(text)) sources.set(source.url, source);
+      return text;
     } catch (error) {
       if (config.signal?.aborted) throw error;
       progress(config, "Search failed; continuing.");
