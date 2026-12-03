@@ -365,23 +365,34 @@ test("a long branch keeps every root-to-leaf ancestor in the prompt", async ({ p
   expect(transcript).not.toContain("CUBIC's cubic growth");
 });
 
-test("the settings sheet verifies a model before saving", async ({ page }) => {
+test("the settings sheet surfaces the saved provider and keeps the key write-only", async ({
+  page,
+}) => {
   // A name the seeded provider does not already show, so the wait is real.
   const uiModel = "mock/ui";
+  const seeded = readProviderRow();
   await open(page);
   await page.getByTestId("open-settings").click();
   await page.getByTestId("settings-section-providers").click();
-  await page.getByTestId("model-base-url").fill(baseUrl);
-  await page.getByTestId("model-model").fill(uiModel);
-  await page.getByTestId("model-api-key").fill(KEY);
-  await page.getByTestId("model-save").click();
-  // A verified save clears the form; the badge then reads Registered.
-  await expect(page.getByTestId("model-model")).toHaveValue("");
-  await expect(page.getByTestId("model-status")).toHaveText("Registered");
 
-  useReply(() => ({ status: 401, raw: '{"error":{"message":"Invalid API key"}}' }));
+  // URL and model come back in plain text; the key never does.
+  await expect(page.getByTestId("model-base-url")).toHaveValue(seeded?.model_base_url ?? "");
+  await expect(page.getByTestId("model-model")).toHaveValue(seeded?.model_name ?? "");
+  await expect(page.getByTestId("model-api-key")).toHaveCount(0);
+  await expect(page.getByTestId("model-key-saved")).toBeVisible();
+
+  // Keeping the key: point at this spec's mock, change the model, save.
   await page.getByTestId("model-base-url").fill(baseUrl);
   await page.getByTestId("model-model").fill(uiModel);
+  await page.getByTestId("model-save").click();
+  await expect(page.getByTestId("model-model")).toHaveValue(uiModel);
+  await expect(page.getByTestId("model-status")).toHaveText("Registered");
+  expect(readProviderRow()?.model_api_key_enc).not.toBeNull();
+
+  // Replacing the key is a deliberate step; a bad one keeps the stored config.
+  useReply(() => ({ status: 401, raw: '{"error":{"message":"Invalid API key"}}' }));
+  await page.getByTestId("model-key-replace").click();
+  await expect(page.getByTestId("model-api-key")).toBeFocused();
   await page.getByTestId("model-api-key").fill("sk-bad");
   await page.getByTestId("model-save").click();
   await expect(page.getByTestId("model-error")).toContainText("Invalid API key");
@@ -392,7 +403,8 @@ test("the settings sheet verifies a model before saving", async ({ page }) => {
   await page.getByTestId("model-api-key").fill("");
   await page.getByTestId("model-model").fill("mock/updated");
   await page.getByTestId("model-save").click();
-  await expect(page.getByTestId("model-model")).toHaveValue("");
+  await expect(page.getByTestId("model-model")).toHaveValue("mock/updated");
+  await expect(page.getByTestId("model-api-key")).toHaveCount(0);
   const stored = readProviderRow();
   expect(stored?.model_name).toBe("mock/updated");
   expect(stored?.model_api_key_enc).not.toBeNull();

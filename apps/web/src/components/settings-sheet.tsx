@@ -137,25 +137,59 @@ const PROVIDER_FIELDS: {
   key: ProviderField;
   testId: string;
   type: "url" | "text" | "password";
+  label: string;
   placeholder: string;
 }[] = [
-  { key: "baseUrl", testId: "base-url", type: "url", placeholder: "https://openrouter.ai/api/v1" },
-  { key: "model", testId: "model", type: "text", placeholder: "Model name" },
-  { key: "apiKey", testId: "api-key", type: "password", placeholder: "API key (leave blank to keep the saved one)" },
+  {
+    key: "baseUrl",
+    testId: "base-url",
+    type: "url",
+    label: "Base URL",
+    placeholder: "https://openrouter.ai/api/v1",
+  },
+  { key: "model", testId: "model", type: "text", label: "Model", placeholder: "Model name" },
+  { key: "apiKey", testId: "api-key", type: "password", label: "API key", placeholder: "sk-…" },
+];
+
+// Two providers, one shape. The copy says what each one is for; the model is
+// required, search is not.
+const PROVIDERS: { kind: ProviderKind; title: string; purpose: string }[] = [
+  {
+    kind: "model",
+    title: "Language model",
+    purpose: "Writes every answer, title and follow-up question. Required to ask.",
+  },
+  {
+    kind: "search",
+    title: "Web search",
+    purpose: "Optional. Finds pages the model can cite as evidence in its answers.",
+  },
 ];
 
 // Model and search are separate providers: verify each with a small prompt,
-// then store it encrypted on the user row.
+// then store it encrypted on the user row. A saved provider fills the form in
+// plain text; the key is write-only, so it is either kept or replaced.
 function ProviderForm({
   kind,
+  provider,
   onSaved,
 }: {
   kind: ProviderKind;
+  provider?: ProviderSummary;
   onSaved: (status: ProviderSummary) => void;
 }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [replacingKey, setReplacingKey] = useState(false);
+  const configured = Boolean(provider?.configured);
+  const showKey = !configured || replacingKey;
+
+  // The stored values are the starting point; a save or a reload re-seeds them.
+  useEffect(() => {
+    setForm({ baseUrl: provider?.baseUrl ?? "", model: provider?.model ?? "", apiKey: "" });
+    setReplacingKey(false);
+  }, [provider]);
 
   const save = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -172,7 +206,6 @@ function ProviderForm({
         return;
       }
       onSaved(data.provider);
-      setForm(EMPTY_FORM);
     } catch {
       setError("Could not reach the server");
     } finally {
@@ -181,27 +214,48 @@ function ProviderForm({
   };
 
   return (
-    <form onSubmit={save} className="space-y-2">
-      {PROVIDER_FIELDS.map((field) => (
-        <Input
-          key={field.key}
-          aria-label={`${kind} ${field.key}`}
-          data-testid={`${kind}-${field.testId}`}
-          type={field.type}
-          required={field.key !== "apiKey"}
-          autoComplete={field.key === "apiKey" ? "off" : undefined}
-          placeholder={field.placeholder}
-          value={form[field.key]}
-          onChange={(event) => setForm({ ...form, [field.key]: event.target.value })}
-          className="h-8 text-xs"
-        />
+    <form onSubmit={save} className="mt-3 space-y-2">
+      {PROVIDER_FIELDS.filter((field) => field.key !== "apiKey" || showKey).map((field) => (
+        <label key={field.key} className="block">
+          <span className="mb-1 block text-[11px] font-medium text-foreground">{field.label}</span>
+          <Input
+            data-testid={`${kind}-${field.testId}`}
+            type={field.type}
+            required={field.key !== "apiKey"}
+            autoFocus={field.key === "apiKey" && replacingKey}
+            autoComplete={field.key === "apiKey" ? "off" : undefined}
+            placeholder={field.placeholder}
+            value={form[field.key]}
+            onChange={(event) => setForm({ ...form, [field.key]: event.target.value })}
+            className="h-8 text-xs"
+          />
+        </label>
       ))}
+      {configured && !replacingKey && (
+        <div>
+          <span className="mb-1 block text-[11px] font-medium text-foreground">API key</span>
+          <div className="flex items-center justify-between gap-2 rounded-md border bg-card px-2 py-1">
+            <span data-testid={`${kind}-key-saved`} className="text-[11px] text-muted-foreground">
+              Saved · never shown
+            </span>
+            <Button
+              type="button"
+              data-testid={`${kind}-key-replace`}
+              size="xs"
+              variant="outline"
+              onClick={() => setReplacingKey(true)}
+            >
+              Replace
+            </Button>
+          </div>
+        </div>
+      )}
       {error && (
         <p data-testid={`${kind}-error`} role="alert" className="break-words text-xs text-destructive">
           {error}
         </p>
       )}
-      <Button data-testid={`${kind}-save`} size="xs" variant="outline" disabled={busy}>
+      <Button data-testid={`${kind}-save`} size="xs" disabled={busy}>
         {busy ? "Verifying…" : "Verify & save"}
       </Button>
     </form>
@@ -331,44 +385,41 @@ export function SettingsSheet({
             <AccordionItem value="providers" data-testid="settings-providers">
               <AccordionTrigger data-testid="settings-section-providers">Providers</AccordionTrigger>
               <AccordionContent>
-                <div className="flex items-center justify-between gap-2">
-                  <p className="db-hint">Model generates and validates answers.</p>
-                  <Badge
-                    data-testid="model-status"
-                    className={
-                      providers.model?.configured
-                        ? "bg-emerald-600 text-white"
-                        : "bg-red-600 text-white"
-                    }
-                  >
-                    {providers.model?.configured ? "Registered" : "Not registered"}
-                  </Badge>
+                <div className="space-y-3">
+                  {PROVIDERS.map(({ kind, title, purpose }) => (
+                    <section
+                      key={kind}
+                      data-testid={`${kind}-provider`}
+                      className="rounded-lg border bg-muted/20 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        {/* Not an h3: the sheet styles every h3 as muted uppercase. */}
+                        <div className="text-sm font-semibold text-foreground">{title}</div>
+                        <Badge
+                          data-testid={`${kind}-status`}
+                          className={
+                            providers[kind]?.configured
+                              ? "bg-emerald-600 text-white"
+                              : kind === "model"
+                                ? "bg-red-600 text-white"
+                                : "bg-amber-500 text-black"
+                          }
+                        >
+                          {providers[kind]?.configured ? "Registered" : "Not registered"}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-xs leading-snug text-muted-foreground">{purpose}</p>
+                      <ProviderForm
+                        kind={kind}
+                        provider={providers[kind]}
+                        onSaved={(next) => {
+                          setProviders((current) => ({ ...current, [kind]: next }));
+                          if (kind === "model") onModelSaved?.();
+                        }}
+                      />
+                    </section>
+                  ))}
                 </div>
-                <ProviderForm
-                  kind="model"
-                  onSaved={(next) => {
-                    setProviders((current) => ({ ...current, model: next }));
-                    onModelSaved?.();
-                  }}
-                />
-
-                <div className="mt-4 flex items-center justify-between gap-2">
-                  <p className="db-hint">Search retrieves web pages as evidence for answers.</p>
-                  <Badge
-                    data-testid="search-status"
-                    className={
-                      providers.search?.configured
-                        ? "bg-emerald-600 text-white"
-                        : "bg-amber-500 text-black"
-                    }
-                  >
-                    {providers.search?.configured ? "Registered" : "Not registered"}
-                  </Badge>
-                </div>
-                <ProviderForm
-                  kind="search"
-                  onSaved={(next) => setProviders((current) => ({ ...current, search: next }))}
-                />
               </AccordionContent>
             </AccordionItem>
 

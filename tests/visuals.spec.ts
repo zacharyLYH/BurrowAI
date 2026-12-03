@@ -183,6 +183,15 @@ test("delete burrow confirmation", async ({ page }) => {
   await shot(page, "delete-burrow.png");
 });
 
+test("providers configured", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings-section-providers").click();
+  // URL and model in plain text, key only as a saved state.
+  await expect(page.getByTestId("model-key-saved")).toBeVisible();
+  await shot(page, "providers-configured.png");
+});
+
 test("prediction gap", async ({ page }) => {
   await open(page);
   const { created, id } = await askWithPrediction(
@@ -262,6 +271,14 @@ test.describe("mobile", () => {
     await expect(page.getByTestId("settings")).toBeVisible();
     await expect(page.getByTestId("settings-providers")).toBeVisible();
     await shot(page, "settings-sheet-mobile.png");
+  });
+
+  test("providers configured", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("open-settings").tap();
+    await page.getByTestId("settings-section-providers").tap();
+    await expect(page.getByTestId("model-key-saved")).toBeVisible();
+    await shot(page, "providers-configured-mobile.png");
   });
 
   test("command palette", async ({ page }) => {
