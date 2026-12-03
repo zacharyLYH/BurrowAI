@@ -87,9 +87,9 @@ const systemFor = (context: PromptContext) => {
   const preset = origin.preset;
   return [
     SYSTEM_PROMPT,
-    passage ? PASSAGE_DIRECTIVE : "",
-    context.isRoot ? ROOT_DIRECTIVE : "",
-    preset ? `Apply this preset to the answer: ${preset.label} — ${preset.instruction}` : "",
+    passage ? `<passage>\n${PASSAGE_DIRECTIVE}\n</passage>` : "",
+    context.isRoot ? `<root>\n${ROOT_DIRECTIVE}\n</root>` : "",
+    preset ? `<preset>\nApply this preset to the answer: ${preset.label} — ${preset.instruction}\n</preset>` : "",
   ]
     .filter(Boolean)
     .join("\n\n");

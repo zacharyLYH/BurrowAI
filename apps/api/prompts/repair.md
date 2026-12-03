@@ -1,4 +1,9 @@
-Revise the previous response to fix the supplied validator errors. Preserve its meaning and concise style. Return the complete corrected response in the required format, with no repair commentary and no changing the core content of the text. Do not add an introduction, a windup, or a closing summary while fixing it.
+## Repair
+Fix the previous response using the validator errors below.
+
+1. Correct every listed error.
+2. Keep the meaning and concise style; change only what the errors require.
+3. Return only the complete corrected response.
 
 Previous response:
 {{response}}

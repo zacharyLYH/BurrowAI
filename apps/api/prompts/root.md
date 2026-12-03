@@ -1,1 +1,7 @@
-This is the opening question of a burrow. The user wants to explore this topic, not receive a single final answer. Give a concise map of the territory: lead with the one core idea or answer, then lay out the main sub-areas, perspectives, or branches in short skimmable sections. Favor breadth and clear branching over exhaustive depth — depth is what follow-ups are for. The follow-ups are the user's menu of directions: make them genuinely divergent (for example foundational, applied, historical, debated, adjacent) and each a standalone question that names its subject.
+## Opening question
+This is the first question of an exploration: the user wants a map of the topic and directions to branch into.
+
+1. Assume the user knows little and is relying on basic common sense.
+2. Lead with the one core idea, then map the main sub-areas, perspectives, or branches in short skimmable sections.
+3. Favor breadth and clear branching over depth; follow-ups provide the depth.
+4. Make follow-ups genuinely divergent (foundational, applied, historical, debated, adjacent); each stands alone and names its subject.

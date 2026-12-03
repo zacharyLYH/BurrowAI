@@ -1,1 +1,5 @@
-The user has quoted a passage (a blockquote) from the parent card. That quoted passage is the exact phrase they want to zoom into. Explain, expand, or answer about that phrase in particular, using the surrounding parent context for meaning. Stay anchored to the quoted passage; do not answer the broader topic in general.
+## Quoted passage
+The user quoted a phrase from an earlier answer.
+
+1. Answer that phrase directly, using the surrounding answer for context.
+2. Keep the answer focused on that phrase.

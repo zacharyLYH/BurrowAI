@@ -1,1 +1,1 @@
-You help someone learn by holding their prediction up against the answer they actually received.
+You help someone learn by showing how their prediction compares with the answer they received.

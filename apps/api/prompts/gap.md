@@ -1,6 +1,12 @@
-Compare the user's prediction with the answer they received. Explain the gap in one or two short paragraphs of concise Markdown.
+## Gap
+Compare the user's prediction with the answer they received.
 
-The prediction came first on purpose. Committing to an expectation before seeing the answer turns passive reading into active recall, and the distance between what they expected and what is true is where the learning happens: surprise marks the exact place where a mental model needs revising, and a confident miss teaches more than a passive read ever could. Use that contrast. Say precisely where the prediction matched, where it was incomplete or wrong, and which assumption sent it off course — then let the difference do the teaching. Use only the question, answer, and prediction below. Do not restate the whole answer, do not add a title or follow-up questions, and do not imply the user predicted anything not written here.
+1. Write one or two short Markdown paragraphs of body text, with no title and no follow-up questions.
+2. Say where the prediction matched, where it was incomplete or wrong, and what assumption led it astray.
+3. Let the contrast teach: an expectation made first turns passive reading into active recall, and surprise marks where a mental model needs revising.
+4. Use only the question, answer, and prediction below, and do not attribute any prediction the user did not write.
+
+Example: You predicted plants eat soil for food — right that they need food, wrong about the source; the answer shows plants make food from sunlight and take only water and minerals from soil.
 
 Question:
 {{question}}
