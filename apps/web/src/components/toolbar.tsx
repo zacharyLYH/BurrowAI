@@ -1,28 +1,11 @@
 import type { ReactNode } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
+import { NewPageIcon } from "@/components/new-page-icon";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toggleTheme, useSettings } from "@/lib/settings";
-
-function HomeIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="size-4"
-      aria-hidden
-    >
-      <path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-      <path d="M9 21v-8h6v8" />
-    </svg>
-  );
-}
 
 function ThemeIcon({ dark }: { dark: boolean }) {
   return (
@@ -50,6 +33,7 @@ function ThemeIcon({ dark }: { dark: boolean }) {
 
 type Props = {
   onFit: () => void;
+  onNew: () => void;
   onSettings: () => void;
   onPalette: () => void;
   onShortcuts: () => void;
@@ -73,6 +57,7 @@ function Tip({ label, children }: { label: string; children: ReactNode }) {
 
 export function Toolbar({
   onFit,
+  onNew,
   onSettings,
   onPalette,
   onShortcuts,
@@ -86,15 +71,16 @@ export function Toolbar({
   return (
     <div data-testid="toolbar" className="db-toolbar">
       <div className="db-toolbar-group">
-        <Tip label="Back to home">
-          <a
-            href="/"
-            data-testid="open-home"
-            aria-label="Back to BurrowAI home"
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-foreground outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        <Tip label="New burrow">
+          <Button
+            aria-label="New burrow"
+            data-testid="toolbar-new-burrow"
+            size="xs"
+            variant="ghost"
+            onClick={onNew}
           >
-            <HomeIcon />
-          </a>
+            <NewPageIcon />
+          </Button>
         </Tip>
         <Sep />
         <Tip label="Burrows">

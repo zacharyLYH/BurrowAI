@@ -389,6 +389,7 @@ function Workspace({
 
       <Toolbar
         onFit={() => void fitView(FIT)}
+        onNew={onNew}
         onSettings={() => setOverlay("settings")}
         onPalette={() => setOverlay("palette")}
         onShortcuts={() => setOverlay("shortcuts")}

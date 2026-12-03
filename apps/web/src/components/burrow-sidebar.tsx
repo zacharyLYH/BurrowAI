@@ -23,6 +23,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { toast } from "@/components/ui/sonner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 type Rename = (id: string, title: string) => Promise<string | null>;
 
@@ -65,24 +66,43 @@ export function BurrowSidebar({
   return (
     <Sidebar testId="burrow-sidebar">
       <SidebarHeader>
-        <div className="flex items-center gap-1 px-1">
+        <div className="flex items-center gap-1.5 px-1">
+          <a
+            href="/"
+            data-testid="open-home"
+            aria-label="Back to BurrowAI home"
+            title="Back to BurrowAI home"
+            className="shrink-0 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <img
+              src="/burrowai_logo.png"
+              alt=""
+              width={24}
+              height={24}
+              className="size-6 rounded-md object-contain"
+            />
+          </a>
           <span data-testid="burrow-title" className="min-w-0 flex-1 truncate text-sm font-semibold" title={selectedTitle}>
             {selectedTitle}
           </span>
-          <Button
-            data-testid="new-burrow"
-            aria-label="New burrow"
-            title="New burrow"
-            size="xs"
-            variant="outline"
-            className="size-7 shrink-0 p-0"
-            onClick={() => {
-              onNew();
-              if (isMobile) setOpenMobile(false);
-            }}
-          >
-            <NewPageIcon />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                data-testid="new-burrow"
+                aria-label="New burrow"
+                size="xs"
+                variant="outline"
+                className="size-7 shrink-0 p-0"
+                onClick={() => {
+                  onNew();
+                  if (isMobile) setOpenMobile(false);
+                }}
+              >
+                <NewPageIcon />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>New burrow</TooltipContent>
+          </Tooltip>
         </div>
       </SidebarHeader>
 

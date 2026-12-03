@@ -33,6 +33,14 @@ test("the desktop toolbar is one continuous pill", async ({ page }) => {
   await expectSeparatedItems(page);
 });
 
+test("the toolbar starts with new burrow", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("toolbar-new-burrow").click();
+  await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("new-burrow-dialog")).toHaveCount(0);
+});
+
 test.describe("mobile", () => {
   test.use(iphone13);
 

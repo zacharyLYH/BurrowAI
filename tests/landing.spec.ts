@@ -91,7 +91,12 @@ test("sign-in and workspace link back to the landing page", async ({ page }) => 
 
   await signIn(page);
   await page.goto("/app");
-  await expect(page.getByTestId("open-home")).toHaveAttribute("href", "/");
+  // Home moved to the sidebar header, next to the logo.
+  await expect(page.getByTestId("burrow-sidebar").getByTestId("open-home")).toHaveAttribute(
+    "href",
+    "/",
+  );
+  await expect(page.getByTestId("toolbar").getByTestId("open-home")).toHaveCount(0);
 });
 
 test("landing fits a phone without sideways scrolling", async ({ page }) => {
