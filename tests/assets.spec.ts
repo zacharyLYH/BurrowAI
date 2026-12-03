@@ -549,7 +549,8 @@ test.describe("mobile attachments", () => {
     await page.getByTestId("attach-done-node_root").tap();
     const input = source.getByTestId("drawer-input-node_root");
     await input.fill("What do these files say on mobile?");
-    await input.press("Enter");
+    // Return is a newline on touch; Send is the submit.
+    await source.getByTestId("drawer-send-node_root").tap();
 
     const target = page
       .locator("[data-card-id]")

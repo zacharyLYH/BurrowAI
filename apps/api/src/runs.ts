@@ -17,6 +17,7 @@ export type Run = {
   userId: string;
   email: string;
   nodeId: string;
+  burrowId: string;
   abort: AbortController;
   subscribers: Set<Subscriber>;
   done: Promise<void>;
@@ -28,7 +29,11 @@ const activeRuns = new Map<string, Run>();
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : "Failed");
 
 const save = (userId: string, node: Node, patch: Partial<Node>) => {
-  putNode(userId, { ...node, ...patch, updatedAt: Date.now() });
+  try {
+    putNode(userId, { ...node, ...patch, updatedAt: Date.now() });
+  } catch {
+    // The burrow was deleted mid-run; its cards are gone with it.
+  }
 };
 
 async function broadcast(run: Run, event: Event) {
@@ -233,6 +238,7 @@ export function startRun(userId: string, email: string, node: Node): Run {
     userId,
     email,
     nodeId: node.id,
+    burrowId: node.burrowId,
     abort: new AbortController(),
     subscribers: new Set(),
     done: Promise.resolve(),
@@ -258,4 +264,11 @@ export function subscribe(run: Run, subscriber: Subscriber) {
 export function cancelRun(userId: string, nodeId: string) {
   const run = getRun(userId, nodeId);
   if (run) run.abort.abort("cancel");
+}
+
+// A deleted burrow must not keep spending model calls on cards nobody can see.
+export function cancelBurrow(userId: string, burrowId: string) {
+  for (const run of activeRuns.values()) {
+    if (run.userId === userId && run.burrowId === burrowId) run.abort.abort("cancel");
+  }
 }

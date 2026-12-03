@@ -1,5 +1,5 @@
 import { devices, expect, test } from "@playwright/test";
-import { demoCredentials } from "./fixtures.ts";
+import { demoCredentials, fixtureBurrow } from "./fixtures.ts";
 import { clearProviders, resetDemoBurrow } from "./db.ts";
 import {
   ask,
@@ -175,6 +175,14 @@ test("new burrow modal", async ({ page }) => {
   await shot(page, "new-burrow-dialog.png");
 });
 
+test("delete burrow confirmation", async ({ page }) => {
+  await open(page);
+  await page.getByTestId(`burrow-menu-${fixtureBurrow.id}`).click();
+  await page.getByTestId(`burrow-delete-${fixtureBurrow.id}`).click();
+  await expect(page.getByTestId("delete-burrow-dialog")).toBeVisible();
+  await shot(page, "delete-burrow.png");
+});
+
 test("prediction gap", async ({ page }) => {
   await open(page);
   const { created, id } = await askWithPrediction(
@@ -281,6 +289,15 @@ test.describe("mobile", () => {
     await page.getByTestId(`menu-${rootId}`).tap();
     await expect(page.getByTestId(`menu-panel-${rootId}`)).toBeVisible();
     await shot(page, "card-menu-mobile.png");
+  });
+
+  test("delete burrow confirmation", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("open-burrows").tap();
+    await page.getByTestId(`burrow-menu-${fixtureBurrow.id}`).tap();
+    await page.getByTestId(`burrow-delete-${fixtureBurrow.id}`).tap();
+    await expect(page.getByTestId("delete-burrow-dialog")).toBeVisible();
+    await shot(page, "delete-burrow-mobile.png");
   });
 
   test("dark canvas", async ({ page }) => {

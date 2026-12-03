@@ -57,9 +57,17 @@ export function useBurrows() {
     return null;
   };
 
+  // Hard delete on the server; the cards go with the burrow.
+  const remove = async (id: string): Promise<string | null> => {
+    const response = await apiFetch(`/api/burrows/${id}`, { method: "DELETE" });
+    if (!response.ok) return await message(response);
+    setBurrows((current) => current.filter((item) => item.id !== id));
+    return null;
+  };
+
   useEffect(() => {
     void load();
   }, [load]);
 
-  return { burrows, loading, loadError, reload: load, create, rename };
+  return { burrows, loading, loadError, reload: load, create, rename, remove };
 }

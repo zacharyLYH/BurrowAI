@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import type { AuthEnv } from "../auth.ts";
-import { createBurrow, getBurrow, listBurrows, patchBurrow } from "../db.ts";
+import { createBurrow, deleteBurrow, getBurrow, listBurrows, patchBurrow } from "../db.ts";
 import { log } from "../log.ts";
+import { cancelBurrow } from "../runs.ts";
 import { isViewport, text, TITLE_ERROR, validTitle } from "../validation.ts";
 
 export const burrowRoutes = new Hono<AuthEnv>();
@@ -37,6 +38,16 @@ burrowRoutes.post("/", async (c) => {
 burrowRoutes.get("/:id", (c) => {
   const burrow = getBurrow(c.get("userId"), c.req.param("id"));
   return burrow ? c.json(burrow) : c.json({ error: "not found" }, 404);
+});
+
+burrowRoutes.delete("/:id", (c) => {
+  const id = c.req.param("id");
+  const userId = c.get("userId");
+  // Stop live answers before the cards they write to disappear.
+  cancelBurrow(userId, id);
+  if (!deleteBurrow(userId, id)) return c.json({ error: "burrow not found" }, 404);
+  log("burrow.delete", { email: c.get("email"), burrow: id });
+  return c.body(null, 204);
 });
 
 burrowRoutes.patch("/:id", async (c) => {

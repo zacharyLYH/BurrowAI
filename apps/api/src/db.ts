@@ -371,6 +371,12 @@ export function patchBurrow(
   return toBurrow({ ...row, title, viewport, updated_at: updatedAt });
 }
 
+// Hard delete: nodes, their child nodes and their assets follow by foreign key.
+export function deleteBurrow(userId: string, id: string): boolean {
+  const result = db.prepare("DELETE FROM burrows WHERE id = ? AND user_id = ?").run(id, userId);
+  return result.changes === 1;
+}
+
 type SettingsRow = {
   theme: string;
   reading_size: number;

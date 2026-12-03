@@ -5,8 +5,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NewPageIcon } from "@/components/new-page-icon";
 import {
@@ -34,6 +36,7 @@ type Props = {
   onSelect: (id: string) => void;
   onNew: () => void;
   onRename: Rename;
+  onDelete: (id: string) => Promise<string | null>;
 };
 
 export function BurrowSidebar({
@@ -43,10 +46,13 @@ export function BurrowSidebar({
   onSelect,
   onNew,
   onRename,
+  onDelete,
 }: Props) {
   const { isMobile, setOpenMobile } = useSidebar();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [deleting, setDeleting] = useState<Burrow | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const choose = (id: string) => {
     onSelect(id);
@@ -61,6 +67,15 @@ export function BurrowSidebar({
     const error = await onRename(renamingId, title);
     if (error) toast.error(error);
     else setRenamingId(null);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setBusy(true);
+    const error = await onDelete(deleting.id);
+    setBusy(false);
+    if (error) toast.error(error);
+    else setDeleting(null);
   };
 
   return (
@@ -164,6 +179,14 @@ export function BurrowSidebar({
                         >
                           Rename
                         </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          data-testid={`burrow-delete-${burrow.id}`}
+                          className="text-destructive"
+                          onSelect={() => setDeleting(burrow)}
+                        >
+                          Delete
+                        </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </SidebarMenuItem>
@@ -173,6 +196,41 @@ export function BurrowSidebar({
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+
+      {/* A burrow delete takes every card with it, so it asks first. */}
+      <Dialog open={Boolean(deleting)} onOpenChange={(next) => !next && setDeleting(null)}>
+        <DialogContent
+          data-testid="delete-burrow-dialog"
+          aria-describedby={undefined}
+          className="top-1/2 w-[360px] -translate-y-1/2 p-4"
+        >
+          <DialogTitle className="text-sm font-semibold">
+            Delete “{deleting?.title}”?
+          </DialogTitle>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Every card in this burrow goes with it. This cannot be undone.
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button
+              data-testid="delete-burrow-cancel"
+              size="sm"
+              variant="ghost"
+              onClick={() => setDeleting(null)}
+            >
+              Keep
+            </Button>
+            <Button
+              data-testid="delete-burrow-confirm"
+              size="sm"
+              className="bg-destructive text-background hover:bg-destructive/90"
+              disabled={busy}
+              onClick={() => void confirmDelete()}
+            >
+              Delete
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Sidebar>
   );
 }

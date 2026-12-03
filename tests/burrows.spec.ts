@@ -154,6 +154,52 @@ test("renames a burrow and rejects a case-only duplicate", async ({ page }) => {
   expect(saved.burrows.find((burrow) => burrow.id === id)?.title).toBe("QUIC deep dive");
 });
 
+test("deletes a burrow with its cards and hands the canvas to the next one", async ({ page }) => {
+  await open(page);
+  const id = fixtureBurrow.id;
+  const menu = async () => {
+    await page.getByTestId(`burrow-menu-${id}`).click();
+    await page.getByTestId(`burrow-delete-${id}`).click();
+  };
+
+  // Deleting every card deserves a question first.
+  await menu();
+  await expect(page.getByTestId("delete-burrow-dialog")).toBeVisible();
+  await page.getByTestId("delete-burrow-cancel").click();
+  await expect(page.getByTestId("delete-burrow-dialog")).toHaveCount(0);
+  await expect(row(page, fixtureBurrow.title)).toBeVisible();
+
+  await menu();
+  await page.getByTestId("delete-burrow-confirm").click();
+  await expect(page.getByTestId("delete-burrow-dialog")).toHaveCount(0);
+  await expect(row(page, fixtureBurrow.title)).toHaveCount(0);
+  await expect(list(page).locator('[data-testid^="burrow-row-"]')).toHaveCount(
+    fixtureBurrows.length - 1,
+  );
+
+  // The next burrow takes the canvas, and the burrow is gone for good.
+  await expect(page.getByTestId("burrow-title")).toHaveText("QUIC transport");
+  expect((await page.request.get(`/api/burrows/${id}`)).status()).toBe(404);
+  expect((await page.request.delete(`/api/burrows/${id}`)).status()).toBe(404);
+});
+
+test("deleting the last burrow leaves a fresh one, never a dead end", async ({ page }) => {
+  await open(page);
+  // Clear the others through the API; the menu drives the last delete.
+  for (const burrow of fixtureBurrows.slice(1)) {
+    expect((await page.request.delete(`/api/burrows/${burrow.id}`)).status()).toBe(204);
+  }
+  await page.reload();
+  await expect(list(page).locator('[data-testid^="burrow-row-"]')).toHaveCount(1);
+
+  await page.getByTestId(`burrow-menu-${fixtureBurrow.id}`).click();
+  await page.getByTestId(`burrow-delete-${fixtureBurrow.id}`).click();
+  await page.getByTestId("delete-burrow-confirm").click();
+
+  await expect(row(page, "New burrow")).toBeVisible();
+  await expect(list(page).locator('[data-testid^="burrow-row-"]')).toHaveCount(1);
+});
+
 test("another user's burrows never appear in the list", async ({ page }) => {
   const email = `other-${Date.now()}@example.test`;
   expect((await page.request.post("/api/auth/email", { data: { email } })).status()).toBe(202);

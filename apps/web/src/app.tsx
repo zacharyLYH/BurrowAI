@@ -150,7 +150,7 @@ export function App({
   session: Session;
   onSignOut: (notice?: string) => void;
 }) {
-  const { burrows, loading, loadError, reload, create, rename } = useBurrows();
+  const { burrows, loading, loadError, reload, create, rename, remove } = useBurrows();
   const [deepLink] = useState(() => {
     const query = new URLSearchParams(window.location.search);
     return { burrowId: query.get("burrow"), nodeId: query.get("node") };
@@ -189,6 +189,21 @@ export function App({
     },
     [session.user.id],
   );
+
+  // The list owns the selection, so deleting the open burrow hands the canvas to
+  // the next one. An account left with nothing gets a fresh empty burrow.
+  const removeBurrow = async (id: string): Promise<string | null> => {
+    const error = await remove(id);
+    if (error || id !== selected?.id) return error;
+    const next = burrows.find((burrow) => burrow.id !== id);
+    if (next) {
+      select(next.id);
+      return null;
+    }
+    const result = await create("New burrow");
+    if ("burrow" in result) select(result.burrow.id);
+    return null;
+  };
 
   // A new burrow starts with its first question. The row is stored by the first
   // pending event; the canvas then loads it and attaches to the same run.
@@ -246,6 +261,7 @@ export function App({
           onSelect={select}
           onNew={() => setNewOpen(true)}
           onRename={rename}
+          onDelete={removeBurrow}
         />
         <SidebarInset>
           <Workspace
