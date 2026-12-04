@@ -35,8 +35,8 @@ export const contentText = (content: unknown): string => {
     .join("\n");
 };
 // The two usage fields lineage size needs; omitted providers leave them absent.
-type Usage = { promptTokens: number; completionTokens: number };
-export type ChatReply = { content: string; toolCalls: ToolCall[]; usage?: Usage };
+type TokenUsage = { promptTokens: number; completionTokens: number };
+export type ChatReply = { content: string; toolCalls: ToolCall[]; usage?: TokenUsage };
 type ChatOptions = {
   sessionId?: string;
   signal?: AbortSignal;
@@ -51,14 +51,14 @@ export type Model = (
   options?: Pick<ChatOptions, "sessionId" | "signal" | "tools">,
 ) => Promise<ChatReply>;
 
-const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 30_000);
-const APP_NAME = "BurrowAI";
+const MODEL_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 30_000);
+const PROVIDER_APP_NAME = "BurrowAI";
 // The canonical origin from the comma-separated allow-list; used for attribution.
-const appOrigin = () => (process.env.APP_ORIGIN ?? "").split(",")[0].trim();
-const TRANSIENT = new Set([408, 409, 429, 500, 502, 503, 504]);
-const PRIVATE = /^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|::1$|f[cd]|fe80)/i;
+const attributionOrigin = () => (process.env.APP_ORIGIN ?? "").split(",")[0].trim();
+const RETRYABLE_STATUSES = new Set([408, 409, 429, 500, 502, 503, 504]);
+const PRIVATE_ADDRESS_PATTERN = /^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|::1$|f[cd]|fe80)/i;
 
-const isAbort = (error: unknown) =>
+const isAbortError = (error: unknown) =>
   error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 
 // User-supplied endpoints must not reach this machine or a private network.
@@ -71,13 +71,13 @@ export async function safeEndpoint(raw: string) {
   const hosts = isIP(url.hostname)
     ? [url.hostname]
     : (await lookup(url.hostname, { all: true })).map((item) => item.address);
-  if (hosts.length === 0 || hosts.some((host) => PRIVATE.test(host))) {
+  if (hosts.length === 0 || hosts.some((host) => PRIVATE_ADDRESS_PATTERN.test(host))) {
     throw new Error("Endpoint resolves to a private address");
   }
   return url;
 }
 
-const replyOf = (raw: string) => {
+const parseChatReply = (raw: string) => {
   try {
     const parsed = JSON.parse(raw) as {
       choices?: { message?: { content?: unknown; tool_calls?: unknown } }[];
@@ -130,9 +130,9 @@ export async function postToProvider(
 ) {
   const base = await safeEndpoint(config.baseUrl);
   const target = new URL(`${base.href.replace(/\/+$/, "")}/chat/completions`);
-  const timeout = options.timeoutMs ?? TIMEOUT_MS;
-  const referer = appOrigin();
-  const body = JSON.stringify(payload);
+  const timeout = options.timeoutMs ?? MODEL_TIMEOUT_MS;
+  const referer = attributionOrigin();
+  const requestBody = JSON.stringify(payload);
 
   // One retry for transient failures; bad credentials and bad requests surface.
   for (let attempt = 0; ; attempt++) {
@@ -149,26 +149,26 @@ export async function postToProvider(
         headers: {
           "content-type": "application/json",
           authorization: `Bearer ${config.apiKey}`,
-          "user-agent": APP_NAME,
-          "x-title": APP_NAME,
+          "user-agent": PROVIDER_APP_NAME,
+          "x-title": PROVIDER_APP_NAME,
           ...(referer ? { "http-referer": referer } : {}),
           ...(options.sessionId ? { "x-session-id": options.sessionId } : {}),
         },
-        body,
+        body: requestBody,
         signal,
         redirect: "error",
       });
     } catch (error) {
-      if (canRetry && !isAbort(error)) continue;
-      throw isAbort(error) ? new Error("Model timed out") : error;
+      if (canRetry && !isAbortError(error)) continue;
+      throw isAbortError(error) ? new Error("Model timed out") : error;
     }
 
-    const text = await response.text();
+    const responseText = await response.text();
     if (!response.ok) {
-      if (canRetry && TRANSIENT.has(response.status)) continue;
-      throw new Error(text.trim() || `HTTP ${response.status}`);
+      if (canRetry && RETRYABLE_STATUSES.has(response.status)) continue;
+      throw new Error(responseText.trim() || `HTTP ${response.status}`);
     }
-    return text;
+    return responseText;
   }
 }
 
@@ -187,7 +187,7 @@ export async function chatCompletion(
     },
     options,
   );
-  const { message, usage } = replyOf(raw);
+  const { message, usage } = parseChatReply(raw);
   const content = typeof message.content === "string" ? message.content : "";
   const toolCalls = toolCallsOf(message.tool_calls);
   if (!content.trim() && toolCalls.length === 0) {

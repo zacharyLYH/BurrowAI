@@ -20,7 +20,7 @@ const reader = (socket: Socket): Conn => {
   let closed = false;
   let wake: (() => void) | null = null;
   const lines: string[] = [];
-  const data = (chunk: string) => {
+  const onChunk = (chunk: string) => {
     buffer += chunk;
     let at = buffer.indexOf("\r\n");
     while (at >= 0) {
@@ -37,12 +37,12 @@ const reader = (socket: Socket): Conn => {
     wake = null;
   };
   socket.setEncoding("utf8");
-  socket.on("data", data);
+  socket.on("data", onChunk);
   socket.on("close", close);
   return {
     socket,
     detach: () => {
-      socket.off("data", data);
+      socket.off("data", onChunk);
       socket.off("close", close);
     },
     next: async () => {

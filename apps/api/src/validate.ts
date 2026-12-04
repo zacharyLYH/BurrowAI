@@ -45,8 +45,8 @@ const opening = (text: string) => {
 };
 
 const styleErrors = (body: string) => {
-  const text = proseOf(body);
-  const windup = text ? opening(text) : undefined;
+  const answerText = proseOf(body);
+  const windup = answerText ? opening(answerText) : undefined;
   if (!windup) return [];
   const said = windup.split(/\s+/).slice(0, 4).join(" ");
   return [`Prose opens with a windup ("${said}"); state the answer in the first sentence`];

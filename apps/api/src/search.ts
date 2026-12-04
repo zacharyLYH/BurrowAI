@@ -58,8 +58,8 @@ const trimUrl = (url: string) => {
 // does, so the model gets Markdown either way; a bare body is already the text.
 export function searchText(raw: string): string {
   try {
-    const body = JSON.parse(raw) as { choices?: { message?: { content?: unknown } }[] };
-    const content = body.choices?.[0]?.message?.content;
+    const searchPayload = JSON.parse(raw) as { choices?: { message?: { content?: unknown } }[] };
+    const content = searchPayload.choices?.[0]?.message?.content;
     if (typeof content === "string") return content;
   } catch {
     // Not JSON: the body is the page text.

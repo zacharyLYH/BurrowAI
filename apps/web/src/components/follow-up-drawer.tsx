@@ -2,203 +2,206 @@ import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { motion } from "motion/react";
 import type { Node as BurrowNode, Preset } from "@burrowai/types";
+import { AskPresetButtons, useAskDraft } from "@/components/ask-composer";
 import { AttachmentPicker } from "@/components/attach-dialog";
 import { PredictionField } from "@/components/prediction";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { haptics } from "@/lib/haptics";
-import { presetFromKey } from "@/lib/settings";
-import { useAttachments } from "@/lib/use-attachments";
-import { usePredictionInput } from "@/lib/use-prediction";
-import { cn, isTouch } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
-const MAX_INPUT_HEIGHT = 90;
-const FOCUS = { preventScroll: true } as const;
-const VISIBLE_MARGIN = 12;
+const QUESTION_FIELD_MAX_HEIGHT = 90;
+const FOCUS_WITHOUT_SCROLL = { preventScroll: true } as const;
+const VIEWPORT_VISIBLE_MARGIN = 12;
 // Re-measure after the drawer and the on-screen keyboard have settled.
-const SETTLE_MS = [0, 120, 360, 700];
-const RESIZE_DEBOUNCE_MS = 80;
+const RELAYOUT_SETTLE_DELAYS = [0, 120, 360, 700];
+const KEYBOARD_RESIZE_DEBOUNCE_MS = 80;
 
 // Grow to fit the text up to the cap, then scroll. A fixed rows=1 base keeps the
 // card body from moving while the drawer animates.
-function autoGrow(textarea: HTMLTextAreaElement | null) {
-  if (!textarea) return;
-  textarea.style.height = "auto";
-  textarea.style.height = `${Math.min(MAX_INPUT_HEIGHT, textarea.scrollHeight)}px`;
-  textarea.style.overflowY = textarea.scrollHeight > MAX_INPUT_HEIGHT ? "auto" : "hidden";
+function growQuestionField(field: HTMLTextAreaElement | null) {
+  if (!field) return;
+  field.style.height = "auto";
+  field.style.height = `${Math.min(QUESTION_FIELD_MAX_HEIGHT, field.scrollHeight)}px`;
+  field.style.overflowY = field.scrollHeight > QUESTION_FIELD_MAX_HEIGHT ? "auto" : "hidden";
 }
 
 type FollowUpDrawerProps = {
-  item: BurrowNode;
+  cardNode: BurrowNode;
   presets: Preset[];
-  text: string;
-  onTextChange: (text: string) => void;
-  open: boolean;
-  card: RefObject<HTMLDivElement | null>;
-  onOpenChange: (open: boolean) => void;
-  onFollowUp: (
-    id: string,
-    preset?: Preset,
-    text?: string,
-    prediction?: string,
-    files?: File[],
+  questionDraft: string;
+  onQuestionDraftChange: (nextQuestionDraft: string) => void;
+  isOpen: boolean;
+  cardElement: RefObject<HTMLDivElement | null>;
+  onDrawerOpenChange: (isOpen: boolean) => void;
+  onSubmitFollowUp: (
+    cardId: string,
+    chosenPreset?: Preset,
+    questionText?: string,
+    predictionText?: string,
+    uploadFiles?: File[],
   ) => void;
 };
 
+// The per-card ask surface. Draft logic and preset row are shared with the
+// selection popover; only the trigger, framing and payload are local.
 export function FollowUpDrawer({
-  item,
+  cardNode,
   presets,
-  text,
-  onTextChange,
-  open,
-  card,
-  onOpenChange,
-  onFollowUp,
+  questionDraft,
+  onQuestionDraftChange,
+  isOpen,
+  cardElement,
+  onDrawerOpenChange,
+  onSubmitFollowUp,
 }: FollowUpDrawerProps) {
-  const input = useRef<HTMLTextAreaElement>(null);
-  const handle = useRef<HTMLButtonElement>(null);
-  const { getViewport, setViewport } = useReactFlow();
-  const prediction = usePredictionInput();
-  const focusInput = useCallback(() => input.current?.focus(FOCUS), []);
-  const attachments = useAttachments(() => requestAnimationFrame(focusInput));
+  const questionField = useRef<HTMLTextAreaElement>(null);
+  const drawerHandle = useRef<HTMLButtonElement>(null);
+  const { getViewport: getCamera, setViewport: setCamera } = useReactFlow();
+  const focusQuestionField = useCallback(
+    () => questionField.current?.focus(FOCUS_WITHOUT_SCROLL),
+    [],
+  );
+
+  // Closing returns focus to the handle, so the keyboard has somewhere to go.
+  const closeDrawer = () => {
+    onDrawerOpenChange(false);
+    requestAnimationFrame(() => drawerHandle.current?.focus(FOCUS_WITHOUT_SCROLL));
+  };
+
+  const { predictionDraft, attachmentDraft, submitDraft, handleComposerKeyDown } = useAskDraft({
+    questionText: questionDraft,
+    presets,
+    onDismissComposer: closeDrawer,
+    onAttachmentDialogClose: () => requestAnimationFrame(focusQuestionField),
+    onSubmitAsk: (submission) => {
+      haptics.success();
+      onSubmitFollowUp(
+        cardNode.id,
+        submission.chosenPreset,
+        submission.questionText,
+        submission.predictionText,
+        submission.uploadFiles,
+      );
+      onQuestionDraftChange("");
+      onDrawerOpenChange(false);
+    },
+  });
 
   // The spring snap is the moment the drawer lands; give it a soft tick.
   useEffect(() => {
-    if (open) haptics.soft();
-  }, [open]);
+    if (isOpen) haptics.soft();
+  }, [isOpen]);
 
   // The canvas is a transformed, non-scrolling layer, so the browser cannot
   // reveal the input when the keyboard opens. Nudge the camera instead.
-  const keepInputVisible = useCallback(() => {
-    const field = input.current;
+  const keepQuestionFieldVisible = useCallback(() => {
+    const field = questionField.current;
     if (!field) return;
-    const viewport = window.visualViewport;
-    const top = (viewport?.offsetTop ?? 0) + VISIBLE_MARGIN;
-    const bottom = viewport
-      ? viewport.offsetTop + viewport.height - VISIBLE_MARGIN
-      : window.innerHeight - VISIBLE_MARGIN;
-    const rect = field.getBoundingClientRect();
-    const delta = rect.bottom > bottom ? bottom - rect.bottom : rect.top < top ? top - rect.top : 0;
-    if (Math.abs(delta) < 1) return;
-    const camera = getViewport();
-    void setViewport({ ...camera, y: camera.y + delta }, { duration: 0 });
-  }, [getViewport, setViewport]);
+    const visualViewport = window.visualViewport;
+    const visibleTop = (visualViewport?.offsetTop ?? 0) + VIEWPORT_VISIBLE_MARGIN;
+    const visibleBottom = visualViewport
+      ? visualViewport.offsetTop + visualViewport.height - VIEWPORT_VISIBLE_MARGIN
+      : window.innerHeight - VIEWPORT_VISIBLE_MARGIN;
+    const fieldRect = field.getBoundingClientRect();
+    const cameraShift =
+      fieldRect.bottom > visibleBottom
+        ? visibleBottom - fieldRect.bottom
+        : fieldRect.top < visibleTop
+          ? visibleTop - fieldRect.top
+          : 0;
+    if (Math.abs(cameraShift) < 1) return;
+    const camera = getCamera();
+    void setCamera({ ...camera, y: camera.y + cameraShift }, { duration: 0 });
+  }, [getCamera, setCamera]);
 
   useEffect(() => {
-    autoGrow(input.current);
-    if (open) keepInputVisible();
-  }, [text, open, keepInputVisible]);
+    growQuestionField(questionField.current);
+    if (isOpen) keepQuestionFieldVisible();
+  }, [questionDraft, isOpen, keepQuestionFieldVisible]);
 
   useEffect(() => {
-    if (!open) return;
-    focusInput();
+    if (!isOpen) return;
+    focusQuestionField();
     // The drawer and the keyboard both reflow after opening. Retry briefly so
     // the final layout, not an intermediate frame, decides the camera.
-    const timers = SETTLE_MS.map((ms) => window.setTimeout(keepInputVisible, ms));
-    let resizeTimer: number | undefined;
-    const onResize = () => {
-      window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(keepInputVisible, RESIZE_DEBOUNCE_MS);
+    const settleTimers = RELAYOUT_SETTLE_DELAYS.map((delayMs) =>
+      window.setTimeout(keepQuestionFieldVisible, delayMs),
+    );
+    let keyboardResizeTimer: number | undefined;
+    const scheduleVisibilityCheck = () => {
+      window.clearTimeout(keyboardResizeTimer);
+      keyboardResizeTimer = window.setTimeout(
+        keepQuestionFieldVisible,
+        KEYBOARD_RESIZE_DEBOUNCE_MS,
+      );
     };
-    const viewport = window.visualViewport;
-    viewport?.addEventListener("resize", onResize);
-    viewport?.addEventListener("scroll", onResize);
-    window.addEventListener("orientationchange", onResize);
+    const visualViewport = window.visualViewport;
+    visualViewport?.addEventListener("resize", scheduleVisibilityCheck);
+    visualViewport?.addEventListener("scroll", scheduleVisibilityCheck);
+    window.addEventListener("orientationchange", scheduleVisibilityCheck);
     return () => {
-      for (const timer of timers) window.clearTimeout(timer);
-      window.clearTimeout(resizeTimer);
-      viewport?.removeEventListener("resize", onResize);
-      viewport?.removeEventListener("scroll", onResize);
-      window.removeEventListener("orientationchange", onResize);
+      for (const settleTimer of settleTimers) window.clearTimeout(settleTimer);
+      window.clearTimeout(keyboardResizeTimer);
+      visualViewport?.removeEventListener("resize", scheduleVisibilityCheck);
+      visualViewport?.removeEventListener("scroll", scheduleVisibilityCheck);
+      window.removeEventListener("orientationchange", scheduleVisibilityCheck);
     };
-  }, [open, focusInput, keepInputVisible]);
-
-  const close = () => {
-    onOpenChange(false);
-    requestAnimationFrame(() => handle.current?.focus(FOCUS));
-  };
-
-  const submit = (preset?: Preset) => {
-    if (!text.trim() && !preset) return;
-    haptics.success();
-    onFollowUp(item.id, preset, text, prediction.submitValue, attachments.submitFiles);
-    attachments.clear();
-    onTextChange("");
-    prediction.reset();
-    onOpenChange(false);
-  };
+  }, [isOpen, focusQuestionField, keepQuestionFieldVisible]);
 
   return (
     <div
-      data-testid={`drawer-${item.id}`}
-      className={cn("db-follow-up-drawer", open && "open", text.trim() && "has-draft")}
+      data-testid={`drawer-${cardNode.id}`}
+      className={cn("db-follow-up-drawer", isOpen && "open", questionDraft.trim() && "has-draft")}
     >
       <div className="db-follow-up-clip">
         <motion.div
           className="db-follow-up-panel p-2"
           initial={false}
-          animate={open ? { y: 0, opacity: 1 } : { y: "-100%", opacity: 0 }}
+          animate={isOpen ? { y: 0, opacity: 1 } : { y: "-100%", opacity: 0 }}
           transition={{ type: "spring", stiffness: 400, damping: 40 }}
         >
           <Textarea
-            ref={input}
-            data-testid={`drawer-input-${item.id}`}
+            ref={questionField}
+            data-testid={`drawer-input-${cardNode.id}`}
             rows={1}
-            value={text}
-            onChange={(event) => onTextChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.stopPropagation();
-                close();
-              }
-              // A phone keyboard only types: Return is a newline and digits are
-              // text. Sending is the Send button's job there.
-              if (isTouch()) return;
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                submit();
-              }
-              // Digits pick a preset only when the box is empty, so numbers type.
-              const preset = presetFromKey(event.key, text, presets);
-              if (preset) {
-                event.preventDefault();
-                submit(preset);
-              }
-            }}
+            value={questionDraft}
+            onChange={(event) => onQuestionDraftChange(event.target.value)}
+            onKeyDown={handleComposerKeyDown}
             onBlur={() => {
               // The picker dialog takes focus; the drawer stays underneath it.
-              if (!text.trim() && !attachments.dialogOpen && !card.current?.matches(":hover")) {
-                onOpenChange(false);
+              if (
+                !questionDraft.trim() &&
+                !attachmentDraft.isPickerOpen &&
+                !cardElement.current?.matches(":hover")
+              ) {
+                onDrawerOpenChange(false);
               }
             }}
             placeholder="Ask follow-up"
             className="min-h-0 resize-none rounded-none border-0 bg-transparent px-2 py-1 text-sm leading-snug shadow-none focus-visible:ring-0"
           />
-          <AttachmentPicker scope={item.id} {...attachments.picker} className="mt-1" />
+          <AttachmentPicker scope={cardNode.id} {...attachmentDraft.picker} className="mt-1" />
           <PredictionField
-            prediction={prediction}
-            testId={`drawer-prediction-${item.id}`}
+            prediction={predictionDraft}
+            testId={`drawer-prediction-${cardNode.id}`}
             compact
             className="mt-2"
           />
           <div className="mt-1 flex flex-wrap items-center gap-1">
-            {presets.map((preset, index) => (
-              <Button
-                key={`${preset.label}-${index}`}
-                data-testid={`drawer-preset-${item.id}-${index}`}
-                size="xs"
-                variant="ghost"
-                onClick={() => submit(preset)}
-              >
-                {index + 1} {preset.label}
-              </Button>
-            ))}
+            <AskPresetButtons
+              testIdPrefix={`drawer-preset-${cardNode.id}`}
+              presets={presets}
+              size="xs"
+              variant="ghost"
+              onPickPreset={submitDraft}
+            />
             {/* The only way to send without a Return key. */}
             <Button
-              data-testid={`drawer-send-${item.id}`}
+              data-testid={`drawer-send-${cardNode.id}`}
               size="xs"
               className="ml-auto"
-              onClick={() => submit()}
+              onClick={() => submitDraft()}
             >
               Send
             </Button>
@@ -206,14 +209,14 @@ export function FollowUpDrawer({
         </motion.div>
       </div>
       <Button
-        ref={handle}
+        ref={drawerHandle}
         type="button"
         variant="ghost"
-        data-testid={`drawer-handle-${item.id}`}
-        aria-expanded={open}
-        aria-controls={`drawer-${item.id}`}
+        data-testid={`drawer-handle-${cardNode.id}`}
+        aria-expanded={isOpen}
+        aria-controls={`drawer-${cardNode.id}`}
         className="db-follow-up-handle hover:bg-transparent"
-        onClick={() => onOpenChange(true)}
+        onClick={() => onDrawerOpenChange(true)}
       >
         <span className="db-follow-up-plus">+</span> Ask follow-up
       </Button>

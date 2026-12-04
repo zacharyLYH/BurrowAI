@@ -1,10 +1,9 @@
 import { originKind, type Event, type Meta, type Node } from "@burrowai/types";
 import { getNode, lineageWithAssets, listStoredAssets, putNode } from "./db.ts";
 import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
-import type { ChatReply } from "./llm.ts";
 import { log, step } from "./log.ts";
 import { buildRequest, type PromptContext } from "./prompt.ts";
-import { agentProviders } from "./provider.ts";
+import { providersForCard } from "./provider.ts";
 import { notifyCompletion } from "./push.ts";
 
 // View-layer pacing so tokens land one at a time like a real stream.
@@ -26,11 +25,12 @@ export type Run = {
 // A run lives here, not in the request, so a refresh can reattach to it.
 const activeRuns = new Map<string, Run>();
 
-const reasonOf = (error: unknown) => (error instanceof Error ? error.message : "Failed");
+const failureReason = (error: unknown) =>
+  error instanceof Error ? error.message : "Failed";
 
-const save = (userId: string, node: Node, patch: Partial<Node>) => {
+const saveCardPatch = (userId: string, node: Node, cardPatch: Partial<Node>) => {
   try {
-    putNode(userId, { ...node, ...patch, updatedAt: Date.now() });
+    putNode(userId, { ...node, ...cardPatch, updatedAt: Date.now() });
   } catch {
     // The burrow was deleted mid-run; its cards are gone with it.
   }
@@ -44,6 +44,7 @@ async function execute(run: Run, node: Node) {
   const started = Date.now();
   // Every line for this run carries the same tags.
   const tags = { email: run.email, burrow: node.burrowId, node: node.id };
+  const { signal } = run.abort;
   const timer = setTimeout(() => run.abort.abort("timeout"), RUN_TIMEOUT_MS);
   let meta: Meta = {
     title: node.title,
@@ -53,31 +54,29 @@ async function execute(run: Run, node: Node) {
   };
   let answer = "";
   let gap = "";
-  let settled: { status: Node["status"]; error: string } = { status: "failed", error: "" };
   // The first prompt and the last answer's completion define lineage size.
-  let firstPrompt: number | undefined;
-  let lastAnswer: ChatReply["usage"];
+  let promptTokens: number | undefined;
+  let completionTokens: number | undefined;
   let calls = 0;
   let ctxTokens: number | undefined;
-
-  const ensureActive = () => {
-    if (run.abort.signal.aborted) throw run.abort.signal.reason;
-  };
+  let outcome: { status: Node["status"]; error: string } = { status: "failed", error: "" };
 
   const emitPaced = async (event: Event) => {
     await broadcast(run, event);
     await new Promise((resolve) => setTimeout(resolve, TOKEN_PACE_MS));
   };
 
-  const settle = (status: Node["status"], error: string) => {
-    settled = { status, error };
+  // One exit for both outcomes. Base the write on the live row, not the
+  // run-start node: a card may have been dragged, resized or renamed while the
+  // run streamed, and the run owns only its own fields.
+  const finish = (cause?: unknown) => {
+    const why = signal.reason;
+    const status = !cause ? "answered" : why === "cancel" ? "stopped" : "failed";
+    const error =
+      !cause || why === "cancel" ? "" : why === "timeout" ? "Timed out" : failureReason(cause);
+    outcome = { status, error };
     const storedGap = gap.trim();
-    // Base the write on the live row, not the run-start node. A card may have
-    // been dragged, resized, or renamed while the run streamed; the run owns
-    // only its own fields (meta, answer, status), so reading current keeps every
-    // client-owned field intact and this class of clobber cannot recur.
-    const current = getNode(run.userId, node.id) ?? node;
-    save(run.userId, current, {
+    saveCardPatch(run.userId, getNode(run.userId, node.id) ?? node, {
       ...meta,
       markdown: answer,
       ...(storedGap ? { gap: storedGap } : {}),
@@ -99,7 +98,7 @@ async function execute(run: Run, node: Node) {
       attachments: node.attachments.length,
     });
 
-    const { model: complete, search, asset } = agentProviders(run.userId, node.id);
+    const { model: complete, search, asset } = providersForCard(run.userId, node.id);
     const providers: AgentProviders = {
       model: async (messages, options) => {
         const at = Date.now();
@@ -107,8 +106,8 @@ async function execute(run: Run, node: Node) {
         try {
           const reply = await complete(messages, options);
           // First prompt is the full lineage; the last call before meta is the answer.
-          if (call === 1) firstPrompt = reply.usage?.promptTokens;
-          lastAnswer = reply.usage;
+          if (call === 1) promptTokens = reply.usage?.promptTokens;
+          completionTokens = reply.usage?.completionTokens;
           log("model.call", {
             ...tags,
             call,
@@ -120,7 +119,12 @@ async function execute(run: Run, node: Node) {
           });
           return reply;
         } catch (error) {
-          log("model.call.failed", { ...tags, call, ms: Date.now() - at, error: reasonOf(error) });
+          log("model.call.failed", {
+            ...tags,
+            call,
+            ms: Date.now() - at,
+            error: failureReason(error),
+          });
           throw error;
         }
       },
@@ -164,12 +168,12 @@ async function execute(run: Run, node: Node) {
     for await (const chunk of events as AsyncIterable<GraphChunk>) {
       // The graph can finish producing before we finish pacing tokens; abort here
       // too, so stop and timeout still cut the visible stream.
-      ensureActive();
+      signal.throwIfAborted();
       if (chunk.type === "meta") {
         // Answer calls are done; ctx freezes here so the later gap call cannot shift it.
         ctxTokens =
-          firstPrompt !== undefined && lastAnswer
-            ? firstPrompt + lastAnswer.completionTokens
+          promptTokens !== undefined && completionTokens !== undefined
+            ? promptTokens + completionTokens
             : undefined;
         meta = {
           title: chunk.title,
@@ -205,35 +209,32 @@ async function execute(run: Run, node: Node) {
         sessionId,
         signal: run.abort.signal,
       });
-      const text = reply.content.trim();
-      if (!text) throw new Error("Empty gap explanation");
-      for (const token of text.match(/\S+\s*/g) ?? []) {
-        ensureActive();
+      const gapText = reply.content.trim();
+      if (!gapText) throw new Error("Empty gap explanation");
+      for (const token of gapText.match(/\S+\s*/g) ?? []) {
+        signal.throwIfAborted();
         gap += token;
         await emitPaced({ nodeId: node.id, type: "node.gap.token", text: token });
       }
     }
 
-    settle("answered", "");
+    finish();
     void notifyCompletion(run.userId, node.burrowId, node.id).catch(() => undefined);
   } catch (cause) {
-    const why = run.abort.signal.reason;
-    const status = why === "cancel" ? "stopped" : "failed";
-    const error = why === "cancel" ? "" : why === "timeout" ? "Timed out" : reasonOf(cause);
-    settle(status, error);
+    finish(cause);
   } finally {
     clearTimeout(timer);
     if (activeRuns.get(node.id) === run) activeRuns.delete(node.id);
     log("run.done", {
       ...tags,
-      status: settled.status,
+      status: outcome.status,
       ms: Date.now() - started,
       calls,
       ctx: ctxTokens,
       chars: answer.length,
       sources: meta.sources.length,
       followups: meta.followups.length,
-      error: settled.error,
+      error: outcome.error,
     });
   }
 }

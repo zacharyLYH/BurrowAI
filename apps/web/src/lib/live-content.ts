@@ -28,9 +28,9 @@ const flush = () => {
 };
 
 const enqueue = (id: string, change: (next: LiveContent) => void) => {
-  const next = { text: "", gap: "", progress: [], ...queued.get(id) };
-  change(next);
-  queued.set(id, next);
+  const nextContent = { text: "", gap: "", progress: [], ...queued.get(id) };
+  change(nextContent);
+  queued.set(id, nextContent);
   if (!frame) frame = requestAnimationFrame(flush);
 };
 
@@ -45,9 +45,9 @@ export const liveContent = {
       if (!set.size) listeners.delete(id);
     };
   },
-  token: (id: string, text: string) => enqueue(id, (next) => void (next.text += text)),
-  gap: (id: string, text: string) => enqueue(id, (next) => void (next.gap += text)),
-  progress: (id: string, line: string) => enqueue(id, (next) => void next.progress.push(line)),
+  token: (id: string, text: string) => enqueue(id, (nextContent) => void (nextContent.text += text)),
+  gap: (id: string, text: string) => enqueue(id, (nextContent) => void (nextContent.gap += text)),
+  progress: (id: string, line: string) => enqueue(id, (nextContent) => void nextContent.progress.push(line)),
   reset: (id: string) => {
     queued.delete(id);
     if (entries.delete(id)) emit(id);

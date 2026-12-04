@@ -20,15 +20,15 @@ import {
   clampReading,
   setSettings,
   useSettings,
-  type Surface,
+  type PresetSurface,
 } from "@/lib/settings";
 
-const SURFACES: { value: Surface; label: string }[] = [
+const SURFACES: { value: PresetSurface; label: string }[] = [
   { value: "selection", label: "Selection" },
   { value: "followUp", label: "Follow-up" },
 ];
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function SettingRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="db-setting-row">
       <span className="db-setting-label">{label}</span>
@@ -39,58 +39,70 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 function PresetEditor() {
   const settings = useSettings();
-  const [tab, setTab] = useState<Surface>("selection");
+  const [editedSurface, setEditedSurface] = useState<PresetSurface>("selection");
   // Linked sets are one list: edit either tab and both move together.
-  const linked = settings.presets.link;
-  const list = linked ? settings.presets.selection : settings.presets[tab];
+  const setsAreLinked = settings.presets.link;
+  const presetList = setsAreLinked
+    ? settings.presets.selection
+    : settings.presets[editedSurface];
 
-  const save = (next: Preset[]) =>
+  const savePresets = (nextPresets: Preset[]) =>
     setSettings({
-      presets: linked
-        ? { ...settings.presets, selection: next, followUp: next }
-        : { ...settings.presets, [tab]: next },
+      presets: setsAreLinked
+        ? { ...settings.presets, selection: nextPresets, followUp: nextPresets }
+        : { ...settings.presets, [editedSurface]: nextPresets },
     });
-  const edit = (index: number, patch: Partial<Preset>) =>
-    save(list.map((preset, at) => (at === index ? { ...preset, ...patch } : preset)));
+  const editPresetAt = (presetIndex: number, presetPatch: Partial<Preset>) =>
+    savePresets(
+      presetList.map((preset, currentIndex) =>
+        currentIndex === presetIndex ? { ...preset, ...presetPatch } : preset,
+      ),
+    );
 
   return (
     <div className="space-y-2">
       <div className="flex gap-1">
-        {SURFACES.map((item) => (
+        {SURFACES.map((surfaceTab) => (
           <Button
-            key={item.value}
-            data-testid={`preset-tab-${item.value}`}
+            key={surfaceTab.value}
+            data-testid={`preset-tab-${surfaceTab.value}`}
             size="xs"
-            variant={tab === item.value ? "default" : "outline"}
-            onClick={() => setTab(item.value)}
+            variant={editedSurface === surfaceTab.value ? "default" : "outline"}
+            onClick={() => setEditedSurface(surfaceTab.value)}
           >
-            {item.label}
+            {surfaceTab.label}
           </Button>
         ))}
       </div>
 
-      {list.map((preset, index) => (
-        <div key={index} className="db-preset-row">
+      {presetList.map((preset, presetIndex) => (
+        <div key={presetIndex} className="db-preset-row">
           <Input
             aria-label="Preset label"
-            data-testid={`preset-label-${tab}-${index}`}
+            data-testid={`preset-label-${editedSurface}-${presetIndex}`}
             value={preset.label}
-            onChange={(event) => edit(index, { label: event.target.value })}
+            onChange={(changeEvent) =>
+              editPresetAt(presetIndex, { label: changeEvent.target.value })
+            }
             className="h-7 w-28 text-xs"
           />
           <Input
             aria-label="Preset instruction"
-            data-testid={`preset-instruction-${tab}-${index}`}
+            data-testid={`preset-instruction-${editedSurface}-${presetIndex}`}
             value={preset.instruction}
-            onChange={(event) => edit(index, { instruction: event.target.value })}
+            onChange={(changeEvent) =>
+              editPresetAt(presetIndex, { instruction: changeEvent.target.value })
+            }
             className="h-7 flex-1 text-xs"
           />
           <Button
             aria-label="Remove preset"
-            data-testid={`preset-remove-${tab}-${index}`}
+            data-testid={`preset-remove-${editedSurface}-${presetIndex}`}
             size="xs"
             variant="ghost"
-            onClick={() => save(list.filter((_, at) => at !== index))}
+            onClick={() =>
+              savePresets(presetList.filter((_, currentIndex) => currentIndex !== presetIndex))
+            }
           >
             ×
           </Button>
@@ -102,7 +114,12 @@ function PresetEditor() {
           data-testid="preset-add"
           size="xs"
           variant="outline"
-          onClick={() => save([...list, { label: "New", instruction: "Ask about this differently." }])}
+          onClick={() =>
+            savePresets([
+              ...presetList,
+              { label: "New", instruction: "Ask about this differently." },
+            ])
+          }
         >
           + Add preset
         </Button>
@@ -110,7 +127,9 @@ function PresetEditor() {
           data-testid="preset-reset"
           size="xs"
           variant="ghost"
-          onClick={() => save(DEFAULT_PRESETS[linked ? "selection" : tab])}
+          onClick={() =>
+            savePresets(DEFAULT_PRESETS[setsAreLinked ? "selection" : editedSurface])
+          }
         >
           Reset set
         </Button>
@@ -122,7 +141,9 @@ function PresetEditor() {
           type="checkbox"
           data-testid="preset-link"
           checked={settings.presets.link}
-          onChange={(event) => setSettings({ presets: { ...settings.presets, link: event.target.checked } })}
+          onChange={(changeEvent) =>
+            setSettings({ presets: { ...settings.presets, link: changeEvent.target.checked } })
+          }
         />
       </label>
     </div>
@@ -134,9 +155,9 @@ type ProviderField = "baseUrl" | "model" | "apiKey";
 
 const EMPTY_FORM: Record<ProviderField, string> = { baseUrl: "", model: "", apiKey: "" };
 const PROVIDER_FIELDS: {
-  key: ProviderField;
+  key: Exclude<ProviderField, "apiKey">;
   testId: string;
-  type: "url" | "text" | "password";
+  type: "url" | "text";
   label: string;
   placeholder: string;
 }[] = [
@@ -148,7 +169,6 @@ const PROVIDER_FIELDS: {
     placeholder: "https://openrouter.ai/api/v1",
   },
   { key: "model", testId: "model", type: "text", label: "Model", placeholder: "Model name" },
-  { key: "apiKey", testId: "api-key", type: "password", label: "API key", placeholder: "sk-…" },
 ];
 
 // Two providers, one shape. The copy says what each one is for; the model is
@@ -178,62 +198,68 @@ function ProviderForm({
   provider?: ProviderSummary;
   onSaved: (status: ProviderSummary) => void;
 }) {
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [replacingKey, setReplacingKey] = useState(false);
-  const configured = Boolean(provider?.configured);
-  const showKey = !configured || replacingKey;
+  const [providerFields, setProviderFields] = useState(EMPTY_FORM);
+  const [saveError, setSaveError] = useState("");
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [isReplacingKey, setIsReplacingKey] = useState(false);
+  const isConfigured = Boolean(provider?.configured);
+  const isEditingKey = !isConfigured || isReplacingKey;
 
   // The stored values are the starting point; a save or a reload re-seeds them.
   useEffect(() => {
-    setForm({ baseUrl: provider?.baseUrl ?? "", model: provider?.model ?? "", apiKey: "" });
-    setReplacingKey(false);
+    setProviderFields({
+      baseUrl: provider?.baseUrl ?? "",
+      model: provider?.model ?? "",
+      apiKey: "",
+    });
+    setIsReplacingKey(false);
   }, [provider]);
 
-  const save = async (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
+  const verifyAndSaveProvider = async (submitEvent: SubmitEvent<HTMLFormElement>) => {
+    submitEvent.preventDefault();
+    setIsVerifying(true);
+    setSaveError("");
     try {
-      const response = await apiJson(`/settings/${kind}`, "POST", form);
-      const data = (await response.json().catch(() => ({}))) as {
+      const saveResponse = await apiJson(`/settings/${kind}`, "POST", providerFields);
+      const savePayload = (await saveResponse.json().catch(() => ({}))) as {
         provider?: ProviderSummary;
         error?: string;
       };
-      if (!response.ok || !data.provider) {
-        setError(data.error ?? "Could not verify the endpoint");
+      if (!saveResponse.ok || !savePayload.provider) {
+        setSaveError(savePayload.error ?? "Could not verify the endpoint");
         return;
       }
-      onSaved(data.provider);
+      onSaved(savePayload.provider);
     } catch {
-      setError("Could not reach the server");
+      setSaveError("Could not reach the server");
     } finally {
-      setBusy(false);
+      setIsVerifying(false);
     }
   };
 
   return (
-    <form onSubmit={save} className="mt-3 space-y-2">
-      {PROVIDER_FIELDS.filter((field) => field.key !== "apiKey" || showKey).map((field) => (
-        <label key={field.key} className="block">
-          <span className="mb-1 block text-[11px] font-medium text-foreground">{field.label}</span>
+    <form onSubmit={verifyAndSaveProvider} className="mt-3 space-y-2">
+      {PROVIDER_FIELDS.map((fieldSpec) => (
+        <label key={fieldSpec.key} className="block">
+          <span className="mb-1 block text-[11px] font-medium text-foreground">
+            {fieldSpec.label}
+          </span>
           <Input
-            data-testid={`${kind}-${field.testId}`}
-            type={field.type}
-            required={field.key !== "apiKey"}
-            autoFocus={field.key === "apiKey" && replacingKey}
-            autoComplete={field.key === "apiKey" ? "off" : undefined}
-            placeholder={field.placeholder}
-            value={form[field.key]}
-            onChange={(event) => setForm({ ...form, [field.key]: event.target.value })}
+            data-testid={`${kind}-${fieldSpec.testId}`}
+            type={fieldSpec.type}
+            required
+            placeholder={fieldSpec.placeholder}
+            value={providerFields[fieldSpec.key]}
+            onChange={(changeEvent) =>
+              setProviderFields({ ...providerFields, [fieldSpec.key]: changeEvent.target.value })
+            }
             className="h-8 text-xs"
           />
         </label>
       ))}
-      {configured && !replacingKey && (
-        <div>
-          <span className="mb-1 block text-[11px] font-medium text-foreground">API key</span>
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium text-foreground">API key</span>
+        {isConfigured && !isEditingKey ? (
           <div className="flex items-center justify-between gap-2 rounded-md border bg-card px-2 py-1">
             <span data-testid={`${kind}-key-saved`} className="text-[11px] text-muted-foreground">
               Saved · never shown
@@ -243,20 +269,33 @@ function ProviderForm({
               data-testid={`${kind}-key-replace`}
               size="xs"
               variant="outline"
-              onClick={() => setReplacingKey(true)}
+              onClick={() => setIsReplacingKey(true)}
             >
               Replace
             </Button>
           </div>
-        </div>
-      )}
-      {error && (
+        ) : (
+          <Input
+            data-testid={`${kind}-api-key`}
+            type="password"
+            autoFocus={isReplacingKey}
+            autoComplete="off"
+            placeholder="sk-…"
+            value={providerFields.apiKey}
+            onChange={(changeEvent) =>
+              setProviderFields({ ...providerFields, apiKey: changeEvent.target.value })
+            }
+            className="h-8 text-xs"
+          />
+        )}
+      </label>
+      {saveError && (
         <p data-testid={`${kind}-error`} role="alert" className="break-words text-xs text-destructive">
-          {error}
+          {saveError}
         </p>
       )}
-      <Button data-testid={`${kind}-save`} size="xs" disabled={busy}>
-        {busy ? "Verifying…" : "Verify & save"}
+      <Button data-testid={`${kind}-save`} size="xs" disabled={isVerifying}>
+        {isVerifying ? "Verifying…" : "Verify & save"}
       </Button>
     </form>
   );
@@ -278,21 +317,25 @@ export function SettingsSheet({
   push: PushController;
 }) {
   const settings = useSettings();
-  const [providers, setProviders] = useState<Partial<Record<ProviderKind, ProviderSummary>>>({});
-  const [openSections, setOpenSections] = useState<string[]>(["appearance"]);
-  const installSteps = INSTALL_STEPS[detectInstallOs()];
+  const [providerSummaries, setProviderSummaries] = useState<
+    Partial<Record<ProviderKind, ProviderSummary>>
+  >({});
+  const [expandedSections, setExpandedSections] = useState<string[]>(["appearance"]);
+  const installStepsForOs = INSTALL_STEPS[detectInstallOs()];
 
   // One read per open. A missing model opens Providers so the fix is visible.
   useEffect(() => {
     if (!open) return;
-    setOpenSections(["appearance"]);
+    setExpandedSections(["appearance"]);
     void apiFetch("/api/settings")
-      .then((response) => response.json())
-      .then((data: Record<ProviderKind, ProviderSummary>) => {
-        setProviders({ model: data.model, search: data.search });
-        if (!data.model?.configured) {
-          setOpenSections((current) =>
-            current.includes("providers") ? current : [...current, "providers"],
+      .then((settingsResponse) => settingsResponse.json())
+      .then((settingsPayload: Record<ProviderKind, ProviderSummary>) => {
+        setProviderSummaries({ model: settingsPayload.model, search: settingsPayload.search });
+        if (!settingsPayload.model?.configured) {
+          setExpandedSections((currentSections) =>
+            currentSections.includes("providers")
+              ? currentSections
+              : [...currentSections, "providers"],
           );
         }
       })
@@ -300,7 +343,7 @@ export function SettingsSheet({
   }, [open]);
 
   return (
-    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
+    <Sheet open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <SheetContent data-testid="settings" aria-describedby={undefined} aria-label="Settings" onDismiss={onClose}>
         <header className="db-sheet-head">
           <SheetTitle className="text-sm font-semibold">Settings</SheetTitle>
@@ -314,28 +357,28 @@ export function SettingsSheet({
         <div className="db-sheet-body">
           <Accordion
             type="multiple"
-            value={openSections}
-            onValueChange={setOpenSections}
+            value={expandedSections}
+            onValueChange={setExpandedSections}
             className="space-y-1"
           >
             <AccordionItem value="appearance">
               <AccordionTrigger data-testid="settings-section-appearance">Appearance</AccordionTrigger>
               <AccordionContent>
-                <Row label="Theme">
-                  {(["light", "dark"] as const).map((theme) => (
+                <SettingRow label="Theme">
+                  {(["light", "dark"] as const).map((themeName) => (
                     <Button
-                      key={theme}
-                      data-testid={`theme-${theme}`}
+                      key={themeName}
+                      data-testid={`theme-${themeName}`}
                       size="xs"
-                      variant={settings.theme === theme ? "default" : "outline"}
+                      variant={settings.theme === themeName ? "default" : "outline"}
                       className="capitalize"
-                      onClick={() => setSettings({ theme })}
+                      onClick={() => setSettings({ theme: themeName })}
                     >
-                      {theme}
+                      {themeName}
                     </Button>
                   ))}
-                </Row>
-                <Row label={`Reading size · ${settings.readingSize.toFixed(1)}×`}>
+                </SettingRow>
+                <SettingRow label={`Reading size · ${settings.readingSize.toFixed(1)}×`}>
                   <Button
                     aria-label="Decrease reading size"
                     data-testid="reading-down"
@@ -371,7 +414,7 @@ export function SettingsSheet({
                   <span className="db-hint">
                     {MIN_READING}–{MAX_READING}
                   </span>
-                </Row>
+                </SettingRow>
               </AccordionContent>
             </AccordionItem>
 
@@ -387,6 +430,7 @@ export function SettingsSheet({
               <AccordionContent>
                 <div className="space-y-3">
                   {PROVIDERS.map(({ kind, title, purpose }) => (
+                    // Each provider gets its own verifying form.
                     <section
                       key={kind}
                       data-testid={`${kind}-provider`}
@@ -398,22 +442,27 @@ export function SettingsSheet({
                         <Badge
                           data-testid={`${kind}-status`}
                           className={
-                            providers[kind]?.configured
+                            providerSummaries[kind]?.configured
                               ? "bg-emerald-600 text-white"
                               : kind === "model"
                                 ? "bg-red-600 text-white"
                                 : "bg-amber-500 text-black"
                           }
                         >
-                          {providers[kind]?.configured ? "Registered" : "Not registered"}
+                          {providerSummaries[kind]?.configured
+                            ? "Registered"
+                            : "Not registered"}
                         </Badge>
                       </div>
                       <p className="mt-1 text-xs leading-snug text-muted-foreground">{purpose}</p>
                       <ProviderForm
                         kind={kind}
-                        provider={providers[kind]}
-                        onSaved={(next) => {
-                          setProviders((current) => ({ ...current, [kind]: next }));
+                        provider={providerSummaries[kind]}
+                        onSaved={(savedProvider) => {
+                          setProviderSummaries((currentProviders) => ({
+                            ...currentProviders,
+                            [kind]: savedProvider,
+                          }));
                           if (kind === "model") onModelSaved?.();
                         }}
                       />
@@ -439,7 +488,7 @@ export function SettingsSheet({
                   Add BurrowAI to your home screen. Your browser handles the install.
                 </p>
                 <div data-testid="install-steps">
-                  <InstallSteps steps={installSteps} />
+                  <InstallSteps steps={installStepsForOs} />
                 </div>
               </AccordionContent>
             </AccordionItem>
@@ -447,16 +496,16 @@ export function SettingsSheet({
             <AccordionItem value="account">
               <AccordionTrigger data-testid="settings-section-account">Account</AccordionTrigger>
               <AccordionContent>
-                <Row label="Email">
+                <SettingRow label="Email">
                   <span data-testid="account-email" className="text-xs text-muted-foreground">
                     {user.email}
                   </span>
-                </Row>
-                <Row label="Session">
+                </SettingRow>
+                <SettingRow label="Session">
                   <Button data-testid="sign-out" size="xs" variant="outline" onClick={() => onSignOut()}>
                     Sign out
                   </Button>
-                </Row>
+                </SettingRow>
               </AccordionContent>
             </AccordionItem>
           </Accordion>

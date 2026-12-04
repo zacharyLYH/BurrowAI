@@ -5,18 +5,18 @@ import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import type { Session } from "@/lib/api";
 
-type Step = "email" | "code";
+type LoginStep = "email" | "code";
 
-const post = async (path: string, body: unknown) => {
-  const response = await fetch(`/api/auth/${path}`, {
+const postAuthRequest = async (authPath: string, requestBody: unknown) => {
+  const authResponse = await fetch(`/api/auth/${authPath}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify(requestBody),
   });
-  const data = (await response.json().catch(() => ({}))) as {
+  const authPayload = (await authResponse.json().catch(() => ({}))) as {
     error?: string;
   } & Partial<Session>;
-  return { ok: response.ok, data };
+  return { isOk: authResponse.ok, authPayload };
 };
 
 export function AuthScreen({
@@ -26,52 +26,57 @@ export function AuthScreen({
   notice?: string;
   onSession: (session: Session) => void;
 }) {
-  const [step, setStep] = useState<Step>("email");
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
+  const [loginStep, setLoginStep] = useState<LoginStep>("email");
+  const [emailAddress, setEmailAddress] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Login and account creation share this request; the server decides later.
-  const send = async (event?: SubmitEvent<HTMLFormElement>) => {
-    event?.preventDefault();
-    setPending(true);
-    setError("");
+  const requestLoginCode = async (submitEvent?: SubmitEvent<HTMLFormElement>) => {
+    submitEvent?.preventDefault();
+    setIsSubmitting(true);
+    setAuthError("");
     try {
-      const { ok, data } = await post("email", { email });
-      if (!ok) {
-        setError(data.error ?? "Could not send a code");
+      const { isOk, authPayload } = await postAuthRequest("email", {
+        email: emailAddress,
+      });
+      if (!isOk) {
+        setAuthError(authPayload.error ?? "Could not send a code");
         return;
       }
-      setStep("code");
-      setCode("");
+      setLoginStep("code");
+      setVerificationCode("");
     } catch {
-      setError("Could not reach the server");
+      setAuthError("Could not reach the server");
     } finally {
-      setPending(false);
+      setIsSubmitting(false);
     }
   };
 
-  const verify = async (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setPending(true);
-    setError("");
+  const verifyLoginCode = async (submitEvent: SubmitEvent<HTMLFormElement>) => {
+    submitEvent.preventDefault();
+    setIsSubmitting(true);
+    setAuthError("");
     try {
-      const { ok, data } = await post("verify", { email, code });
-      if (!ok || !data.user || !data.burrowId) {
-        setError(data.error ?? "Invalid or expired code");
-        setCode("");
+      const { isOk, authPayload } = await postAuthRequest("verify", {
+        email: emailAddress,
+        code: verificationCode,
+      });
+      if (!isOk || !authPayload.user || !authPayload.burrowId) {
+        setAuthError(authPayload.error ?? "Invalid or expired code");
+        setVerificationCode("");
         return;
       }
-      onSession({ user: data.user, burrowId: data.burrowId });
+      onSession({ user: authPayload.user, burrowId: authPayload.burrowId });
     } catch {
-      setError("Could not reach the server");
+      setAuthError("Could not reach the server");
     } finally {
-      setPending(false);
+      setIsSubmitting(false);
     }
   };
 
-  const emailStep = step === "email";
+  const isEmailStep = loginStep === "email";
 
   return (
     <main
@@ -97,13 +102,16 @@ export function AuthScreen({
         <CardHeader className="text-center">
           <CardTitle className="text-xl tracking-tight">BurrowAI</CardTitle>
           <CardDescription>
-            {emailStep
+            {isEmailStep
               ? "Enter your email and we'll send a six-digit code."
-              : `Enter the code we sent to ${email}.`}
+              : `Enter the code we sent to ${emailAddress}.`}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={emailStep ? send : verify} className="space-y-3">
+          <form
+            onSubmit={isEmailStep ? requestLoginCode : verifyLoginCode}
+            className="space-y-3"
+          >
             {notice && (
               <p
                 data-testid="auth-notice"
@@ -112,7 +120,7 @@ export function AuthScreen({
                 {notice}
               </p>
             )}
-            {emailStep ? (
+            {isEmailStep ? (
               <Input
                 data-testid="auth-email"
                 type="email"
@@ -120,8 +128,8 @@ export function AuthScreen({
                 autoFocus
                 required
                 placeholder="you@example.com"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                value={emailAddress}
+                onChange={(changeEvent) => setEmailAddress(changeEvent.target.value)}
               />
             ) : (
               <div className="flex justify-center">
@@ -130,29 +138,34 @@ export function AuthScreen({
                   maxLength={6}
                   inputMode="numeric"
                   autoFocus
-                  value={code}
-                  onChange={setCode}
+                  value={verificationCode}
+                  onChange={setVerificationCode}
                 >
                   <InputOTPGroup>
-                    {Array.from({ length: 6 }, (_, index) => (
-                      <InputOTPSlot key={index} index={index} />
+                    {Array.from({ length: 6 }, (_, slotIndex) => (
+                      <InputOTPSlot key={slotIndex} index={slotIndex} />
                     ))}
                   </InputOTPGroup>
                 </InputOTP>
               </div>
             )}
 
-            {error && (
+            {authError && (
               <p data-testid="auth-error" role="alert" className="text-center text-xs text-destructive">
-                {error}
+                {authError}
               </p>
             )}
 
-            <Button data-testid="auth-submit" type="submit" className="w-full" disabled={pending}>
-              {pending ? "Working…" : emailStep ? "Send code" : "Continue"}
+            <Button
+              data-testid="auth-submit"
+              type="submit"
+              className="w-full"
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? "Working…" : isEmailStep ? "Send code" : "Continue"}
             </Button>
 
-            {emailStep ? (
+            {isEmailStep ? (
               <p className="text-center text-[11px] text-muted-foreground">
                 New here? The same form creates your account.
               </p>
@@ -163,8 +176,8 @@ export function AuthScreen({
                   type="button"
                   variant="ghost"
                   size="xs"
-                  disabled={pending}
-                  onClick={() => void send()}
+                  disabled={isSubmitting}
+                  onClick={() => void requestLoginCode()}
                 >
                   Resend code
                 </Button>
@@ -174,8 +187,8 @@ export function AuthScreen({
                   variant="ghost"
                   size="xs"
                   onClick={() => {
-                    setStep("email");
-                    setError("");
+                    setLoginStep("email");
+                    setAuthError("");
                   }}
                 >
                   Change email

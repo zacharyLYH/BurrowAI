@@ -14,16 +14,8 @@ import { apiFetch, apiJson } from "./api";
 import { liveContent } from "./live-content";
 import { ask as askApi, attach as attachApi, cancel } from "./stream";
 
-const SETTLED: ReadonlySet<Event["type"]> = new Set(["node.done", "node.error"]);
-
-const reason = (cause: unknown) => (cause instanceof Error ? cause.message : "Failed");
-
-// One payload for a new ask and a retry; a retry only pins the existing row.
-const payload = (
-  origin: Origin,
-  parentId: string | null,
-  options: { nodeId?: string; burrowId?: string; prediction?: string } = {},
-) => ({ parentId, origin, ...options });
+const failureMessage = (cause: unknown) =>
+  cause instanceof Error ? cause.message : "Failed";
 
 export function useBurrow(
   burrowId: string,
@@ -39,112 +31,117 @@ export function useBurrow(
   const [focusId, setFocusId] = useState<string | null>(initialFocusId ?? null);
   const clearFocus = useCallback(() => setFocusId(null), []);
 
-  const controllers = useRef(new Map<string, AbortController>());
-  const viewportTimer = useRef<number | undefined>(undefined);
-  const pendingViewport = useRef<Viewport | null>(null);
+  const streamControllers = useRef(new Map<string, AbortController>());
+  const cameraSaveTimer = useRef<number | undefined>(undefined);
+  const pendingCamera = useRef<Viewport | null>(null);
 
-  const patch = (id: string, next: Partial<BurrowNode>) =>
-    setNodes((current) => current.map((node) => (node.id === id ? { ...node, ...next } : node)));
-
-  const upsert = (node: BurrowNode) =>
+  const patchCard = (id: string, cardPatch: Partial<BurrowNode>) =>
     setNodes((current) =>
-      current.some((item) => item.id === node.id)
-        ? current.map((item) => (item.id === node.id ? node : item))
-        : [...current, node],
+      current.map((card) => (card.id === id ? { ...card, ...cardPatch } : card)),
     );
 
-  const applyEvent = (id: string, event: Event) => {
-    switch (event.type) {
+  const upsertCard = (incomingCard: BurrowNode) =>
+    setNodes((current) =>
+      current.some((card) => card.id === incomingCard.id)
+        ? current.map((card) => (card.id === incomingCard.id ? incomingCard : card))
+        : [...current, incomingCard],
+    );
+
+  const applyStreamEvent = (id: string, streamEvent: Event) => {
+    switch (streamEvent.type) {
       // The server sends the row it wrote, so placement and defaults live once.
       case "node.pending":
-        upsert(event.node);
+        upsertCard(streamEvent.node);
         break;
       case "node.meta":
-        patch(id, {
-          title: event.title,
-          sources: event.sources,
-          followups: event.followups,
-          attachments: event.attachments,
-          ctxTokens: event.ctxTokens,
+        patchCard(id, {
+          title: streamEvent.title,
+          sources: streamEvent.sources,
+          followups: streamEvent.followups,
+          attachments: streamEvent.attachments,
+          ctxTokens: streamEvent.ctxTokens,
         });
         break;
       case "node.progress":
-        liveContent.progress(id, event.line);
+        liveContent.progress(id, streamEvent.line);
         break;
       case "node.token":
-        liveContent.token(id, event.text);
+        liveContent.token(id, streamEvent.text);
         break;
       case "node.gap.token":
-        liveContent.gap(id, event.text);
+        liveContent.gap(id, streamEvent.text);
         break;
       case "node.done":
       case "node.error":
         liveContent.reset(id);
-        setNodes((current) => current.map((node) => (node.id === id ? event.node : node)));
+        setNodes((current) =>
+          current.map((card) => (card.id === id ? streamEvent.node : card)),
+        );
         break;
     }
   };
 
   // A card that exists shows its own error; a start that never made one has no
   // card, so the caller's toast is the only place left.
-  const fail = (id: string | null, error: string) =>
+  const failCard = (id: string | null, streamError: string) =>
     id
-      ? patch(id, { status: "failed", error })
-      : onError?.(`Could not start this answer (${error})`);
+      ? patchCard(id, { status: "failed", error: streamError })
+      : onError?.(`Could not start this answer (${streamError})`);
 
   // One owner for a node's controller: the first settled event wins, and a
   // stream that ends without one is a failure rather than a silent hang.
-  const track = (
-    current: () => string | null,
-    controller: AbortController,
-    run: (onEvent: (event: Event) => void) => Promise<void>,
+  const trackStream = (
+    currentNodeId: () => string | null,
+    startStream: (signal: AbortSignal, onEvent: (event: Event) => void) => Promise<void>,
   ) => {
-    let settled = false;
-    void run((event) => {
-      if (SETTLED.has(event.type)) settled = true;
-      applyEvent(current() ?? event.nodeId, event);
+    const streamController = new AbortController();
+    let hasSettled = false;
+    void startStream(streamController.signal, (streamEvent) => {
+      if (streamEvent.type === "node.done" || streamEvent.type === "node.error")
+        hasSettled = true;
+      applyStreamEvent(currentNodeId() ?? streamEvent.nodeId, streamEvent);
     })
       .then(() => {
-        if (!settled) fail(current(), "Stream ended");
+        if (!hasSettled) failCard(currentNodeId(), "Stream ended");
       })
-      .catch((cause) => {
-        if (!controller.signal.aborted) fail(current(), reason(cause));
+      .catch((streamCause) => {
+        if (!streamController.signal.aborted) failCard(currentNodeId(), failureMessage(streamCause));
       })
       .finally(() => {
-        const id = current();
-        if (id && controllers.current.get(id) === controller) controllers.current.delete(id);
+        const activeCardId = currentNodeId();
+        if (
+          activeCardId &&
+          streamControllers.current.get(activeCardId) === streamController
+        )
+          streamControllers.current.delete(activeCardId);
       });
-    return controller;
-  };
-
-  const begin = (
-    id: string,
-    run: (signal: AbortSignal, onEvent: (event: Event) => void) => Promise<void>,
-  ) => {
-    const controller = new AbortController();
-    controllers.current.set(id, controller);
-    track(() => id, controller, (onEvent) => run(controller.signal, onEvent));
+    return streamController;
   };
 
   const ask = (parentId: string | null, origin: Origin, prediction?: string, files?: File[]) => {
-    const asked = { ...origin, question: origin.question.trim() };
-    const controller = new AbortController();
-    let id: string | null = null;
-
-    track(() => id, controller, (onEvent) =>
-      askApi(
-        { ...payload(asked, parentId, { burrowId, prediction }), files },
-        controller.signal,
-        (event) => {
-          // The first event is the stored row: adopt its id, then follow it.
-          if (!id) {
-            id = event.nodeId;
-            setFocusId(id);
-            controllers.current.set(id, controller);
-          }
-          onEvent(event);
-        },
-      ),
+    let createdCardId: string | null = null;
+    const streamController = trackStream(
+      () => createdCardId,
+      (signal, onEvent) =>
+        askApi(
+          {
+            parentId,
+            origin: { ...origin, question: origin.question.trim() },
+            burrowId,
+            prediction,
+            files,
+          },
+          signal,
+          (streamEvent) => {
+            // The first event is the stored row: adopt its id, then follow it.
+            if (!createdCardId) {
+              createdCardId = streamEvent.nodeId;
+              setFocusId(createdCardId);
+              streamControllers.current.set(createdCardId, streamController);
+            }
+            onEvent(streamEvent);
+          },
+        ),
     );
   };
 
@@ -161,15 +158,22 @@ export function useBurrow(
 
   // Retrying reuses the row; the run's pending event restores its empty state.
   const retry = (id: string) => {
-    const node = nodes.find((item) => item.id === id);
-    if (!node) return;
+    const retriedCard = nodes.find((card) => card.id === id);
+    if (!retriedCard) return;
     liveContent.reset(id);
-    const origin = node.origin;
-    begin(id, (signal, onEvent) =>
-      askApi(
-        payload(origin, node.parentId, { nodeId: id, prediction: node.prediction }),
-        signal,
-        onEvent,
+    streamControllers.current.set(
+      id,
+      trackStream(() => id, (signal, onEvent) =>
+        askApi(
+          {
+            parentId: retriedCard.parentId,
+            origin: retriedCard.origin,
+            nodeId: id,
+            prediction: retriedCard.prediction,
+          },
+          signal,
+          onEvent,
+        ),
       ),
     );
   };
@@ -177,112 +181,118 @@ export function useBurrow(
   const stop = (id: string) => void cancel(id);
 
   // Rename is optimistic; a rejected write falls back to the stored title.
-  const rename = async (id: string, next: string) => {
-    const before = nodes.find((node) => node.id === id)?.title;
-    patch(id, { title: next });
-    const response = await apiJson(`/nodes/${id}`, "PATCH", { title: next });
-    if (!response.ok) {
-      if (before) patch(id, { title: before });
+  const rename = async (id: string, renamedTitle: string) => {
+    const storedTitle = nodes.find((card) => card.id === id)?.title;
+    patchCard(id, { title: renamedTitle });
+    const renameResponse = await apiJson(`/nodes/${id}`, "PATCH", { title: renamedTitle });
+    if (!renameResponse.ok) {
+      if (storedTitle) patchCard(id, { title: storedTitle });
       onError?.("Could not rename the card.");
     }
   };
 
   const remove = async (id: string) => {
-    const response = await apiJson(`/nodes/${id}`, "DELETE");
-    if (!response.ok) {
+    const deleteResponse = await apiJson(`/nodes/${id}`, "DELETE");
+    if (!deleteResponse.ok) {
       onError?.("Could not delete the card.");
       return null;
     }
-    const { ids } = (await response.json()) as { ids: string[] };
-    for (const gone of ids) {
-      controllers.current.get(gone)?.abort();
-      controllers.current.delete(gone);
-      liveContent.reset(gone);
+    const { ids: deletedCardIds } = (await deleteResponse.json()) as { ids: string[] };
+    for (const deletedCardId of deletedCardIds) {
+      streamControllers.current.get(deletedCardId)?.abort();
+      streamControllers.current.delete(deletedCardId);
+      liveContent.reset(deletedCardId);
     }
-    setNodes((current) => current.filter((node) => !ids.includes(node.id)));
-    return ids;
+    setNodes((current) => current.filter((card) => !deletedCardIds.includes(card.id)));
+    return deletedCardIds;
   };
 
-  const load = useCallback(async () => {
+  const loadBurrow = useCallback(async () => {
     setLoading(true);
     setLoadError("");
     try {
-      const response = await apiFetch(`/api/burrows/${burrowId}`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = (await response.json()) as { burrow: Burrow; nodes: BurrowNode[] };
-      setViewport(data.burrow.viewport);
-      setNodes(data.nodes);
-    } catch (cause) {
-      setLoadError(reason(cause));
+      const burrowResponse = await apiFetch(`/api/burrows/${burrowId}`);
+      if (!burrowResponse.ok) throw new Error(`HTTP ${burrowResponse.status}`);
+      const burrowPayload = (await burrowResponse.json()) as {
+        burrow: Burrow;
+        nodes: BurrowNode[];
+      };
+      setViewport(burrowPayload.burrow.viewport);
+      setNodes(burrowPayload.nodes);
+    } catch (loadCause) {
+      setLoadError(failureMessage(loadCause));
     } finally {
       setLoading(false);
     }
   }, [burrowId]);
 
   const restore = async (id: string) => {
-    const response = await apiJson(`/nodes/${id}/restore`, "POST");
-    if (!response.ok) return onError?.("Could not restore the card.");
-    await load();
+    const restoreResponse = await apiJson(`/nodes/${id}/restore`, "POST");
+    if (!restoreResponse.ok) return onError?.("Could not restore the card.");
+    await loadBurrow();
   };
 
   // Layout writes are invisible when they fail; report once instead.
-  const persist = (path: string, body: unknown) =>
-    void apiJson(path, "PATCH", body).then((response) => {
-      if (!response.ok) onError?.("Could not save the layout.");
+  const persistLayout = (path: string, layoutBody: unknown) =>
+    void apiJson(path, "PATCH", layoutBody).then((layoutResponse) => {
+      if (!layoutResponse.ok) onError?.("Could not save the layout.");
     });
 
   // Drag stop writes one position; the server is the only source of layout.
   const moveNode = (id: string, position: Coords) => {
-    patch(id, { position });
-    persist(`/nodes/${id}`, { position });
+    patchCard(id, { position });
+    persistLayout(`/nodes/${id}`, { position });
   };
 
   // Resize end writes the box and the anchor, so edge/corner drags survive a reload.
   const resizeNode = (id: string, size: Size, position: Coords) => {
-    patch(id, { size, position });
-    persist(`/nodes/${id}`, { size, position });
+    patchCard(id, { size, position });
+    persistLayout(`/nodes/${id}`, { size, position });
   };
 
   // One shared camera per burrow, so pan and zoom survive a reload.
   // onMove keeps the latest camera without re-rendering the workspace; if the
   // user leaves before onMoveEnd, the unmount flush still has the last frame.
-  const trackViewport = (next: Viewport) => {
-    pendingViewport.current = next;
+  const trackViewport = (nextCamera: Viewport) => {
+    pendingCamera.current = nextCamera;
   };
 
-  const saveViewport = (next: Viewport) => {
-    setViewport(next);
-    pendingViewport.current = next;
-    window.clearTimeout(viewportTimer.current);
-    viewportTimer.current = window.setTimeout(() => {
-      const last = pendingViewport.current;
-      if (!last) return;
-      pendingViewport.current = null;
-      persist(`/burrows/${burrowId}`, { viewport: last });
+  const saveViewport = (nextCamera: Viewport) => {
+    setViewport(nextCamera);
+    pendingCamera.current = nextCamera;
+    window.clearTimeout(cameraSaveTimer.current);
+    cameraSaveTimer.current = window.setTimeout(() => {
+      const lastCamera = pendingCamera.current;
+      if (!lastCamera) return;
+      pendingCamera.current = null;
+      persistLayout(`/burrows/${burrowId}`, { viewport: lastCamera });
     }, 300);
   };
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadBurrow();
+  }, [loadBurrow]);
 
   // Reattach to anything still running, e.g. after a refresh.
   useEffect(() => {
-    for (const node of nodes) {
-      if (node.status !== "pending" || controllers.current.has(node.id)) continue;
-      begin(node.id, (signal, onEvent) => attachApi(node.id, signal, onEvent));
+    for (const card of nodes) {
+      if (card.status !== "pending" || streamControllers.current.has(card.id)) continue;
+      streamControllers.current.set(
+        card.id,
+        trackStream(() => card.id, (signal, onEvent) => attachApi(card.id, signal, onEvent)),
+      );
     }
   }, [nodes]);
 
   useEffect(() => {
-    const active = controllers.current;
+    const activeStreamControllers = streamControllers.current;
     return () => {
-      active.forEach((controller) => controller.abort());
-      window.clearTimeout(viewportTimer.current);
+      activeStreamControllers.forEach((streamController) => streamController.abort());
+      window.clearTimeout(cameraSaveTimer.current);
       // Leaving before the debounce must not lose the last pan.
-      const last = pendingViewport.current;
-      pendingViewport.current = null;
-      if (last) void apiJson(`/burrows/${burrowId}`, "PATCH", { viewport: last });
+      const lastCamera = pendingCamera.current;
+      pendingCamera.current = null;
+      if (lastCamera) void apiJson(`/burrows/${burrowId}`, "PATCH", { viewport: lastCamera });
       liveContent.clear();
     };
   }, [burrowId]);
@@ -294,7 +304,7 @@ export function useBurrow(
     clearFocus,
     loading,
     loadError,
-    reload: load,
+    reload: loadBurrow,
     ask,
     followUp,
     retry,

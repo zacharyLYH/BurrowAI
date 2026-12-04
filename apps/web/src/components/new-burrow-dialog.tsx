@@ -8,66 +8,66 @@ import { useAttachments } from "@/lib/use-attachments";
 import { isTouch } from "@/lib/utils";
 import { usePredictionInput } from "@/lib/use-prediction";
 
-type Props = {
+type NewBurrowDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreate: (question: string, prediction?: string, files?: File[]) => Promise<string | null>;
 };
 
-export function NewBurrowDialog({ open, onOpenChange, onCreate }: Props) {
-  const [text, setText] = useState("");
-  const prediction = usePredictionInput();
-  const attachments = useAttachments();
-  const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
+export function NewBurrowDialog({ open, onOpenChange, onCreate }: NewBurrowDialogProps) {
+  const [questionText, setQuestionText] = useState("");
+  const predictionInput = usePredictionInput();
+  const attachmentState = useAttachments();
+  const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // A repeat Enter must not start a second burrow, and an old error must not
   // greet the next attempt.
   useEffect(() => {
-    if (open) setError("");
+    if (open) setSubmitError("");
   }, [open]);
 
-  const submit = async () => {
-    if (pending) return;
-    const question = text.trim();
-    if (!question) {
-      setError("Ask a question or paste a link.");
+  const createBurrow = async () => {
+    if (isSubmitting) return;
+    const trimmedQuestion = questionText.trim();
+    if (!trimmedQuestion) {
+      setSubmitError("Ask a question or paste a link.");
       return;
     }
-    setPending(true);
-    setError("");
-    const failure = await onCreate(
-      question,
-      prediction.submitValue,
-      attachments.submitFiles,
+    setIsSubmitting(true);
+    setSubmitError("");
+    const createFailure = await onCreate(
+      trimmedQuestion,
+      predictionInput.submitValue,
+      attachmentState.submitFiles,
     );
-    setPending(false);
-    if (failure) {
-      setError(failure);
+    setIsSubmitting(false);
+    if (createFailure) {
+      setSubmitError(createFailure);
       return;
     }
-    setText("");
-    attachments.clear();
-    prediction.reset();
+    setQuestionText("");
+    attachmentState.clear();
+    predictionInput.reset();
     onOpenChange(false);
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
+    <Dialog open={open} onOpenChange={(nextOpen) => !isSubmitting && onOpenChange(nextOpen)}>
       <DialogContent
         data-testid="new-burrow-dialog"
         aria-describedby={undefined}
         aria-label="New burrow"
         // The picker renders in its own portal, which counts as outside this
         // dialog; keep this composer open while the picker is on top.
-        onInteractOutside={(event) => {
-          if (attachments.dialogOpen) event.preventDefault();
+        onInteractOutside={(outsideEvent) => {
+          if (attachmentState.isPickerOpen) outsideEvent.preventDefault();
         }}
-        onFocusOutside={(event) => {
-          if (attachments.dialogOpen) event.preventDefault();
+        onFocusOutside={(focusEvent) => {
+          if (attachmentState.isPickerOpen) focusEvent.preventDefault();
         }}
-        onEscapeKeyDown={(event) => {
-          if (attachments.dialogOpen) event.preventDefault();
+        onEscapeKeyDown={(escapeEvent) => {
+          if (attachmentState.isPickerOpen) escapeEvent.preventDefault();
         }}
       >
         <DialogTitle className="border-b px-4 py-3 text-sm font-semibold">New burrow</DialogTitle>
@@ -75,30 +75,35 @@ export function NewBurrowDialog({ open, onOpenChange, onCreate }: Props) {
           <Textarea
             autoFocus
             data-testid="new-burrow-input"
-            value={text}
+            value={questionText}
             rows={3}
             placeholder="Ask a question or paste a link to start this burrow…"
             className="resize-none"
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
+            onChange={(changeEvent) => setQuestionText(changeEvent.target.value)}
+            onKeyDown={(keyEvent) => {
               // A phone keyboard only types; Start is the send button there.
-              if (event.key === "Enter" && !event.shiftKey && !isTouch()) {
-                event.preventDefault();
-                void submit();
+              if (keyEvent.key === "Enter" && !keyEvent.shiftKey && !isTouch()) {
+                keyEvent.preventDefault();
+                void createBurrow();
               }
             }}
           />
-          <AttachmentPicker scope="new-burrow" {...attachments.picker} />
-          <PredictionField prediction={prediction} testId="new-burrow-prediction" />
+          <AttachmentPicker scope="new-burrow" {...attachmentState.picker} />
+          <PredictionField prediction={predictionInput} testId="new-burrow-prediction" />
           <p className="text-xs text-muted-foreground">Questions and links both work.</p>
-          {error && (
+          {submitError && (
             <p data-testid="new-burrow-error" role="alert" className="text-xs text-destructive">
-              {error}
+              {submitError}
             </p>
           )}
           <div className="flex justify-end">
-            <Button data-testid="new-burrow-submit" size="sm" disabled={pending} onClick={() => void submit()}>
-              {pending ? "Starting…" : "Start"}
+            <Button
+              data-testid="new-burrow-submit"
+              size="sm"
+              disabled={isSubmitting}
+              onClick={() => void createBurrow()}
+            >
+              {isSubmitting ? "Starting…" : "Start"}
             </Button>
           </div>
         </div>

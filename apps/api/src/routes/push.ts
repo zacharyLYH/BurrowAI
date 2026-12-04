@@ -19,32 +19,35 @@ export const pushRoutes = new Hono<AuthEnv>();
 pushRoutes.get("/key", (c) => c.json({ key: process.env.VAPID_PUBLIC_KEY ?? "" }));
 
 pushRoutes.get("/status", (c) => {
-  const parsed = parsePushEndpoint(c.req.query("endpoint"));
-  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  const parsedEndpoint = parsePushEndpoint(c.req.query("endpoint"));
+  if ("error" in parsedEndpoint) return c.json({ error: parsedEndpoint.error }, 400);
   return c.json({
-    subscribed: hasPushSubscription(c.get("userId"), parsed.endpoint),
+    subscribed: hasPushSubscription(c.get("userId"), parsedEndpoint.endpoint),
   });
 });
 
 pushRoutes.post("/subscription", async (c) => {
-  const parsed = parsePushSubscription(await c.req.json<unknown>().catch(() => null));
-  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
-  savePushSubscription(c.get("userId"), parsed.body);
+  const parsedSubscription = parsePushSubscription(
+    await c.req.json<unknown>().catch(() => null),
+  );
+  if ("error" in parsedSubscription)
+    return c.json({ error: parsedSubscription.error }, 400);
+  savePushSubscription(c.get("userId"), parsedSubscription.body);
   return c.json({ ok: true }, 201);
 });
 
 pushRoutes.delete("/subscription", async (c) => {
-  const parsed = parseEndpointBody(await c.req.json<unknown>().catch(() => null));
-  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  const parsedRemoval = parseEndpointBody(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsedRemoval) return c.json({ error: parsedRemoval.error }, 400);
   // Scoped to the caller: an endpoint alone cannot unsubscribe another user.
-  deletePushSubscription(c.get("userId"), parsed.body.endpoint);
+  deletePushSubscription(c.get("userId"), parsedRemoval.body.endpoint);
   return c.body(null, 204);
 });
 
 pushRoutes.post("/test", async (c) => {
-  const parsed = parseTestPush(await c.req.json<unknown>().catch(() => null));
-  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
-  const { endpoint, testId = randomUUID() } = parsed.body;
+  const parsedTestPush = parseTestPush(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsedTestPush) return c.json({ error: parsedTestPush.error }, 400);
+  const { endpoint, testId = randomUUID() } = parsedTestPush.body;
   if (!hasPushSubscription(c.get("userId"), endpoint)) {
     return c.json({ error: "This device is not subscribed" }, 404);
   }

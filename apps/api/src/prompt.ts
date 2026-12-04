@@ -60,13 +60,13 @@ const turnText = (node: PromptNode) => {
 // Ancestors keep origins as user turns and answers as assistant turns, root→parent.
 const history = (ancestors: PromptNode[]): ChatMessage[] =>
   ancestors.slice(-MAX_HISTORY_DEPTH).flatMap((node) => {
-    const text = turnText(node);
+    const turnMessageText = turnText(node);
     return node.markdown.trim()
       ? [
-          { role: "user" as const, content: text },
+          { role: "user" as const, content: turnMessageText },
           { role: "assistant" as const, content: node.markdown.trim() },
         ]
-      : [{ role: "user" as const, content: text }];
+      : [{ role: "user" as const, content: turnMessageText }];
   });
 
 const imageParts = (assets: PromptAsset[] = []): ChatContentPart[] =>

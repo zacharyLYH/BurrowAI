@@ -3,22 +3,22 @@ import { useState } from "react";
 // One owner for a composer's staged files and whether the picker is on top.
 // The optional callback lets a composer react to the picker closing, e.g. to
 // restore focus or keep a blur guard quiet.
-export function useAttachments(onDialogClose?: () => void) {
-  const [files, setFiles] = useState<File[]>([]);
-  const [dialogOpen, setDialogOpen] = useState(false);
+export function useAttachments(onPickerClose?: () => void) {
+  const [stagedFiles, setStagedFiles] = useState<File[]>([]);
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
 
   return {
-    files,
-    dialogOpen,
-    submitFiles: files.length ? files : undefined,
+    files: stagedFiles,
+    isPickerOpen,
+    submitFiles: stagedFiles.length ? stagedFiles : undefined,
     picker: {
-      files,
-      onChange: setFiles,
-      onDialogOpenChange: (open: boolean) => {
-        setDialogOpen(open);
-        if (!open) onDialogClose?.();
+      files: stagedFiles,
+      onChange: setStagedFiles,
+      onDialogOpenChange: (isOpen: boolean) => {
+        setIsPickerOpen(isOpen);
+        if (!isOpen) onPickerClose?.();
       },
     },
-    clear: () => setFiles([]),
+    clear: () => setStagedFiles([]),
   };
 }

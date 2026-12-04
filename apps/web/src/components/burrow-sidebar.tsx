@@ -27,55 +27,55 @@ import {
 import { toast } from "@/components/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-type Rename = (id: string, title: string) => Promise<string | null>;
+type RenameBurrowHandler = (id: string, title: string) => Promise<string | null>;
 
-type Props = {
+type BurrowSidebarProps = {
   burrows: Burrow[];
-  selectedId: string;
-  selectedTitle: string;
-  onSelect: (id: string) => void;
-  onNew: () => void;
-  onRename: Rename;
-  onDelete: (id: string) => Promise<string | null>;
+  selectedBurrowId: string;
+  selectedBurrowTitle: string;
+  onSelectBurrow: (id: string) => void;
+  onCreateBurrow: () => void;
+  onRenameBurrow: RenameBurrowHandler;
+  onDeleteBurrow: (id: string) => Promise<string | null>;
 };
 
 export function BurrowSidebar({
   burrows,
-  selectedId,
-  selectedTitle,
-  onSelect,
-  onNew,
-  onRename,
-  onDelete,
-}: Props) {
+  selectedBurrowId,
+  selectedBurrowTitle,
+  onSelectBurrow,
+  onCreateBurrow,
+  onRenameBurrow,
+  onDeleteBurrow,
+}: BurrowSidebarProps) {
   const { isMobile, setOpenMobile } = useSidebar();
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const [deleting, setDeleting] = useState<Burrow | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [renamingBurrowId, setRenamingBurrowId] = useState<string | null>(null);
+  const [renameTitleDraft, setRenameTitleDraft] = useState("");
+  const [pendingDeleteBurrow, setPendingDeleteBurrow] = useState<Burrow | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
-  const choose = (id: string) => {
-    onSelect(id);
+  const openBurrow = (burrowId: string) => {
+    onSelectBurrow(burrowId);
     if (isMobile) setOpenMobile(false);
   };
 
-  const submitRename = async (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!renamingId) return;
-    const title = renameDraft.trim();
-    if (!title) return;
-    const error = await onRename(renamingId, title);
-    if (error) toast.error(error);
-    else setRenamingId(null);
+  const submitRename = async (submitEvent: SubmitEvent<HTMLFormElement>) => {
+    submitEvent.preventDefault();
+    if (!renamingBurrowId) return;
+    const renamedTitle = renameTitleDraft.trim();
+    if (!renamedTitle) return;
+    const renameError = await onRenameBurrow(renamingBurrowId, renamedTitle);
+    if (renameError) toast.error(renameError);
+    else setRenamingBurrowId(null);
   };
 
   const confirmDelete = async () => {
-    if (!deleting) return;
-    setBusy(true);
-    const error = await onDelete(deleting.id);
-    setBusy(false);
-    if (error) toast.error(error);
-    else setDeleting(null);
+    if (!pendingDeleteBurrow) return;
+    setIsDeleting(true);
+    const deleteError = await onDeleteBurrow(pendingDeleteBurrow.id);
+    setIsDeleting(false);
+    if (deleteError) toast.error(deleteError);
+    else setPendingDeleteBurrow(null);
   };
 
   return (
@@ -97,8 +97,9 @@ export function BurrowSidebar({
               className="size-6 rounded-md object-contain"
             />
           </a>
-          <span data-testid="burrow-title" className="min-w-0 flex-1 truncate text-sm font-semibold" title={selectedTitle}>
-            {selectedTitle}
+          <span data-testid="burrow-title" className="min-w-0 flex-1 truncate text-sm font-semibold"             title={selectedBurrowTitle}
+          >
+            {selectedBurrowTitle}
           </span>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -109,7 +110,7 @@ export function BurrowSidebar({
                 variant="outline"
                 className="size-7 shrink-0 p-0"
                 onClick={() => {
-                  onNew();
+                  onCreateBurrow();
                   if (isMobile) setOpenMobile(false);
                 }}
               >
@@ -127,18 +128,20 @@ export function BurrowSidebar({
           <SidebarGroupContent>
             <SidebarMenu>
               {burrows.map((burrow) =>
-                renamingId === burrow.id ? (
+                renamingBurrowId === burrow.id ? (
                   <SidebarMenuItem key={burrow.id}>
                     <form data-testid="rename-burrow-form" onSubmit={submitRename} className="flex gap-1 p-1">
                       <Input
                         autoFocus
                         data-testid={`rename-burrow-${burrow.id}`}
                         aria-label="Burrow title"
-                        value={renameDraft}
+                        value={renameTitleDraft}
                         maxLength={TITLE_MAX}
-                        onChange={(event) => setRenameDraft(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Escape") setRenamingId(null);
+                        onChange={(changeEvent) =>
+                          setRenameTitleDraft(changeEvent.target.value)
+                        }
+                        onKeyDown={(keyEvent) => {
+                          if (keyEvent.key === "Escape") setRenamingBurrowId(null);
                         }}
                         className="h-7 text-xs"
                       />
@@ -151,11 +154,11 @@ export function BurrowSidebar({
                   <SidebarMenuItem key={burrow.id}>
                     <SidebarMenuButton
                       data-testid={`burrow-row-${burrow.id}`}
-                      isActive={burrow.id === selectedId}
-                      aria-current={burrow.id === selectedId ? "page" : undefined}
+                      isActive={burrow.id === selectedBurrowId}
+                      aria-current={burrow.id === selectedBurrowId ? "page" : undefined}
                       aria-label={burrow.title}
                       tooltip={burrow.title}
-                      onClick={() => choose(burrow.id)}
+                      onClick={() => openBurrow(burrow.id)}
                     >
                       <span>{burrow.title}</span>
                     </SidebarMenuButton>
@@ -173,8 +176,8 @@ export function BurrowSidebar({
                         <DropdownMenuItem
                           data-testid={`burrow-rename-${burrow.id}`}
                           onSelect={() => {
-                            setRenamingId(burrow.id);
-                            setRenameDraft(burrow.title);
+                            setRenamingBurrowId(burrow.id);
+                            setRenameTitleDraft(burrow.title);
                           }}
                         >
                           Rename
@@ -183,7 +186,7 @@ export function BurrowSidebar({
                         <DropdownMenuItem
                           data-testid={`burrow-delete-${burrow.id}`}
                           className="text-destructive"
-                          onSelect={() => setDeleting(burrow)}
+                          onSelect={() => setPendingDeleteBurrow(burrow)}
                         >
                           Delete
                         </DropdownMenuItem>
@@ -198,14 +201,17 @@ export function BurrowSidebar({
       </SidebarContent>
 
       {/* A burrow delete takes every card with it, so it asks first. */}
-      <Dialog open={Boolean(deleting)} onOpenChange={(next) => !next && setDeleting(null)}>
+      <Dialog
+        open={Boolean(pendingDeleteBurrow)}
+        onOpenChange={(nextOpen) => !nextOpen && setPendingDeleteBurrow(null)}
+      >
         <DialogContent
           data-testid="delete-burrow-dialog"
           aria-describedby={undefined}
           className="top-1/2 w-[360px] -translate-y-1/2 p-4"
         >
           <DialogTitle className="text-sm font-semibold">
-            Delete “{deleting?.title}”?
+            Delete “{pendingDeleteBurrow?.title}”?
           </DialogTitle>
           <p className="mt-1 text-xs text-muted-foreground">
             Every card in this burrow goes with it. This cannot be undone.
@@ -215,7 +221,7 @@ export function BurrowSidebar({
               data-testid="delete-burrow-cancel"
               size="sm"
               variant="ghost"
-              onClick={() => setDeleting(null)}
+              onClick={() => setPendingDeleteBurrow(null)}
             >
               Keep
             </Button>
@@ -223,7 +229,7 @@ export function BurrowSidebar({
               data-testid="delete-burrow-confirm"
               size="sm"
               className="bg-destructive text-background hover:bg-destructive/90"
-              disabled={busy}
+              disabled={isDeleting}
               onClick={() => void confirmDelete()}
             >
               Delete

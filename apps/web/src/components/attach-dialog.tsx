@@ -11,7 +11,7 @@ const MEGABYTES = Math.round(MAX_ASSET_BYTES / 1024 / 1024);
 // The canvas and its styles load only when someone opens the drawing modal.
 const DrawingDialog = lazy(() => import("@/components/drawing-dialog"));
 
-const asFiles = ({ file }: FilePondFile): File[] =>
+const toFiles = ({ file }: FilePondFile): File[] =>
   file
     ? [new File([file], file.name, { type: file.type, lastModified: file.lastModified })]
     : [];
@@ -52,18 +52,24 @@ function Paperclip({ className }: { className?: string }) {
 // mounts, then reports every add or remove. The React adapter leaves a destroyed
 // instance behind when StrictMode double-mounts, so mount the core directly with
 // symmetric setup and teardown, and pin the seed for the mount.
-function Uploader({ initial, onChange }: { initial: File[]; onChange: (files: File[]) => void }) {
-  const host = useRef<HTMLDivElement>(null);
+function Uploader({
+  initial,
+  onChange,
+}: {
+  initial: File[];
+  onChange: (files: File[]) => void;
+}) {
+  const filePondHost = useRef<HTMLDivElement>(null);
   // FilePond calls back from outside React; an Effect Event sees the latest prop.
-  const report = useEffectEvent(onChange);
-  const seed = useRef(initial);
+  const reportFiles = useEffectEvent(onChange);
+  const seedFiles = useRef(initial);
 
   useEffect(() => {
-    const input = document.createElement("input");
-    input.type = "file";
-    host.current?.replaceChildren(input);
-    const options: FilePondOptions = {
-      files: seed.current,
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    filePondHost.current?.replaceChildren(fileInput);
+    const filePondOptions: FilePondOptions = {
+      files: seedFiles.current,
       allowMultiple: true,
       maxFiles: MAX_UPLOAD_FILES,
       maxFileSize: MAX_ASSET_BYTES,
@@ -71,15 +77,15 @@ function Uploader({ initial, onChange }: { initial: File[]; onChange: (files: Fi
       credits: false,
       instantUpload: false,
       labelIdle: 'Drop images or PDFs here, or <span class="filepond--label-action">browse</span>',
-      onupdatefiles: (items) => report(items.flatMap(asFiles)),
+      onupdatefiles: (pondFiles) => reportFiles(pondFiles.flatMap(toFiles)),
     };
-    const pond = create(input, options);
+    const filePond = create(fileInput, filePondOptions);
     return () => {
-      void pond.destroy();
+      void filePond.destroy();
     };
   }, []);
 
-  return <div ref={host} />;
+  return <div ref={filePondHost} />;
 }
 
 type AttachmentPickerProps = {
@@ -101,17 +107,17 @@ export function AttachmentPicker({
   onDialogOpenChange,
   className,
 }: AttachmentPickerProps) {
-  const [open, setOpen] = useState(false);
-  const [drawOpen, setDrawOpen] = useState(false);
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [isDrawingOpen, setIsDrawingOpen] = useState(false);
 
-  const show = (next: boolean) => {
-    setOpen(next);
-    onDialogOpenChange?.(next);
+  const setPickerOpen = (isOpen: boolean) => {
+    setIsPickerOpen(isOpen);
+    onDialogOpenChange?.(isOpen);
   };
 
-  const setDrawing = (next: boolean) => {
-    setDrawOpen(next);
-    onDialogOpenChange?.(next);
+  const setDrawingOpen = (isOpen: boolean) => {
+    setIsDrawingOpen(isOpen);
+    onDialogOpenChange?.(isOpen);
   };
 
   return (
@@ -126,7 +132,7 @@ export function AttachmentPicker({
           size="xs"
           variant="ghost"
           className="shrink-0 text-muted-foreground"
-          onClick={() => show(true)}
+          onClick={() => setPickerOpen(true)}
         >
           <Paperclip className="size-3.5" />
           Attach
@@ -138,21 +144,23 @@ export function AttachmentPicker({
           variant="ghost"
           className="shrink-0 text-muted-foreground"
           disabled={files.length >= MAX_UPLOAD_FILES}
-          onClick={() => setDrawing(true)}
+          onClick={() => setDrawingOpen(true)}
         >
           <Pencil className="size-3.5" />
           Draw
         </Button>
-        {files.map((file, index) => (
+        {files.map((attachedFile, fileIndex) => (
           <button
-            key={`${file.name}-${index}`}
+            key={`${attachedFile.name}-${fileIndex}`}
             type="button"
-            data-testid={`attach-file-${scope}-${index}`}
-            title={`Remove ${file.name}`}
-            onClick={() => onChange(files.filter((_, at) => at !== index))}
+            data-testid={`attach-file-${scope}-${fileIndex}`}
+            title={`Remove ${attachedFile.name}`}
+            onClick={() =>
+              onChange(files.filter((_, currentIndex) => currentIndex !== fileIndex))
+            }
             className="flex max-w-40 shrink-0 items-center gap-1 truncate rounded-full border bg-muted/50 py-0.5 pr-2 pl-2.5 text-[11px] text-muted-foreground hover:text-foreground"
           >
-            <span className="truncate">{file.name}</span>
+            <span className="truncate">{attachedFile.name}</span>
             <span aria-hidden className="text-[13px] leading-none">
               ×
             </span>
@@ -160,7 +168,7 @@ export function AttachmentPicker({
         ))}
       </div>
 
-      {drawOpen && (
+      {isDrawingOpen && (
         <Suspense
           fallback={
             <div
@@ -172,13 +180,13 @@ export function AttachmentPicker({
           }
         >
           <DrawingDialog
-            onAdd={(file) => onChange([...files, file].slice(0, MAX_UPLOAD_FILES))}
-            onClose={() => setDrawing(false)}
+            onAdd={(drawnFile) => onChange([...files, drawnFile].slice(0, MAX_UPLOAD_FILES))}
+            onClose={() => setDrawingOpen(false)}
           />
         </Suspense>
       )}
 
-      <Dialog open={open} onOpenChange={show}>
+      <Dialog open={isPickerOpen} onOpenChange={setPickerOpen}>
         <DialogContent
           data-testid={`attach-dialog-${scope}`}
           aria-describedby={undefined}
@@ -209,7 +217,11 @@ export function AttachmentPicker({
                 ? `${files.length} of ${MAX_UPLOAD_FILES} attached`
                 : `Up to ${MAX_UPLOAD_FILES} files · ${MEGABYTES} MB each`}
             </span>
-            <Button data-testid={`attach-done-${scope}`} size="sm" onClick={() => show(false)}>
+            <Button
+              data-testid={`attach-done-${scope}`}
+              size="sm"
+              onClick={() => setPickerOpen(false)}
+            >
               Done
             </Button>
           </div>

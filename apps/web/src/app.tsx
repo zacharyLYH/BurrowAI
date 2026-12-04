@@ -31,8 +31,8 @@ import { useBurrow } from "@/lib/use-burrow";
 import { recallBurrow, rememberBurrow, useBurrows } from "@/lib/use-burrows";
 import { ask as askApi } from "@/lib/stream";
 
-const FIT = { padding: 0.12, duration: 250 };
-type Overlay = "palette" | "settings" | "shortcuts";
+const FIT_VIEW_OPTIONS = { padding: 0.12, duration: 250 };
+type OverlayName = "palette" | "settings" | "shortcuts";
 
 function Notice({ children }: { children: ReactNode }) {
   return (
@@ -42,20 +42,37 @@ function Notice({ children }: { children: ReactNode }) {
   );
 }
 
-const readPath = () => window.location.pathname;
+function LoadFailureNotice({
+  failureMessage,
+  onRetryLoad,
+}: {
+  failureMessage: string;
+  onRetryLoad: () => void;
+}) {
+  return (
+    <Notice>
+      {failureMessage}
+      <Button size="sm" variant="outline" onClick={onRetryLoad}>
+        Retry
+      </Button>
+    </Notice>
+  );
+}
+
+const readLocationPath = () => window.location.pathname;
 
 function OfflineNotice() {
-  const [online, setOnline] = useState(navigator.onLine);
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
   useEffect(() => {
-    const sync = () => setOnline(navigator.onLine);
-    window.addEventListener("online", sync);
-    window.addEventListener("offline", sync);
+    const syncOnlineState = () => setIsOnline(navigator.onLine);
+    window.addEventListener("online", syncOnlineState);
+    window.addEventListener("offline", syncOnlineState);
     return () => {
-      window.removeEventListener("online", sync);
-      window.removeEventListener("offline", sync);
+      window.removeEventListener("online", syncOnlineState);
+      window.removeEventListener("offline", syncOnlineState);
     };
   }, []);
-  return online ? null : (
+  return isOnline ? null : (
     <div
       data-testid="offline-notice"
       className="db-bottom-overlay fixed left-1/2 z-50 -translate-x-1/2 rounded-md bg-foreground px-3 py-2 text-xs text-background shadow-lg"
@@ -66,79 +83,82 @@ function OfflineNotice() {
 }
 
 export function AuthGate() {
-  const [session, setSession] = useState<Session | null>();
-  const [notice, setNotice] = useState("");
-  const [path, setPath] = useState(readPath);
-  const [signInSearch] = useState(() => window.location.search);
+  const [accountSession, setAccountSession] = useState<Session | null>();
+  const [signInNotice, setSignInNotice] = useState("");
+  const [currentPath, setCurrentPath] = useState(readLocationPath);
+  const [signInQueryString] = useState(() => window.location.search);
 
-  const navigate = useCallback((url: string) => {
-    const target = new URL(url, window.location.origin);
-    if (window.location.pathname + window.location.search !== target.pathname + target.search) {
-      window.history.pushState({}, "", target.pathname + target.search);
+  const goToPath = useCallback((pathWithQuery: string) => {
+    const targetUrl = new URL(pathWithQuery, window.location.origin);
+    if (
+      window.location.pathname + window.location.search !==
+      targetUrl.pathname + targetUrl.search
+    ) {
+      window.history.pushState({}, "", targetUrl.pathname + targetUrl.search);
     }
-    setPath(target.pathname);
+    setCurrentPath(targetUrl.pathname);
   }, []);
 
   useEffect(() => {
-    const sync = () => setPath(readPath());
-    window.addEventListener("popstate", sync);
-    return () => window.removeEventListener("popstate", sync);
+    const syncPathFromHistory = () => setCurrentPath(readLocationPath());
+    window.addEventListener("popstate", syncPathFromHistory);
+    return () => window.removeEventListener("popstate", syncPathFromHistory);
   }, []);
 
   useEffect(() => {
-    let live = true;
-    const expired = onAuthExpired(() => {
+    let stillMounted = true;
+    const unsubscribeAuthExpired = onAuthExpired(() => {
       void removePush();
       resetSettings();
-      if (live) setSession(null);
+      if (stillMounted) setAccountSession(null);
     });
     void apiFetch("/api/auth/me")
-      .then(async (response) => {
-        if (!live) return;
-        setSession(response.ok ? ((await response.json()) as Session) : null);
+      .then(async (accountResponse) => {
+        if (!stillMounted) return;
+        setAccountSession(accountResponse.ok ? ((await accountResponse.json()) as Session) : null);
       })
-      .catch(() => live && setSession(null));
+      .catch(() => stillMounted && setAccountSession(null));
     return () => {
-      live = false;
-      expired();
+      stillMounted = false;
+      unsubscribeAuthExpired();
     };
   }, []);
 
   // The landing page is public and never redirects. The workspace sends signed-out
   // visitors to sign in, and a signed-in visitor on sign-in goes to the workspace.
   useEffect(() => {
-    if (session === undefined) return;
-    if (session && path === "/sign-in") navigate("/app");
-    if (!session && path !== "/" && path !== "/sign-in") navigate("/sign-in");
-  }, [session, path, navigate]);
+    if (accountSession === undefined) return;
+    if (accountSession && currentPath === "/sign-in") goToPath("/app");
+    if (!accountSession && currentPath !== "/" && currentPath !== "/sign-in") goToPath("/sign-in");
+  }, [accountSession, currentPath, goToPath]);
 
-  if (path === "/") return <Landing signedIn={Boolean(session)} />;
-  if (session === undefined) return <Notice>Loading account…</Notice>;
-  if (session === null) {
+  if (currentPath === "/") return <Landing signedIn={Boolean(accountSession)} />;
+  if (accountSession === undefined) return <Notice>Loading account…</Notice>;
+  if (accountSession === null) {
     return (
       <AuthScreen
-        notice={notice}
-        onSession={(session) => {
+        notice={signInNotice}
+        onSession={(signedInSession) => {
           void removePush();
-          setNotice("");
-          setSession(session);
-          navigate(`/app${signInSearch}`);
+          setSignInNotice("");
+          setAccountSession(signedInSession);
+          goToPath(`/app${signInQueryString}`);
         }}
       />
     );
   }
-  if (path === "/sign-in") return <Notice>Opening workspace…</Notice>;
+  if (currentPath === "/sign-in") return <Notice>Opening workspace…</Notice>;
 
   return (
     <App
-      session={session}
-      onSignOut={(message = "") => {
+      session={accountSession}
+      onSignOut={(noticeMessage = "") => {
         // Delete the server row before logout clears the cookie.
         void removePush().finally(() => fetch("/api/auth/logout", { method: "POST" }));
         resetSettings();
-        setNotice(message);
-        setSession(null);
-        navigate("/sign-in");
+        setSignInNotice(noticeMessage);
+        setAccountSession(null);
+        goToPath("/sign-in");
       }}
     />
   );
@@ -149,42 +169,54 @@ export function App({
   onSignOut,
 }: {
   session: Session;
-  onSignOut: (notice?: string) => void;
+  onSignOut: (noticeMessage?: string) => void;
 }) {
-  const { burrows, loading, loadError, reload, create, rename, remove } = useBurrows();
-  const [deepLink] = useState(() => {
+  const {
+    burrows: burrowList,
+    loading: burrowsAreLoading,
+    loadError: burrowListError,
+    reload: reloadBurrowList,
+    create: createBurrow,
+    rename: renameBurrow,
+    remove: deleteBurrow,
+  } = useBurrows();
+  const [deepLinkTarget] = useState(() => {
     const query = new URLSearchParams(window.location.search);
     return { burrowId: query.get("burrow"), nodeId: query.get("node") };
   });
-  const [selectedId, setSelectedId] = useState(
-    () => deepLink.burrowId ?? recallBurrow(session.user.id),
+  const [selectedBurrowId, setSelectedBurrowId] = useState(
+    () => deepLinkTarget.burrowId ?? recallBurrow(session.user.id),
   );
-  const [created, setCreated] = useState<{ burrowId: string; nodeId: string } | null>(null);
-  const [newOpen, setNewOpen] = useState(false);
-  const [modelConfigured, setModelConfigured] = useState<boolean>();
-  const [promptDismissed, setPromptDismissed] = useState(false);
+  const [createdCard, setCreatedCard] = useState<{ burrowId: string; nodeId: string } | null>(
+    null,
+  );
+  const [newBurrowDialogOpen, setNewBurrowDialogOpen] = useState(false);
+  const [isModelConfigured, setIsModelConfigured] = useState<boolean>();
+  const [modelPromptDismissed, setModelPromptDismissed] = useState(false);
 
   // One provider-status read per app load, shared with the settings prompt.
   useEffect(() => {
-    void loadSettings().then((providers) => setModelConfigured(providers?.model));
+    void loadSettings().then((providerAvailability) =>
+      setIsModelConfigured(providerAvailability?.model),
+    );
   }, []);
 
   // The stored id wins when it still exists; otherwise the account's first
   // burrow. Selecting writes the id for this user on this device only.
-  const selected = useMemo(
+  const selectedBurrow = useMemo(
     () =>
-      burrows.find((burrow) => burrow.id === selectedId) ??
-      burrows.find((burrow) => burrow.id === session.burrowId) ??
-      burrows[0] ??
+      burrowList.find((burrow) => burrow.id === selectedBurrowId) ??
+      burrowList.find((burrow) => burrow.id === session.burrowId) ??
+      burrowList[0] ??
       null,
-    [burrows, selectedId, session.burrowId],
+    [burrowList, selectedBurrowId, session.burrowId],
   );
 
-  const select = useCallback(
-    (id: string) => {
-      setCreated((current) => (current?.burrowId === id ? current : null));
-      setSelectedId(id);
-      rememberBurrow(session.user.id, id);
+  const selectBurrow = useCallback(
+    (burrowId: string) => {
+      setCreatedCard(null);
+      setSelectedBurrowId(burrowId);
+      rememberBurrow(session.user.id, burrowId);
       // A link chooses the entry; a deliberate pick replaces it.
       window.history.replaceState({}, "", window.location.pathname);
     },
@@ -193,92 +225,102 @@ export function App({
 
   // The list owns the selection, so deleting the open burrow hands the canvas to
   // the next one. An account left with nothing gets a fresh empty burrow.
-  const removeBurrow = async (id: string): Promise<string | null> => {
-    const error = await remove(id);
-    if (error || id !== selected?.id) return error;
-    const next = burrows.find((burrow) => burrow.id !== id);
-    if (next) {
-      select(next.id);
+  const deleteBurrowAndSelectNext = async (burrowId: string): Promise<string | null> => {
+    const deleteError = await deleteBurrow(burrowId);
+    if (deleteError || burrowId !== selectedBurrow?.id) return deleteError;
+    const nextBurrow = burrowList.find((burrow) => burrow.id !== burrowId);
+    if (nextBurrow) {
+      selectBurrow(nextBurrow.id);
       return null;
     }
-    const result = await create("New burrow");
-    if ("burrow" in result) select(result.burrow.id);
+    const createResult = await createBurrow("New burrow");
+    if ("burrow" in createResult) selectBurrow(createResult.burrow.id);
     return null;
   };
 
   // A new burrow starts with its first question. The row is stored by the first
   // pending event; the canvas then loads it and attaches to the same run.
-  const startBurrow = async (question: string, prediction?: string, files?: File[]) => {
-    const result = await create(titleFromAsk(question) || "New burrow");
-    if ("error" in result) return result.error;
-    const burrowId = result.burrow.id;
-    const controller = new AbortController();
-    const nodeId = await new Promise<string>((resolve) => {
+  const startBurrowWithQuestion = async (
+    questionText: string,
+    predictionText?: string,
+    uploadFiles?: File[],
+  ) => {
+    const createResult = await createBurrow(titleFromAsk(questionText) || "New burrow");
+    if ("error" in createResult) return createResult.error;
+    const newBurrowId = createResult.burrow.id;
+    const firstAskController = new AbortController();
+    const firstCardId = await new Promise<string>((resolveFirstCardId) => {
       void askApi(
-        { parentId: null, burrowId, origin: { question }, prediction, files },
-        controller.signal,
-        (event) => {
-          if (event.type !== "node.pending") return;
-          controller.abort();
-          resolve(event.nodeId);
+        {
+          parentId: null,
+          burrowId: newBurrowId,
+          origin: { question: questionText },
+          prediction: predictionText,
+          files: uploadFiles,
+        },
+        firstAskController.signal,
+        (streamEvent) => {
+          if (streamEvent.type !== "node.pending") return;
+          firstAskController.abort();
+          resolveFirstCardId(streamEvent.nodeId);
         },
       )
         .catch(() => undefined)
-        .finally(() => resolve(""));
+        .finally(() => resolveFirstCardId(""));
     });
-    if (!nodeId) {
+    if (!firstCardId) {
       toast.error("The burrow was created, but its first answer could not start.");
       return null;
     }
-    setCreated({ burrowId, nodeId });
-    select(burrowId);
+    // Select first, so the new card's focus is the latest intent.
+    selectBurrow(newBurrowId);
+    setCreatedCard({ burrowId: newBurrowId, nodeId: firstCardId });
     return null;
   };
 
-  if (loading) return <Notice>Loading burrows…</Notice>;
-  if (loadError) {
-    return (
-      <Notice>
-        Couldn&apos;t load burrows.
-        <Button size="sm" variant="outline" onClick={reload}>
-          Retry
-        </Button>
-      </Notice>
-    );
+  if (burrowsAreLoading) return <Notice>Loading burrows…</Notice>;
+  if (burrowListError) {
+    return <LoadFailureNotice failureMessage="Couldn't load burrows." onRetryLoad={reloadBurrowList} />;
   }
-  if (!selected) return <Notice>No burrows yet.</Notice>;
+  if (!selectedBurrow) return <Notice>No burrows yet.</Notice>;
 
   // One focus target per mount: the card just created, else a deep-linked card.
-  const focus = created?.burrowId === selected.id ? created : deepLink;
+  const focusTarget = createdCard?.burrowId === selectedBurrow.id ? createdCard : deepLinkTarget;
 
   return (
     <div data-testid="app" className="h-dvh w-full overflow-hidden">
       <OfflineNotice />
       <SidebarProvider>
         <BurrowSidebar
-          burrows={burrows}
-          selectedId={selected.id}
-          selectedTitle={selected.title}
-          onSelect={select}
-          onNew={() => setNewOpen(true)}
-          onRename={rename}
-          onDelete={removeBurrow}
+          burrows={burrowList}
+          selectedBurrowId={selectedBurrow.id}
+          selectedBurrowTitle={selectedBurrow.title}
+          onSelectBurrow={selectBurrow}
+          onCreateBurrow={() => setNewBurrowDialogOpen(true)}
+          onRenameBurrow={renameBurrow}
+          onDeleteBurrow={deleteBurrowAndSelectNext}
         />
         <SidebarInset>
           <Workspace
-            key={selected.id}
+            key={selectedBurrow.id}
             session={session}
-            burrowId={selected.id}
-            title={selected.title}
-            onNew={() => setNewOpen(true)}
+            openBurrowId={selectedBurrow.id}
+            burrowTitle={selectedBurrow.title}
+            onNewBurrow={() => setNewBurrowDialogOpen(true)}
             onSignOut={onSignOut}
-            showModelPrompt={modelConfigured === false && !promptDismissed}
-            onDismissPrompt={() => setPromptDismissed(true)}
-            onModelSaved={() => setModelConfigured(true)}
-            initialFocusId={focus.burrowId === selected.id ? focus.nodeId : null}
+            shouldPromptForModel={isModelConfigured === false && !modelPromptDismissed}
+            onDismissModelPrompt={() => setModelPromptDismissed(true)}
+            onModelSaved={() => setIsModelConfigured(true)}
+            initialFocusCardId={
+              focusTarget.burrowId === selectedBurrow.id ? focusTarget.nodeId : null
+            }
           />
         </SidebarInset>
-        <NewBurrowDialog open={newOpen} onOpenChange={setNewOpen} onCreate={startBurrow} />
+        <NewBurrowDialog
+          open={newBurrowDialogOpen}
+          onOpenChange={setNewBurrowDialogOpen}
+          onCreate={startBurrowWithQuestion}
+        />
         <Toaster />
       </SidebarProvider>
     </div>
@@ -287,138 +329,155 @@ export function App({
 
 function Workspace({
   session,
-  burrowId,
-  title,
-  onNew,
+  openBurrowId,
+  burrowTitle,
+  onNewBurrow,
   onSignOut,
-  showModelPrompt,
-  onDismissPrompt,
+  shouldPromptForModel,
+  onDismissModelPrompt,
   onModelSaved,
-  initialFocusId,
+  initialFocusCardId,
 }: {
   session: Session;
-  burrowId: string;
-  title: string;
-  onNew: () => void;
-  onSignOut: (notice?: string) => void;
-  showModelPrompt: boolean;
-  onDismissPrompt: () => void;
+  openBurrowId: string;
+  burrowTitle: string;
+  onNewBurrow: () => void;
+  onSignOut: (noticeMessage?: string) => void;
+  shouldPromptForModel: boolean;
+  onDismissModelPrompt: () => void;
   onModelSaved: () => void;
-  initialFocusId: string | null;
+  initialFocusCardId: string | null;
 }) {
-  const burrow = useBurrow(burrowId, initialFocusId, (message) => toast.error(message));
-  const settings = useSettings();
-  const push = usePush();
+  const burrowState = useBurrow(openBurrowId, initialFocusCardId, (failureMessage) =>
+    toast.error(failureMessage),
+  );
+  const userSettings = useSettings();
+  const pushController = usePush();
   const { fitView, setCenter } = useReactFlow();
 
-  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const [openOverlayName, setOpenOverlayName] = useState<OverlayName | null>(null);
+  const closeOverlay = () => setOpenOverlayName(null);
+  const openSettingsOverlay = () => setOpenOverlayName("settings");
+  const toggleOverlay = (overlayName: OverlayName) =>
+    setOpenOverlayName((currentlyOpen) =>
+      currentlyOpen === overlayName ? null : overlayName,
+    );
 
-  const byId = useMemo(() => new Map(burrow.nodes.map((node) => [node.id, node])), [burrow.nodes]);
-  const { passage, askPassage, clearPassage } = usePassageSelection();
+  const cardsById = useMemo(
+    () => new Map(burrowState.nodes.map((cardNode) => [cardNode.id, cardNode])),
+    [burrowState.nodes],
+  );
+  const { pendingPassage, openPassageAsk, dismissPassage } = usePassageSelection();
 
   // The server owns the camera: the canvas starts at the stored viewport and
   // every later move writes back. Writes stay off until React Flow is ready.
-  const [cameraReady, setCameraReady] = useState(false);
+  const [isCanvasReady, setIsCanvasReady] = useState(false);
 
   // Nodes carry a seed size, so the camera can center before measurement.
-  const center = useCallback(
-    (id: string, duration = 300) => {
-      const at = byId.get(id)?.position;
-      if (!at) return;
-      void setCenter(at.x + CARD_WIDTH / 2, at.y + CARD_HEIGHT / 2, { zoom: 0.9, duration });
+  const centerOnCard = useCallback(
+    (cardId: string, animationDuration = 300) => {
+      const cardPosition = cardsById.get(cardId)?.position;
+      if (!cardPosition) return;
+      void setCenter(cardPosition.x + CARD_WIDTH / 2, cardPosition.y + CARD_HEIGHT / 2, {
+        zoom: 0.9,
+        duration: animationDuration,
+      });
     },
-    [byId, setCenter],
+    [cardsById, setCenter],
   );
 
   // One focus target for every card this client creates: the first card of a
   // new burrow and every later branch take the same path. Opening a burrow
   // reads its stored camera instead, because nothing requested focus.
-  const { focusId, clearFocus } = burrow;
+  const { focusId: cardToFocusId, clearFocus: consumeFocus } = burrowState;
   useEffect(() => {
     // setCenter is a no-op until React Flow has sized the pane.
-    if (!cameraReady || !focusId || !byId.has(focusId)) return;
-    center(focusId, 0);
-    clearFocus();
-  }, [cameraReady, focusId, byId, center, clearFocus]);
+    if (!isCanvasReady || !cardToFocusId || !cardsById.has(cardToFocusId)) return;
+    centerOnCard(cardToFocusId, 0);
+    consumeFocus();
+  }, [isCanvasReady, cardToFocusId, cardsById, centerOnCard, consumeFocus]);
 
-  const actions: CardActions = {
-    onFollowUp: burrow.followUp,
-    onRetry: burrow.retry,
-    onStop: burrow.stop,
-    onRename: (id, title) => void burrow.rename(id, title),
-    onDelete: async (id) => {
-      const ids = await burrow.remove(id);
-      if (!ids) return;
-      toast(ids.length > 1 ? `Branch deleted · ${ids.length} cards` : "Card deleted", {
-        duration: 8000,
-        action: { label: "Undo", onClick: () => void burrow.restore(id) },
-      });
+  const cardActions: CardActions = {
+    onFollowUp: burrowState.followUp,
+    onRetry: burrowState.retry,
+    onStop: burrowState.stop,
+    onRename: (cardId, nextTitle) => void burrowState.rename(cardId, nextTitle),
+    onDelete: async (cardId) => {
+      const removedCardIds = await burrowState.remove(cardId);
+      if (!removedCardIds) return;
+      toast(
+        removedCardIds.length > 1
+          ? `Branch deleted · ${removedCardIds.length} cards`
+          : "Card deleted",
+        {
+          duration: 8000,
+          action: { label: "Undo", onClick: () => void burrowState.restore(cardId) },
+        },
+      );
     },
-    onCopyCard: (id) => {
-      const node = byId.get(id);
-      if (node)
-        void navigator.clipboard.writeText(cardMarkdown(node)).then(() => {
+    onCopyCard: (cardId) => {
+      const cardNode = cardsById.get(cardId);
+      if (cardNode)
+        void navigator.clipboard.writeText(cardMarkdown(cardNode)).then(() => {
           haptics.success();
           toast("Card copied", { duration: 2000 });
         });
     },
-    onSettings: () => setOverlay("settings"),
-    onResize: burrow.resizeNode,
+    onSettings: openSettingsOverlay,
+    onResize: burrowState.resizeNode,
   };
 
-  const download = () => exportBurrowHtml(title);
+  const downloadBurrowHtml = () => exportBurrowHtml(burrowTitle);
 
   useShortcuts({
-    palette: () => setOverlay((open) => (open === "palette" ? null : "palette")),
-    help: () => setOverlay((open) => (open === "shortcuts" ? null : "shortcuts")),
+    palette: () => toggleOverlay("palette"),
+    help: () => toggleOverlay("shortcuts"),
     escape: () => {
-      setOverlay(null);
-      clearPassage();
+      closeOverlay();
+      dismissPassage();
     },
   });
 
-  if (burrow.loading) return <Notice>Loading burrow…</Notice>;
-  if (burrow.loadError) {
+  if (burrowState.loading) return <Notice>Loading burrow…</Notice>;
+  if (burrowState.loadError) {
     return (
-      <Notice>
-        Couldn&apos;t load the burrow.
-        <Button size="sm" variant="outline" onClick={burrow.reload}>
-          Retry
-        </Button>
-      </Notice>
+      <LoadFailureNotice failureMessage="Couldn't load the burrow." onRetryLoad={burrowState.reload} />
     );
   }
 
   return (
     <div data-testid="workspace" className="relative h-full w-full">
-      {burrow.nodes.length === 0 ? (
-        <EmptyCanvas onNew={onNew} />
+      {burrowState.nodes.length === 0 ? (
+        <EmptyCanvas onCreateBurrow={onNewBurrow} />
       ) : (
         <Canvas
-          nodes={burrow.nodes}
-          presets={presetsFor(settings, "followUp")}
-          actions={actions}
-          onMove={burrow.moveNode}
-          onCameraMove={burrow.trackViewport}
-          onMoveEnd={(next) => {
-            if (cameraReady) burrow.saveViewport(next);
+          nodes={burrowState.nodes}
+          presets={presetsFor(userSettings, "followUp")}
+          actions={cardActions}
+          onMove={burrowState.moveNode}
+          onCameraMove={burrowState.trackViewport}
+          onMoveEnd={(nextViewport) => {
+            if (isCanvasReady) burrowState.saveViewport(nextViewport);
           }}
-          viewport={burrow.viewport}
-          onReady={() => setCameraReady(true)}
+          viewport={burrowState.viewport}
+          onReady={() => setIsCanvasReady(true)}
         />
       )}
 
       <Toolbar
-        onFit={() => void fitView(FIT)}
-        onNew={onNew}
-        onSettings={() => setOverlay("settings")}
-        onPalette={() => setOverlay("palette")}
-        onShortcuts={() => setOverlay("shortcuts")}
-        onExport={download}
-        canExport={burrow.nodes.length > 0}
+        onFit={() => void fitView(FIT_VIEW_OPTIONS)}
+        onNew={onNewBurrow}
+        onSettings={openSettingsOverlay}
+        onPalette={() => toggleOverlay("palette")}
+        onShortcuts={() => toggleOverlay("shortcuts")}
+        onExport={downloadBurrowHtml}
+        canExport={burrowState.nodes.length > 0}
       />
 
-      <Dialog open={showModelPrompt} onOpenChange={(next) => !next && onDismissPrompt()}>
+      <Dialog
+        open={shouldPromptForModel}
+        onOpenChange={(nextOpen) => !nextOpen && onDismissModelPrompt()}
+      >
         <DialogContent
           data-testid="model-prompt"
           aria-describedby={undefined}
@@ -429,15 +488,15 @@ function Workspace({
             Model is required to ask; Search is optional. You can keep browsing without one.
           </p>
           <div className="mt-4 flex justify-end gap-2">
-            <Button data-testid="model-prompt-dismiss" size="sm" variant="ghost" onClick={onDismissPrompt}>
+            <Button data-testid="model-prompt-dismiss" size="sm" variant="ghost" onClick={onDismissModelPrompt}>
               Not now
             </Button>
             <Button
               data-testid="model-prompt-open"
               size="sm"
               onClick={() => {
-                onDismissPrompt();
-                setOverlay("settings");
+                onDismissModelPrompt();
+                openSettingsOverlay();
               }}
             >
               Open settings
@@ -446,51 +505,60 @@ function Workspace({
         </DialogContent>
       </Dialog>
 
-      {passage?.stage === "confirm" && (
-        <SelectionAsk style={{ left: passage.pillLeft, top: passage.pillTop }} onAsk={askPassage} />
+      {pendingPassage?.step === "confirm" && (
+        <SelectionAsk
+          placementStyle={{ left: pendingPassage.pillLeft, top: pendingPassage.pillTop }}
+          onConfirmAsk={openPassageAsk}
+        />
       )}
 
-      {passage?.stage === "ask" && (
+      {pendingPassage?.step === "ask" && (
         <AskPopover
-          text={passage.text}
-          presets={presetsFor(settings, "selection")}
-          style={{ left: passage.popoverLeft, top: passage.popoverTop }}
-          onAsk={(question, preset, prediction) => {
-            burrow.ask(
-              passage.sourceId,
-              { question, preset, selectedText: passage.text },
-              prediction,
-            );
-            clearPassage();
+          quotedPassage={pendingPassage.quotedText}
+          presets={presetsFor(userSettings, "selection")}
+          placementStyle={{
+            left: pendingPassage.popoverLeft,
+            top: pendingPassage.popoverTop,
           }}
-          onClose={clearPassage}
+          onSubmitAsk={(questionText, chosenPreset, predictionText) => {
+            burrowState.ask(
+              pendingPassage.sourceCardId,
+              { question: questionText, preset: chosenPreset, selectedText: pendingPassage.quotedText },
+              predictionText,
+            );
+            dismissPassage();
+          }}
+          onDismissPopover={dismissPassage}
         />
       )}
 
       <Palette
-        open={overlay === "palette"}
-        nodes={burrow.nodes}
-        onClose={() => setOverlay(null)}
-        onJump={center}
+        open={openOverlayName === "palette"}
+        nodes={burrowState.nodes}
+        onClose={closeOverlay}
+        onJump={centerOnCard}
         commands={[
-          { label: "Fit to screen", run: () => void fitView(FIT) },
+          { label: "Fit to screen", run: () => void fitView(FIT_VIEW_OPTIONS) },
           { label: "Toggle theme", run: toggleTheme },
-          { label: "Open settings", run: () => setOverlay("settings") },
-          { label: "Export as HTML", run: download },
+          { label: "Open settings", run: openSettingsOverlay },
+          { label: "Export as HTML", run: downloadBurrowHtml },
         ]}
       />
 
-      <PushPrompt push={push} userId={session.user.id} />
+      <PushPrompt push={pushController} userId={session.user.id} />
 
       <SettingsSheet
-        open={overlay === "settings"}
-        onClose={() => setOverlay(null)}
+        open={openOverlayName === "settings"}
+        onClose={closeOverlay}
         user={session.user}
         onSignOut={onSignOut}
         onModelSaved={onModelSaved}
-        push={push}
+        push={pushController}
       />
-      <Shortcuts open={overlay === "shortcuts"} onClose={() => setOverlay(null)} />
+      <Shortcuts
+        isOpen={openOverlayName === "shortcuts"}
+        onDismiss={closeOverlay}
+      />
       <Lightbox />
     </div>
   );

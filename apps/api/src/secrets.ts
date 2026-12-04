@@ -6,8 +6,8 @@ const KEY = createHash("sha256").update(`burrowai:provider:${secret}`).digest();
 export function seal(value: string) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", KEY, iv);
-  const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64");
+  const cipherBytes = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), cipherBytes]).toString("base64");
 }
 
 export function unseal(sealed: string) {

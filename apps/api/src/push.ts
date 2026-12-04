@@ -2,45 +2,49 @@ import { sendNotification, setVapidDetails } from "web-push";
 import type { PushPayload } from "@burrowai/types";
 import { deletePushSubscription, listPushSubscriptions } from "./db.ts";
 
-const publicKey = process.env.VAPID_PUBLIC_KEY;
-const privateKey = process.env.VAPID_PRIVATE_KEY;
-const subject = process.env.VAPID_SUBJECT;
-const relay = process.env.PUSH_RELAY;
-const configured = Boolean((publicKey && privateKey && subject) || relay);
-if (publicKey && privateKey && subject && !relay) {
-  setVapidDetails(subject, publicKey, privateKey);
+const vapidPublicKey = process.env.VAPID_PUBLIC_KEY;
+const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY;
+const vapidSubject = process.env.VAPID_SUBJECT;
+const pushRelay = process.env.PUSH_RELAY;
+const isPushConfigured = Boolean(
+  (vapidPublicKey && vapidPrivateKey && vapidSubject) || pushRelay,
+);
+if (vapidPublicKey && vapidPrivateKey && vapidSubject && !pushRelay) {
+  setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
 }
 
-const gone = (status?: number) => status === 404 || status === 410;
+const isGoneEndpoint = (status?: number) => status === 404 || status === 410;
 
 // Push is best-effort; a dead endpoint is removed, everything else is ignored.
 export async function sendPush(userId: string, payload: PushPayload, endpoint?: string) {
-  if (!configured) return;
-  const subscriptions = listPushSubscriptions(userId).filter(
-    (item) => !endpoint || item.endpoint === endpoint,
+  if (!isPushConfigured) return;
+  const userSubscriptions = listPushSubscriptions(userId).filter(
+    (savedSubscription) => !endpoint || savedSubscription.endpoint === endpoint,
   );
   await Promise.all(
-    subscriptions.map(async (subscription) => {
-      if (relay) {
-        const response = await fetch(relay, {
+    userSubscriptions.map(async (pushSubscription) => {
+      if (pushRelay) {
+        const relayResponse = await fetch(pushRelay, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ endpoint: subscription.endpoint, payload }),
+          body: JSON.stringify({ endpoint: pushSubscription.endpoint, payload }),
         });
-        if (gone(response.status)) deletePushSubscription(userId, subscription.endpoint);
+        if (isGoneEndpoint(relayResponse.status)) {
+          deletePushSubscription(userId, pushSubscription.endpoint);
+        }
         return;
       }
       try {
         await sendNotification(
           {
-            endpoint: subscription.endpoint,
-            keys: { p256dh: subscription.p256dh, auth: subscription.auth },
+            endpoint: pushSubscription.endpoint,
+            keys: { p256dh: pushSubscription.p256dh, auth: pushSubscription.auth },
           },
           JSON.stringify(payload),
         );
-      } catch (error) {
-        if (gone((error as { statusCode?: number }).statusCode)) {
-          deletePushSubscription(userId, subscription.endpoint);
+      } catch (deliveryError) {
+        if (isGoneEndpoint((deliveryError as { statusCode?: number }).statusCode)) {
+          deletePushSubscription(userId, pushSubscription.endpoint);
         }
       }
     }),

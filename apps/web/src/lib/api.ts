@@ -1,42 +1,50 @@
 const AUTH_EXPIRED = "burrowai:auth-expired";
 
-let refreshing: Promise<boolean> | null = null;
+let sessionRefresh: Promise<boolean> | null = null;
 
 const notifyAuthExpired = () => window.dispatchEvent(new Event(AUTH_EXPIRED));
 
-export const onAuthExpired = (listener: () => void) => {
-  window.addEventListener(AUTH_EXPIRED, listener);
-  return () => window.removeEventListener(AUTH_EXPIRED, listener);
+export const onAuthExpired = (authExpiredListener: () => void) => {
+  window.addEventListener(AUTH_EXPIRED, authExpiredListener);
+  return () => window.removeEventListener(AUTH_EXPIRED, authExpiredListener);
 };
 
 async function refreshSession() {
-  refreshing ??= fetch("/api/auth/refresh", { method: "POST" })
-    .then((response) => response.ok)
+  sessionRefresh ??= fetch("/api/auth/refresh", { method: "POST" })
+    .then((refreshResponse) => refreshResponse.ok)
     .catch(() => false)
     .finally(() => {
-      refreshing = null;
+      sessionRefresh = null;
     });
-  return refreshing;
+  return sessionRefresh;
 }
 
 // Access cookies are short-lived. Retry once after a refresh; the auth
 // middleware rejects before any route handler runs, so a retry cannot duplicate
 // a mutation.
-export async function apiFetch(input: RequestInfo | URL, init?: RequestInit, retry = true) {
-  const response = await fetch(input, init);
-  if (response.status !== 401 || !retry) return response;
+export async function apiFetch(
+  requestInput: RequestInfo | URL,
+  requestInit?: RequestInit,
+  shouldRetry = true,
+) {
+  const apiResponse = await fetch(requestInput, requestInit);
+  if (apiResponse.status !== 401 || !shouldRetry) return apiResponse;
   if (!(await refreshSession())) {
     notifyAuthExpired();
-    return response;
+    return apiResponse;
   }
-  return apiFetch(input, init, false);
+  return apiFetch(requestInput, requestInit, false);
 }
 
-export function apiJson(path: string, method: "POST" | "PATCH" | "DELETE", body?: unknown) {
+export function apiJson(
+  path: string,
+  method: "POST" | "PATCH" | "DELETE",
+  requestBody?: unknown,
+) {
   return apiFetch(`/api${path}`, {
     method,
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify(requestBody),
   });
 }
 

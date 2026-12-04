@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_VIEWPORT,
@@ -97,6 +97,18 @@ db.exec("PRAGMA foreign_keys = ON");
 db.exec("PRAGMA journal_mode = WAL");
 
 migrate(db);
+
+// Every read here is one of three shapes; these keep the row plumbing out of
+// each query.
+type Arg = SQLInputValue;
+const rowOf = <T>(statement: StatementSync, ...args: Arg[]) =>
+  statement.get(...args) as T | undefined;
+const maybe = <T, R>(statement: StatementSync, map: (row: T) => R, ...args: Arg[]): R | null => {
+  const row = rowOf<T>(statement, ...args);
+  return row === undefined ? null : map(row);
+};
+const exists = (statement: StatementSync, ...args: Arg[]) => Boolean(statement.get(...args));
+
 const toUser = (row: UserRow): User => ({ id: row.id, email: row.email });
 
 const toBurrow = (row: BurrowRow): Burrow => ({
@@ -134,15 +146,9 @@ const toNode = (row: NodeRow): Node => ({
 const userById = db.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`);
 const userByEmail = db.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE email = ?`);
 
-export function findUserByEmail(email: string): User | null {
-  const row = userByEmail.get(email) as UserRow | undefined;
-  return row ? toUser(row) : null;
-}
+export const findUserByEmail = (email: string): User | null => maybe(userByEmail, toUser, email);
 
-export function getUser(id: string): User | null {
-  const row = userById.get(id) as UserRow | undefined;
-  return row ? toUser(row) : null;
-}
+export const getUser = (id: string): User | null => maybe(userById, toUser, id);
 
 export function createAccount(email: string): User {
   const id = randomUUID();
@@ -172,12 +178,12 @@ export function createAccount(email: string): User {
   return { id, email };
 }
 
-export function primaryBurrow(userId: string): Burrow | null {
-  const row = db
-    .prepare(`SELECT ${BURROW_COLUMNS} FROM burrows WHERE user_id = ? ORDER BY created_at, id LIMIT 1`)
-    .get(userId) as BurrowRow | undefined;
-  return row ? toBurrow(row) : null;
-}
+const primaryBurrowRow = db.prepare(
+  `SELECT ${BURROW_COLUMNS} FROM burrows WHERE user_id = ? ORDER BY created_at, id LIMIT 1`,
+);
+
+export const primaryBurrow = (userId: string): Burrow | null =>
+  maybe(primaryBurrowRow, toBurrow, userId);
 
 const upsertNode = db.prepare(
   `INSERT INTO nodes (id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, ctx_tokens, status, error, position_x, position_y, width, height, created_at, updated_at)
@@ -221,47 +227,42 @@ export function putNode(userId: string, node: Node) {
   );
 }
 
-const nodeRow = (userId: string, id: string, includeDeleted: boolean) =>
-  db
-    .prepare(
-      `SELECT ${NODE_COLUMNS} FROM nodes
-       WHERE id = ? AND burrow_id IN (SELECT id FROM burrows WHERE user_id = ?)${includeDeleted ? "" : " AND deleted_at IS NULL"}`,
-    )
-    .get(id, userId) as NodeRow | undefined;
+const selectNode = (where: string) =>
+  db.prepare(
+    `SELECT ${NODE_COLUMNS} FROM nodes
+     WHERE id = ? AND burrow_id IN (SELECT id FROM burrows WHERE user_id = ?)${where}`,
+  );
+const liveNodeRow = selectNode(" AND deleted_at IS NULL");
+const anyNodeRow = selectNode("");
 
-export function getNode(userId: string, id: string): Node | null {
-  const row = nodeRow(userId, id, false);
-  return row ? toNode(row) : null;
-}
+export const getNode = (userId: string, id: string): Node | null =>
+  maybe(liveNodeRow, toNode, id, userId);
 
 const burrowRow = (userId: string, id: string) =>
   db.prepare(`SELECT ${BURROW_COLUMNS} FROM burrows WHERE id = ? AND user_id = ?`).get(id, userId) as
     | BurrowRow
     | undefined;
 
+const burrowNodes = db.prepare(
+  `SELECT ${NODE_COLUMNS} FROM nodes WHERE burrow_id = ? AND deleted_at IS NULL ORDER BY created_at, id`,
+);
+
 export function getBurrow(userId: string, id: string): { burrow: Burrow; nodes: Node[] } | null {
   const row = burrowRow(userId, id);
   if (!row) return null;
   const burrow = toBurrow(row);
-  const nodes = db
-    .prepare(
-      `SELECT ${NODE_COLUMNS} FROM nodes WHERE burrow_id = ? AND deleted_at IS NULL ORDER BY created_at, id`,
-    )
-    .all(burrow.id) as NodeRow[];
-  return { burrow, nodes: nodes.map(toNode) };
+  return { burrow, nodes: (burrowNodes.all(burrow.id) as NodeRow[]).map(toNode) };
 }
 
+const rootOf = db.prepare(
+  `SELECT 1 FROM nodes
+   WHERE burrow_id = ? AND parent_id IS NULL
+     AND burrow_id IN (SELECT id FROM burrows WHERE user_id = ?)`,
+);
+
 // One root per burrow is forever, so soft-deleted roots still count.
-export function hasRoot(userId: string, burrowId: string): boolean {
-  const row = db
-    .prepare(
-      `SELECT 1 FROM nodes
-       WHERE burrow_id = ? AND parent_id IS NULL
-         AND burrow_id IN (SELECT id FROM burrows WHERE user_id = ?)`,
-    )
-    .get(burrowId, userId);
-  return Boolean(row);
-}
+export const hasRoot = (userId: string, burrowId: string): boolean =>
+  exists(rootOf, burrowId, userId);
 
 type AssetRow = {
   id: string;
@@ -315,20 +316,14 @@ const insertAssetRow = db.prepare(
    ON CONFLICT(node_id, url) DO NOTHING`,
 );
 
-export function findAsset(nodeId: string, url: string): StoredAsset | null {
-  const row = assetByUrl.get(nodeId, url) as AssetRow | undefined;
-  return row ? toAsset(row) : null;
-}
+export const findAsset = (nodeId: string, url: string): StoredAsset | null =>
+  maybe(assetByUrl, toAsset, nodeId, url);
 
-export function getAssetByUrl(userId: string, nodeId: string, url: string): StoredAsset | null {
-  const row = assetForUser.get(nodeId, url, userId) as AssetRow | undefined;
-  return row ? toAsset(row) : null;
-}
+export const getAssetByUrl = (userId: string, nodeId: string, url: string): StoredAsset | null =>
+  maybe(assetForUser, toAsset, nodeId, url, userId);
 
-export function getAssetById(userId: string, nodeId: string, id: string): StoredAsset | null {
-  const row = assetByIdForUser.get(nodeId, id, userId) as AssetRow | undefined;
-  return row ? toAsset(row) : null;
-}
+export const getAssetById = (userId: string, nodeId: string, id: string): StoredAsset | null =>
+  maybe(assetByIdForUser, toAsset, nodeId, id, userId);
 
 export function listStoredAssets(userId: string, nodeId: string): StoredAsset[] {
   return (assetRows.all(nodeId, userId) as AssetRow[]).map(toAsset);
@@ -555,18 +550,17 @@ export function deleteBranch(userId: string, id: string): string[] | null {
 
 export type RestoreResult = { ids: string[] } | { error: "not deleted" | "root exists" };
 
+const liveRootOtherThan = db.prepare(
+  "SELECT 1 FROM nodes WHERE burrow_id = ? AND parent_id IS NULL AND deleted_at IS NULL AND id <> ?",
+);
+
 export function restoreBranch(userId: string, id: string): RestoreResult {
-  const node = nodeRow(userId, id, true);
+  const node = rowOf<NodeRow>(anyNodeRow, id, userId);
   if (!node?.deleted_at) return { error: "not deleted" };
   // A root that was deleted before a successor exists can never come back as a
   // second live root; report it before the trigger turns it into a 500.
   if (node.parent_id === null) {
-    const liveRoot = db
-      .prepare(
-        "SELECT 1 FROM nodes WHERE burrow_id = ? AND parent_id IS NULL AND deleted_at IS NULL AND id <> ?",
-      )
-      .get(node.burrow_id, node.id);
-    if (liveRoot) return { error: "root exists" };
+    if (exists(liveRootOtherThan, node.burrow_id, node.id)) return { error: "root exists" };
   }
   const rows = db
     .prepare("SELECT id FROM nodes WHERE deleted_at = ? AND burrow_id = ?")
@@ -645,15 +639,13 @@ export function createRefreshToken(
   ).run(id, userId, tokenHash, Date.now(), expiresAt);
 }
 
-export function findRefreshToken(id: string): RefreshRecord | null {
-  const row = db
-    .prepare(
-      `SELECT id, user_id AS userId, token_hash AS tokenHash, expires_at AS expiresAt
-       FROM refresh_tokens WHERE id = ?`,
-    )
-    .get(id) as RefreshRecord | undefined;
-  return row ?? null;
-}
+const refreshTokenById = db.prepare(
+  `SELECT id, user_id AS userId, token_hash AS tokenHash, expires_at AS expiresAt
+   FROM refresh_tokens WHERE id = ?`,
+);
+
+export const findRefreshToken = (id: string): RefreshRecord | null =>
+  rowOf<RefreshRecord>(refreshTokenById, id) ?? null;
 
 export function rotateRefreshToken(id: string, oldHash: string, newHash: string) {
   const result = db
@@ -685,11 +677,12 @@ export function deletePushSubscription(userId: string, endpoint: string) {
   );
 }
 
-export function hasPushSubscription(userId: string, endpoint: string) {
-  return Boolean(
-    db.prepare("SELECT 1 FROM push_subscriptions WHERE endpoint = ? AND user_id = ?").get(endpoint, userId),
-  );
-}
+const pushSubscriptionOf = db.prepare(
+  "SELECT 1 FROM push_subscriptions WHERE endpoint = ? AND user_id = ?",
+);
+
+export const hasPushSubscription = (userId: string, endpoint: string) =>
+  exists(pushSubscriptionOf, endpoint, userId);
 
 export function listPushSubscriptions(userId: string): PushSubscription[] {
   return db

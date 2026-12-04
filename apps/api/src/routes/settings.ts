@@ -14,65 +14,80 @@ import { parseProvider, parseSettingsPatch } from "../validation.ts";
 
 export const settingsRoutes = new Hono<AuthEnv>();
 
-const providerSummary = (config: ProviderConfig | null): ProviderSummary => ({
-  configured: Boolean(config),
-  baseUrl: config?.baseUrl ?? "",
-  model: config?.model ?? "",
+type ProviderKind = "model" | "search";
+
+const summarizeProvider = (providerConfig: ProviderConfig | null): ProviderSummary => ({
+  configured: Boolean(providerConfig),
+  baseUrl: providerConfig?.baseUrl ?? "",
+  model: providerConfig?.model ?? "",
 });
 
 // A small request proves the endpoint and key; the answer shape does not matter.
-const verifyProvider = async (kind: "model" | "search", config: ProviderConfig) => {
-  if (kind === "search") {
-    const raw = await searchWeb(config, "verification", undefined, 30_000);
-    if (!raw.trim()) throw new Error("Empty response from the provider");
+const verifyProviderReachable = async (
+  providerKind: ProviderKind,
+  providerConfig: ProviderConfig,
+) => {
+  if (providerKind === "search") {
+    const searchResponse = await searchWeb(
+      providerConfig,
+      "verification",
+      undefined,
+      30_000,
+    );
+    if (!searchResponse.trim()) throw new Error("Empty response from the provider");
     return;
   }
-  const reply = await chatCompletion(
-    config,
+  const verificationReply = await chatCompletion(
+    providerConfig,
     [{ role: "user", content: "Reply with the single word: ready" }],
     { timeoutMs: 30_000 },
   );
-  if (!reply.content.trim()) throw new Error("Empty response from the provider");
+  if (!verificationReply.content.trim()) throw new Error("Empty response from the provider");
 };
 
-const saveProvider = (kind: "model" | "search") => async (c: AuthContext) => {
+const saveProviderRoute = (providerKind: ProviderKind) => async (c: AuthContext) => {
   const userId = c.get("userId");
-  const stored = readProviderConfigs(userId)[kind];
-  const parsed = parseProvider(await c.req.json<unknown>().catch(() => null));
-  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  const storedConfig = readProviderConfigs(userId)[providerKind];
+  const parsedProvider = parseProvider(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsedProvider) return c.json({ error: parsedProvider.error }, 400);
   // A blank key keeps the stored one, so editing a URL need not resend secrets.
-  const apiKey = parsed.body.apiKey || stored?.apiKey || "";
+  const apiKey = parsedProvider.body.apiKey || storedConfig?.apiKey || "";
   if (!apiKey) return c.json({ error: "baseUrl, model and apiKey are required" }, 400);
-  const config: ProviderConfig = { ...parsed.body, apiKey };
+  const providerConfig: ProviderConfig = { ...parsedProvider.body, apiKey };
 
   try {
-    await verifyProvider(kind, config);
-  } catch (error) {
+    await verifyProviderReachable(providerKind, providerConfig);
+  } catch (verificationError) {
     return c.json(
-      { error: error instanceof Error ? error.message : "Could not verify the endpoint" },
+      {
+        error:
+          verificationError instanceof Error
+            ? verificationError.message
+            : "Could not verify the endpoint",
+      },
       400,
     );
   }
 
-  (kind === "model" ? writeModelConfig : writeSearchConfig)(userId, config);
-  return c.json({ provider: providerSummary(config) });
+  (providerKind === "model" ? writeModelConfig : writeSearchConfig)(userId, providerConfig);
+  return c.json({ provider: summarizeProvider(providerConfig) });
 };
 
 settingsRoutes.get("/", (c) => {
   const userId = c.get("userId");
-  const providers = readProviderConfigs(userId);
+  const providerConfigs = readProviderConfigs(userId);
   return c.json({
     settings: readSettings(userId),
-    model: providerSummary(providers.model),
-    search: providerSummary(providers.search),
+    model: summarizeProvider(providerConfigs.model),
+    search: summarizeProvider(providerConfigs.search),
   });
 });
 
-settingsRoutes.post("/model", saveProvider("model"));
-settingsRoutes.post("/search", saveProvider("search"));
+settingsRoutes.post("/model", saveProviderRoute("model"));
+settingsRoutes.post("/search", saveProviderRoute("search"));
 
 settingsRoutes.patch("/", async (c) => {
-  const parsed = parseSettingsPatch(await c.req.json<unknown>().catch(() => null));
-  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
-  return c.json({ settings: writeSettings(c.get("userId"), parsed.body) });
+  const parsedSettings = parseSettingsPatch(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsedSettings) return c.json({ error: parsedSettings.error }, 400);
+  return c.json({ settings: writeSettings(c.get("userId"), parsedSettings.body) });
 });

@@ -1,7 +1,7 @@
 import { readEventStream, type Event, type Origin } from "@burrowai/types";
 import { apiFetch } from "./api";
 
-type AskInput = {
+type AskRequest = {
   nodeId?: string;
   parentId: string | null;
   burrowId?: string;
@@ -10,33 +10,40 @@ type AskInput = {
   files?: File[];
 };
 
-async function readEvents(
-  response: Response,
+async function requireEventStream(
+  streamResponse: Response,
   onEvent: (event: Event) => void,
 ): Promise<void> {
-  if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
-  await readEventStream(response.body, onEvent);
+  if (!streamResponse.ok || !streamResponse.body)
+    throw new Error(`HTTP ${streamResponse.status}`);
+  await readEventStream(streamResponse.body, onEvent);
 }
 
-export async function ask(input: AskInput, signal: AbortSignal, onEvent: (event: Event) => void) {
-  const { files, ...payload } = input;
+export async function ask(
+  askRequest: AskRequest,
+  signal: AbortSignal,
+  onEvent: (event: Event) => void,
+) {
+  const { files, ...askPayload } = askRequest;
   // Uploads ride along the ask itself; a retry never re-sends them.
-  const form = files?.length ? new FormData() : null;
-  if (form) {
-    form.append("payload", JSON.stringify(payload));
-    for (const file of files ?? []) form.append("files", file, file.name);
+  const attachmentsForm = files?.length ? new FormData() : null;
+  if (attachmentsForm) {
+    attachmentsForm.append("payload", JSON.stringify(askPayload));
+    for (const attachedFile of files ?? [])
+      attachmentsForm.append("files", attachedFile, attachedFile.name);
   }
-  const response = await apiFetch("/api/ask", {
+  const askResponse = await apiFetch("/api/ask", {
     method: "POST",
-    headers: form ? undefined : { "content-type": "application/json" },
-    body: form ?? JSON.stringify(payload),
+    headers: attachmentsForm ? undefined : { "content-type": "application/json" },
+    body: attachmentsForm ?? JSON.stringify(askPayload),
     signal,
   });
-  await readEvents(response, onEvent);
+  await requireEventStream(askResponse, onEvent);
 }
 
 export async function attach(nodeId: string, signal: AbortSignal, onEvent: (event: Event) => void) {
-  await readEvents(await apiFetch(`/api/nodes/${nodeId}/stream`, { signal }), onEvent);
+  const attachResponse = await apiFetch(`/api/nodes/${nodeId}/stream`, { signal });
+  await requireEventStream(attachResponse, onEvent);
 }
 
 export function cancel(nodeId: string) {

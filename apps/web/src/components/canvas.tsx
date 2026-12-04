@@ -15,178 +15,203 @@ import { NodeCard, type CardActions, type CardNodeData } from "@/components/node
 import { haptics } from "@/lib/haptics";
 import { CARD_HEIGHT, CARD_WIDTH, descendantsOf } from "@/lib/layout";
 
-const nodeTypes = { card: NodeCard } as NodeTypes;
+const flowNodeTypes = { card: NodeCard } as NodeTypes;
 
 type CardFlowNode = FlowNode<CardNodeData, "card">;
-type SeedNode = FlowNode<Pick<CardNodeData, "item">, "card">;
+// A node React Flow measures: the stored card plus its seeded box.
+type SeedFlowNode = FlowNode<Pick<CardNodeData, "item">, "card">;
 
-function seed(item: BurrowNode): SeedNode {
-  const width = item.size?.width ?? CARD_WIDTH;
-  const height = item.size?.height ?? CARD_HEIGHT;
+function seedFlowNode(storedCard: BurrowNode): SeedFlowNode {
+  const cardWidth = storedCard.size?.width ?? CARD_WIDTH;
+  const cardHeight = storedCard.size?.height ?? CARD_HEIGHT;
   return {
-    id: item.id,
+    id: storedCard.id,
     type: "card",
-    position: item.position,
-    style: { width, height: item.size?.height },
-    measured: { width, height },
+    position: storedCard.position,
+    style: { width: cardWidth, height: storedCard.size?.height },
+    measured: { width: cardWidth, height: cardHeight },
     dragHandle: ".db-card-head",
-    data: { item },
+    data: { item: storedCard },
   };
 }
 
-type Props = {
+type CanvasProps = {
   nodes: BurrowNode[];
   presets: Preset[];
   actions: CardActions;
-  onMove: (id: string, position: Coords) => void;
-  onCameraMove: (viewport: Viewport) => void;
-  onMoveEnd: (viewport: Viewport) => void;
+  onMove: (cardId: string, cardPosition: Coords) => void;
+  onCameraMove: (camera: Viewport) => void;
+  onMoveEnd: (camera: Viewport) => void;
   viewport: Viewport;
   onReady: () => void;
 };
 
 export function Canvas({
-  nodes,
-  presets,
-  actions,
-  onMove,
+  nodes: burrowNodes,
+  presets: followUpPresets,
+  actions: cardActions,
+  onMove: onCardMove,
   onCameraMove,
-  onMoveEnd,
-  viewport,
-  onReady,
-}: Props) {
-  // One data object per card, rebuilt only when its inputs change.
-  const cardData = useMemo(() => {
-    const byId = new Map<string, CardNodeData>();
-    for (const item of nodes) byId.set(item.id, { item, presets, ...actions });
-    return byId;
-  }, [nodes, presets, actions]);
+  onMoveEnd: onCameraMoveEnd,
+  viewport: storedViewport,
+  onReady: onCanvasReady,
+}: CanvasProps) {
+  // One data object per card, rebuilt only when its inputs change: a resize
+  // re-renders the flow many times, and a fresh object each time would restart it.
+  const cardDataById = useMemo(() => {
+    const cardData = new Map<string, CardNodeData>();
+    for (const storedCard of burrowNodes) {
+      cardData.set(storedCard.id, { item: storedCard, presets: followUpPresets, ...cardActions });
+    }
+    return cardData;
+  }, [burrowNodes, followUpPresets, cardActions]);
 
-  const [flow, setFlow] = useState<SeedNode[]>(() => nodes.map(seed));
+  const [measuredFlowNodes, setMeasuredFlowNodes] = useState<SeedFlowNode[]>(() =>
+    burrowNodes.map(seedFlowNode),
+  );
 
   useEffect(() => {
-    setFlow((current) => {
-      const byId = new Map(current.map((node) => [node.id, node]));
-      const next = nodes.map((item) => byId.get(item.id) ?? seed(item));
-      const same =
-        next.length === current.length &&
-        next.every((node, index) => node.id === current[index].id);
-      return same ? current : next;
+    setMeasuredFlowNodes((currentFlowNodes) => {
+      const flowNodeById = new Map(currentFlowNodes.map((flowNode) => [flowNode.id, flowNode]));
+      const nextFlowNodes = burrowNodes.map(
+        (storedCard) => flowNodeById.get(storedCard.id) ?? seedFlowNode(storedCard),
+      );
+      const isUnchanged =
+        nextFlowNodes.length === currentFlowNodes.length &&
+        nextFlowNodes.every(
+          (flowNode, nodeIndex) => flowNode.id === currentFlowNodes[nodeIndex].id,
+        );
+      return isUnchanged ? currentFlowNodes : nextFlowNodes;
     });
-  }, [nodes]);
+  }, [burrowNodes]);
 
-  const raised = useRef<string | null>(null);
+  const topCardId = useRef<string | null>(null);
 
-  const onNodesChange = useCallback((changes: NodeChange<SeedNode>[]) => {
-    for (const change of changes) {
+  const handleNodesChange = useCallback((nodeChanges: NodeChange<SeedFlowNode>[]) => {
+    for (const nodeChange of nodeChanges) {
       if (
-        (change.type === "select" && change.selected) ||
-        (change.type === "dimensions" && change.resizing)
+        (nodeChange.type === "select" && nodeChange.selected) ||
+        (nodeChange.type === "dimensions" && nodeChange.resizing)
       ) {
-        raised.current = change.id;
+        topCardId.current = nodeChange.id;
         break;
       }
     }
-    setFlow((current) => applyNodeChanges(changes, current));
+    setMeasuredFlowNodes((currentFlowNodes) => applyNodeChanges(nodeChanges, currentFlowNodes));
   }, []);
 
-  const branch = useRef<{
-    ids: string[];
-    anchor: Coords;
-    base: Map<string, Coords>;
+  const dragBranch = useRef<{
+    branchCardIds: string[];
+    dragAnchor: Coords;
+    branchStartPositions: Map<string, Coords>;
   } | null>(null);
 
-  const onNodeDragStart = (event: MouseEvent | TouchEvent, node: SeedNode) => {
+  const handleNodeDragStart = (
+    dragEvent: MouseEvent | TouchEvent,
+    draggedNode: SeedFlowNode,
+  ) => {
     haptics.dragStart();
-    branch.current =
-      "shiftKey" in event && event.shiftKey
+    dragBranch.current =
+      "shiftKey" in dragEvent && dragEvent.shiftKey
         ? {
-            ids: descendantsOf(nodes, node.id),
-            anchor: { ...node.position },
-            base: new Map(nodes.map((item) => [item.id, item.position])),
+            branchCardIds: descendantsOf(burrowNodes, draggedNode.id),
+            dragAnchor: { ...draggedNode.position },
+            branchStartPositions: new Map(
+              burrowNodes.map((storedCard) => [storedCard.id, storedCard.position]),
+            ),
           }
         : null;
   };
 
-  const onNodeDrag = (_event: MouseEvent | TouchEvent, node: SeedNode) => {
-    const active = branch.current;
-    if (!active) return;
-    const dx = node.position.x - active.anchor.x;
-    const dy = node.position.y - active.anchor.y;
-    const ids = new Set(active.ids);
-    setFlow((current) =>
-      current.map((entry) => {
-        if (entry.id === node.id) return { ...entry, position: node.position };
-        if (!ids.has(entry.id)) return entry;
-        const base = active.base.get(entry.id);
-        return base ? { ...entry, position: { x: base.x + dx, y: base.y + dy } } : entry;
+  const handleNodeDrag = (_dragEvent: MouseEvent | TouchEvent, draggedNode: SeedFlowNode) => {
+    const draggedBranch = dragBranch.current;
+    if (!draggedBranch) return;
+    const dragDeltaX = draggedNode.position.x - draggedBranch.dragAnchor.x;
+    const dragDeltaY = draggedNode.position.y - draggedBranch.dragAnchor.y;
+    const branchCardIds = new Set(draggedBranch.branchCardIds);
+    setMeasuredFlowNodes((currentFlowNodes) =>
+      currentFlowNodes.map((flowNode) => {
+        if (flowNode.id === draggedNode.id) return { ...flowNode, position: draggedNode.position };
+        if (!branchCardIds.has(flowNode.id)) return flowNode;
+        const startPosition = draggedBranch.branchStartPositions.get(flowNode.id);
+        return startPosition
+          ? {
+              ...flowNode,
+              position: { x: startPosition.x + dragDeltaX, y: startPosition.y + dragDeltaY },
+            }
+          : flowNode;
       }),
     );
   };
 
-  const onNodeDragStop = (_event: MouseEvent | TouchEvent, node: SeedNode) => {
+  const handleNodeDragStop = (_dragEvent: MouseEvent | TouchEvent, draggedNode: SeedFlowNode) => {
     haptics.dragEnd();
-    const active = branch.current;
-    branch.current = null;
-    onMove(node.id, node.position);
-    const dx = active ? node.position.x - active.anchor.x : 0;
-    const dy = active ? node.position.y - active.anchor.y : 0;
-    for (const id of active?.ids ?? []) {
-      const base = active?.base.get(id);
-      if (base) onMove(id, { x: base.x + dx, y: base.y + dy });
+    const draggedBranch = dragBranch.current;
+    dragBranch.current = null;
+    onCardMove(draggedNode.id, draggedNode.position);
+    const dragDeltaX = draggedBranch ? draggedNode.position.x - draggedBranch.dragAnchor.x : 0;
+    const dragDeltaY = draggedBranch ? draggedNode.position.y - draggedBranch.dragAnchor.y : 0;
+    for (const branchCardId of draggedBranch?.branchCardIds ?? []) {
+      const startPosition = draggedBranch?.branchStartPositions.get(branchCardId);
+      if (startPosition) {
+        onCardMove(branchCardId, {
+          x: startPosition.x + dragDeltaX,
+          y: startPosition.y + dragDeltaY,
+        });
+      }
     }
   };
 
-  const flowNodes = useMemo(
-    () =>
-      flow.flatMap((node): CardFlowNode[] => {
-        const data = cardData.get(node.id);
-        if (!data) return [];
-        const sized = node.width != null || node.height != null || node.style?.height != null;
-        return [
-          {
-            ...node,
-            className: sized ? "db-sized" : "db-auto",
-            style: { ...node.style, zIndex: node.id === raised.current ? 1 : 0 },
-            data,
-          },
-        ];
-      }),
-    [flow, cardData],
-  );
-
-  const edges: Edge[] = nodes.flatMap((item) => {
-    const parentId = item.parentId;
-    if (!parentId || !cardData.has(parentId)) return [];
-    return [
-      {
-        id: `${parentId}-${item.id}`,
-        source: parentId,
-        target: item.id,
-        sourceHandle: "out",
-        targetHandle: "in",
-        type: "smoothstep",
-        style: { stroke: "var(--muted-foreground)", strokeWidth: 1.5 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: "var(--muted-foreground)" },
-      },
-    ];
-  });
+  // One pass builds the cards and their parent links from the same data map.
+  const { flowNodes, edges: parentEdges } = useMemo(() => {
+    const flowCards = measuredFlowNodes.flatMap((flowNode): CardFlowNode[] => {
+      const cardData = cardDataById.get(flowNode.id);
+      if (!cardData) return [];
+      const hasStoredSize =
+        flowNode.width != null || flowNode.height != null || flowNode.style?.height != null;
+      return [
+        {
+          ...flowNode,
+          className: hasStoredSize ? "db-sized" : "db-auto",
+          style: { ...flowNode.style, zIndex: flowNode.id === topCardId.current ? 1 : 0 },
+          data: cardData,
+        },
+      ];
+    });
+    const links = burrowNodes.flatMap((storedCard): Edge[] => {
+      const parentCardId = storedCard.parentId;
+      if (!parentCardId || !cardDataById.has(parentCardId)) return [];
+      return [
+        {
+          id: `${parentCardId}-${storedCard.id}`,
+          source: parentCardId,
+          target: storedCard.id,
+          sourceHandle: "out",
+          targetHandle: "in",
+          type: "smoothstep",
+          style: { stroke: "var(--muted-foreground)", strokeWidth: 1.5 },
+          markerEnd: { type: MarkerType.ArrowClosed, color: "var(--muted-foreground)" },
+        },
+      ];
+    });
+    return { flowNodes: flowCards, edges: links };
+  }, [measuredFlowNodes, burrowNodes, cardDataById]);
 
   return (
     <div data-testid="canvas" className="h-full w-full">
       <ReactFlow
         nodes={flowNodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
+        edges={parentEdges}
+        nodeTypes={flowNodeTypes}
         // The camera is restored exactly, never fitted.
-        defaultViewport={viewport}
-        onInit={onReady}
-        onNodesChange={onNodesChange}
-        onNodeDragStart={onNodeDragStart}
-        onNodeDrag={onNodeDrag}
-        onNodeDragStop={onNodeDragStop}
-        onMove={(_event, next) => onCameraMove(next)}
-        onMoveEnd={(_event, next) => onMoveEnd(next)}
+        defaultViewport={storedViewport}
+        onInit={onCanvasReady}
+        onNodesChange={handleNodesChange}
+        onNodeDragStart={handleNodeDragStart}
+        onNodeDrag={handleNodeDrag}
+        onNodeDragStop={handleNodeDragStop}
+        onMove={(_moveEvent, nextCamera) => onCameraMove(nextCamera)}
+        onMoveEnd={(_moveEvent, settledCamera) => onCameraMoveEnd(settledCamera)}
         nodesConnectable={false}
         // The canvas owns z-order: the last clicked card sits on top.
         elevateNodesOnSelect={false}

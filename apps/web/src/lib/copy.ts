@@ -8,8 +8,8 @@ const sources = (node: BurrowNode) =>
 const quote = (node: BurrowNode) =>
   node.origin.selectedText ? `> ${node.origin.selectedText.replace(/\n/g, " ")}\n\n` : "";
 const prompt = (node: BurrowNode) => {
-  const text = node.origin.question || node.origin.preset?.label || "";
-  return text ? `> ${text.replace(/\n/g, "\n> ")}\n\n` : "";
+  const cardQuestion = node.origin.question || node.origin.preset?.label || "";
+  return cardQuestion ? `> ${cardQuestion.replace(/\n/g, "\n> ")}\n\n` : "";
 };
 
 // Raw Markdown, not rendered DOM: what the model stored is what gets copied.

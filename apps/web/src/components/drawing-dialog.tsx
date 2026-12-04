@@ -11,12 +11,12 @@ import { MAX_ASSET_BYTES } from "@burrowai/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
-const MAX_DIMENSION = 2048;
-const QUALITY = 0.9;
-const PADDING = 24;
+const MAX_DRAWING_DIMENSION = 2048;
+const JPEG_QUALITY = 0.9;
+const EXPORT_PADDING = 24;
 
 // One page, no navigation chrome, and only the tools a sketch needs.
-const TOOL_IDS = [
+const SKETCH_TOOL_IDS = [
   "select",
   "draw",
   "eraser",
@@ -32,9 +32,9 @@ const TOOL_IDS = [
 // On desktop every sketch tool fits on the toolbar instead of hiding behind
 // "More". Colours, line styles (solid, dotted, dashed) and sizes live in the
 // style panel, and the select tool carries marquee selection and resize handles.
-const Toolbar = () => <DefaultToolbar maxItems={TOOL_IDS.length} />;
+const SketchToolbar = () => <DefaultToolbar maxItems={SKETCH_TOOL_IDS.length} />;
 
-const COMPONENTS: TLComponents = {
+const TLDRAW_COMPONENTS: TLComponents = {
   ActionsMenu: null,
   ContextMenu: null,
   CursorChatBubble: null,
@@ -53,83 +53,87 @@ const COMPONENTS: TLComponents = {
   QuickActions: null,
   RichTextToolbar: null,
   SharePanel: null,
-  Toolbar,
+  Toolbar: SketchToolbar,
   UserPresenceEditor: null,
   ZoomMenu: null,
 };
-const OVERRIDES: TLUiOverrides = {
+const TLDRAW_OVERRIDES: TLUiOverrides = {
   tools: (_editor, tools) => {
-    const kept: typeof tools = {};
-    for (const id of TOOL_IDS) {
-      if (tools[id]) kept[id] = tools[id];
+    const keptTools: typeof tools = {};
+    for (const toolId of SKETCH_TOOL_IDS) {
+      if (tools[toolId]) keptTools[toolId] = tools[toolId];
     }
-    return kept;
+    return keptTools;
   },
 };
-const OPTIONS = { maxPages: 1 };
+const TLDRAW_OPTIONS = { maxPages: 1 };
 // A tldraw license key removes the watermark; without one, tldraw keeps it.
-const LICENSE_KEY = import.meta.env.VITE_TLDRAW_LICENSE_KEY;
+const TLDRAW_LICENSE_KEY = import.meta.env.VITE_TLDRAW_LICENSE_KEY;
 
-const exportDrawing = async (editor: Editor): Promise<File> => {
-  const shapes = [...editor.getCurrentPageShapeIds()];
-  if (shapes.length === 0) throw new Error("Draw something first.");
+const renderDrawingFile = async (editor: Editor): Promise<File> => {
+  const pageShapeIds = [...editor.getCurrentPageShapeIds()];
+  if (pageShapeIds.length === 0) throw new Error("Draw something first.");
 
-  const bounds = editor.getCurrentPageBounds();
-  const widest = Math.max(bounds?.width ?? 0, bounds?.height ?? 0) + PADDING * 2;
-  const scale = widest > MAX_DIMENSION ? MAX_DIMENSION / widest : 1;
-  const { blob } = await editor.toImage(shapes, {
+  const contentBounds = editor.getCurrentPageBounds();
+  const widestSide =
+    Math.max(contentBounds?.width ?? 0, contentBounds?.height ?? 0) + EXPORT_PADDING * 2;
+  const exportScale =
+    widestSide > MAX_DRAWING_DIMENSION ? MAX_DRAWING_DIMENSION / widestSide : 1;
+  const { blob: renderedBlob } = await editor.toImage(pageShapeIds, {
     format: "jpeg",
     background: true,
     darkMode: false,
-    padding: PADDING,
+    padding: EXPORT_PADDING,
     pixelRatio: 1,
-    quality: QUALITY,
-    scale,
+    quality: JPEG_QUALITY,
+    scale: exportScale,
   });
-  if (blob.size > MAX_ASSET_BYTES) throw new Error("The drawing is too large.");
-  const now = Date.now();
-  return new File([blob], `drawing-${now}.jpg`, {
+  if (renderedBlob.size > MAX_ASSET_BYTES) throw new Error("The drawing is too large.");
+  const exportedAt = Date.now();
+  return new File([renderedBlob], `drawing-${exportedAt}.jpg`, {
     type: "image/jpeg",
-    lastModified: now,
+    lastModified: exportedAt,
   });
 };
 
-type Props = {
+type DrawingDialogProps = {
   onAdd: (file: File) => void;
   onClose: () => void;
 };
 
-export default function DrawingDialog({ onAdd, onClose }: Props) {
-  const editor = useRef<Editor | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [hasSelection, setHasSelection] = useState(false);
+export default function DrawingDialog({ onAdd, onClose }: DrawingDialogProps) {
+  const editorRef = useRef<Editor | null>(null);
+  const [exportError, setExportError] = useState("");
+  const [isExporting, setIsExporting] = useState(false);
+  const [hasSelectedShapes, setHasSelectedShapes] = useState(false);
 
-  const copy = () => {
-    const next = editor.current;
-    if (!next) return;
-    const ids = next.getSelectedShapeIds();
-    if (ids.length === 0) return;
-    next.duplicateShapes(ids, { x: 24, y: 24 });
-    next.setCurrentTool("select");
+  const duplicateSelection = () => {
+    const activeEditor = editorRef.current;
+    if (!activeEditor) return;
+    const selectedShapeIds = activeEditor.getSelectedShapeIds();
+    if (selectedShapeIds.length === 0) return;
+    activeEditor.duplicateShapes(selectedShapeIds, { x: 24, y: 24 });
+    activeEditor.setCurrentTool("select");
   };
 
-  const add = async () => {
-    if (!editor.current || busy) return;
-    setBusy(true);
-    setError("");
+  const addDrawing = async () => {
+    if (!editorRef.current || isExporting) return;
+    setIsExporting(true);
+    setExportError("");
     try {
-      onAdd(await exportDrawing(editor.current));
+      onAdd(await renderDrawingFile(editorRef.current));
       onClose();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not export the drawing.");
+    } catch (exportCause) {
+      setExportError(
+        exportCause instanceof Error ? exportCause.message : "Could not export the drawing.",
+      );
     } finally {
-      setBusy(false);
+      setIsExporting(false);
     }
   };
 
   return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         data-testid="drawing-dialog"
         aria-describedby={undefined}
@@ -143,18 +147,28 @@ export default function DrawingDialog({ onAdd, onClose }: Props) {
             </p>
           </div>
           <div className="flex shrink-0 gap-1">
-            <Button data-testid="drawing-undo" size="sm" variant="ghost" onClick={() => editor.current?.undo()}>
+            <Button
+              data-testid="drawing-undo"
+              size="sm"
+              variant="ghost"
+              onClick={() => editorRef.current?.undo()}
+            >
               Undo
             </Button>
-            <Button data-testid="drawing-redo" size="sm" variant="ghost" onClick={() => editor.current?.redo()}>
+            <Button
+              data-testid="drawing-redo"
+              size="sm"
+              variant="ghost"
+              onClick={() => editorRef.current?.redo()}
+            >
               Redo
             </Button>
             <Button
               data-testid="drawing-copy"
               size="sm"
               variant="ghost"
-              disabled={!hasSelection}
-              onClick={copy}
+              disabled={!hasSelectedShapes}
+              onClick={duplicateSelection}
             >
               Copy
             </Button>
@@ -163,21 +177,23 @@ export default function DrawingDialog({ onAdd, onClose }: Props) {
 
         <div data-testid="drawing-canvas" className="relative isolate h-[60vh] min-h-80 w-full overflow-hidden">
           <Tldraw
-            licenseKey={LICENSE_KEY}
-            components={COMPONENTS}
-            overrides={OVERRIDES}
-            options={OPTIONS}
-            onMount={(next) => {
-              editor.current = next;
-              next.setCurrentTool("draw");
-              next.setCameraOptions({ zoomSteps: [1], wheelBehavior: "none" });
-              const updateSelection = () =>
-                setHasSelection(next.getSelectedShapeIds().length > 0);
-              const unlisten = next.store.listen(updateSelection, { scope: "session" });
-              updateSelection();
+            licenseKey={TLDRAW_LICENSE_KEY}
+            components={TLDRAW_COMPONENTS}
+            overrides={TLDRAW_OVERRIDES}
+            options={TLDRAW_OPTIONS}
+            onMount={(mountedEditor) => {
+              editorRef.current = mountedEditor;
+              mountedEditor.setCurrentTool("draw");
+              mountedEditor.setCameraOptions({ zoomSteps: [1], wheelBehavior: "none" });
+              const syncSelection = () =>
+                setHasSelectedShapes(mountedEditor.getSelectedShapeIds().length > 0);
+              const stopListening = mountedEditor.store.listen(syncSelection, {
+                scope: "session",
+              });
+              syncSelection();
               return () => {
-                unlisten();
-                editor.current = null;
+                stopListening();
+                editorRef.current = null;
                 // tldraw keeps UI preferences by default; this sketch is disposable.
                 window.localStorage.removeItem("TLDRAW_USER_DATA_v3");
               };
@@ -187,14 +203,19 @@ export default function DrawingDialog({ onAdd, onClose }: Props) {
 
         <div className="relative z-10 flex items-center justify-between gap-3 border-t bg-background px-4 py-3">
           <span data-testid="drawing-error" role="alert" className="min-w-0 truncate text-xs text-destructive">
-            {error}
+            {exportError}
           </span>
           <div className="flex shrink-0 gap-2">
             <Button data-testid="drawing-cancel" size="sm" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button data-testid="drawing-add" size="sm" disabled={busy} onClick={() => void add()}>
-              {busy ? "Adding…" : "Add drawing"}
+            <Button
+              data-testid="drawing-add"
+              size="sm"
+              disabled={isExporting}
+              onClick={() => void addDrawing()}
+            >
+              {isExporting ? "Adding…" : "Add drawing"}
             </Button>
           </div>
         </div>

@@ -11,7 +11,7 @@ import {
   type Viewport,
 } from "@burrowai/types";
 
-export const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+export const trimmedText = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -115,7 +115,7 @@ export const parseBurrowCreate = (
   value: unknown,
 ): { body: BurrowCreate } | { error: string } => {
   if (!isRecord(value)) return { error: "invalid burrow" };
-  const title = text(value.title);
+  const title = trimmedText(value.title);
   if (!validTitle(title)) return { error: TITLE_ERROR };
   return { body: { title } };
 };
@@ -124,7 +124,7 @@ export const parseBurrowPatch = (value: unknown): { body: BurrowPatch } | { erro
   if (!isRecord(value)) return { error: "invalid burrow" };
   const body: BurrowPatch = {};
   if (value.title !== undefined) {
-    const title = text(value.title);
+    const title = trimmedText(value.title);
     if (!validTitle(title)) return { error: TITLE_ERROR };
     body.title = title;
   }
@@ -144,7 +144,7 @@ export const parseNodePatch = (value: unknown): { body: NodePatch } | { error: s
   if (!isRecord(value)) return { error: "invalid patch" };
   const body: NodePatch = {};
   if (value.title !== undefined) {
-    const title = text(value.title);
+    const title = trimmedText(value.title);
     if (!validTitle(title)) return { error: TITLE_ERROR };
     body.title = title;
   }
@@ -165,7 +165,7 @@ export const parseNodePatch = (value: unknown): { body: NodePatch } | { error: s
 
 // A downloaded source is an absolute URL; an upload points at our own route.
 export const parseAssetUrl = (value: unknown): { url: string } | { error: string } => {
-  const url = text(value);
+  const url = trimmedText(value);
   if (!url) return { error: "url required" };
   if (url.length > 4096) return { error: "url is too long" };
   if (url.startsWith("/api/nodes/")) return { url };
@@ -234,9 +234,9 @@ export type ProviderInput = { baseUrl: string; model: string; apiKey?: string };
 
 export const parseProvider = (value: unknown): { body: ProviderInput } | { error: string } => {
   if (!isRecord(value)) return { error: "invalid provider" };
-  const rawUrl = text(value.baseUrl);
-  const model = text(value.model);
-  const apiKey = text(value.apiKey);
+  const rawUrl = trimmedText(value.baseUrl);
+  const model = trimmedText(value.model);
+  const apiKey = trimmedText(value.apiKey);
   if (rawUrl.length > 2048) return { error: "baseUrl is too long" };
   try {
     const parsed = new URL(rawUrl);
@@ -256,7 +256,7 @@ export const parseProvider = (value: unknown): { body: ProviderInput } | { error
 export const parsePushEndpoint = (
   value: unknown,
 ): { endpoint: string } | { error: string } => {
-  const endpoint = text(value);
+  const endpoint = trimmedText(value);
   if (!endpoint) return { error: "endpoint required" };
   if (endpoint.length > 2048) return { error: "endpoint is too long" };
   try {
@@ -282,8 +282,8 @@ export const parsePushSubscription = (
   if (!isRecord(value)) return { error: "Invalid subscription" };
   const endpoint = parsePushEndpoint(value.endpoint);
   if ("error" in endpoint) return { error: "Invalid subscription" };
-  const p256dh = text(value.p256dh);
-  const auth = text(value.auth);
+  const p256dh = trimmedText(value.p256dh);
+  const auth = trimmedText(value.auth);
   if (!p256dh || p256dh.length > 1024 || !auth || auth.length > 1024) {
     return { error: "Invalid subscription" };
   }

@@ -7,30 +7,37 @@ import { parseBurrowCreate, parseBurrowPatch } from "../validation.ts";
 
 export const burrowRoutes = new Hono<AuthEnv>();
 
-const DUPLICATE = "A burrow with that title already exists";
+const DUPLICATE_TITLE_MESSAGE = "A burrow with that title already exists";
 
 // The unique index is the one authority for title collisions.
-const guard = <T>(run: () => T): { value: T } | { duplicate: true } => {
+const guardUniqueTitle = <T>(writeOperation: () => T): { written: T } | { duplicate: true } => {
   try {
-    return { value: run() };
-  } catch (cause) {
-    if (cause instanceof Error && cause.message.includes("burrows_unique_title")) {
+    return { written: writeOperation() };
+  } catch (writeCause) {
+    if (
+      writeCause instanceof Error &&
+      writeCause.message.includes("burrows_unique_title")
+    ) {
       return { duplicate: true };
     }
-    throw cause;
+    throw writeCause;
   }
 };
 
 burrowRoutes.get("/", (c) => c.json({ burrows: listBurrows(c.get("userId")) }));
 
 burrowRoutes.post("/", async (c) => {
-  const parsed = parseBurrowCreate(await c.req.json<unknown>().catch(() => null));
-  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
-  const { title } = parsed.body;
-  const result = guard(() => createBurrow(c.get("userId"), title));
-  if ("duplicate" in result) return c.json({ error: DUPLICATE }, 409);
-  log("burrow.create", { email: c.get("email"), burrow: result.value.id, title });
-  return c.json({ burrow: result.value }, 201);
+  const parsedCreate = parseBurrowCreate(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsedCreate) return c.json({ error: parsedCreate.error }, 400);
+  const { title } = parsedCreate.body;
+  const createResult = guardUniqueTitle(() => createBurrow(c.get("userId"), title));
+  if ("duplicate" in createResult) return c.json({ error: DUPLICATE_TITLE_MESSAGE }, 409);
+  log("burrow.create", {
+    email: c.get("email"),
+    burrow: createResult.written.id,
+    title,
+  });
+  return c.json({ burrow: createResult.written }, 201);
 });
 
 burrowRoutes.get("/:id", (c) => {
@@ -39,22 +46,25 @@ burrowRoutes.get("/:id", (c) => {
 });
 
 burrowRoutes.delete("/:id", (c) => {
-  const id = c.req.param("id");
+  const burrowId = c.req.param("id");
   const userId = c.get("userId");
   // Stop live answers before the cards they write to disappear.
-  cancelBurrow(userId, id);
-  if (!deleteBurrow(userId, id)) return c.json({ error: "burrow not found" }, 404);
-  log("burrow.delete", { email: c.get("email"), burrow: id });
+  cancelBurrow(userId, burrowId);
+  if (!deleteBurrow(userId, burrowId)) return c.json({ error: "burrow not found" }, 404);
+  log("burrow.delete", { email: c.get("email"), burrow: burrowId });
   return c.body(null, 204);
 });
 
 burrowRoutes.patch("/:id", async (c) => {
-  const parsed = parseBurrowPatch(await c.req.json<unknown>().catch(() => null));
-  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  const parsedPatch = parseBurrowPatch(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsedPatch) return c.json({ error: parsedPatch.error }, 400);
 
-  const result = guard(() => patchBurrow(c.get("userId"), c.req.param("id"), parsed.body));
-  if ("duplicate" in result) return c.json({ error: DUPLICATE }, 409);
-  return result.value
-    ? c.json({ burrow: result.value })
+  const patchResult = guardUniqueTitle(() =>
+    patchBurrow(c.get("userId"), c.req.param("id"), parsedPatch.body),
+  );
+  if ("duplicate" in patchResult)
+    return c.json({ error: DUPLICATE_TITLE_MESSAGE }, 409);
+  return patchResult.written
+    ? c.json({ burrow: patchResult.written })
     : c.json({ error: "burrow not found" }, 404);
 });

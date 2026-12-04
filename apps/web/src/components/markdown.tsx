@@ -9,13 +9,13 @@ import { useSettings } from "@/lib/settings";
 import { createStore, useStore } from "@/lib/store";
 
 function CopyButton({ text }: { text: string }) {
-  const [done, setDone] = useState(false);
+  const [isCopied, setIsCopied] = useState(false);
 
   useEffect(() => {
-    if (!done) return;
-    const timer = window.setTimeout(() => setDone(false), 1200);
-    return () => window.clearTimeout(timer);
-  }, [done]);
+    if (!isCopied) return;
+    const copiedTimer = window.setTimeout(() => setIsCopied(false), 1200);
+    return () => window.clearTimeout(copiedTimer);
+  }, [isCopied]);
 
   return (
     <Button
@@ -24,29 +24,29 @@ function CopyButton({ text }: { text: string }) {
       className="db-code-copy"
       onClick={() => {
         void navigator.clipboard.writeText(text);
-        setDone(true);
+        setIsCopied(true);
       }}
     >
-      {done ? "Copied" : "Copy"}
+      {isCopied ? "Copied" : "Copy"}
     </Button>
   );
 }
 
 // highlight.js is imported on first fenced block, so first paint stays small.
 function CodeBlock({ lang, source }: { lang?: string; source: string }) {
-  const [html, setHtml] = useState("");
+  const [highlightedHtml, setHighlightedHtml] = useState("");
 
   useEffect(() => {
-    setHtml("");
+    setHighlightedHtml("");
     if (!lang) return;
-    let live = true;
-    void import("highlight.js/lib/common").then((module) => {
-      const hljs = module.default;
-      if (!live || !hljs.getLanguage(lang)) return;
-      setHtml(hljs.highlight(source, { language: lang }).value);
+    let isCurrent = true;
+    void import("highlight.js/lib/common").then((highlightModule) => {
+      const highlightJs = highlightModule.default;
+      if (!isCurrent || !highlightJs.getLanguage(lang)) return;
+      setHighlightedHtml(highlightJs.highlight(source, { language: lang }).value);
     });
     return () => {
-      live = false;
+      isCurrent = false;
     };
   }, [lang, source]);
 
@@ -59,7 +59,9 @@ function CodeBlock({ lang, source }: { lang?: string; source: string }) {
       <pre>
         <code
           className={`hljs language-${lang ?? "text"}`}
-          {...(html ? { dangerouslySetInnerHTML: { __html: html } } : { children: source })}
+          {...(highlightedHtml
+            ? { dangerouslySetInnerHTML: { __html: highlightedHtml } }
+            : { children: source })}
         />
       </pre>
     </div>
@@ -68,15 +70,15 @@ function CodeBlock({ lang, source }: { lang?: string; source: string }) {
 
 // Mermaid renders after mount; a broken fence keeps its source and one error line.
 function Mermaid({ source }: { source: string }) {
-  const raw = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const diagramIdSuffix = useId().replace(/[^a-zA-Z0-9]/g, "");
   const theme = useSettings().theme;
-  const [svg, setSvg] = useState("");
-  const [error, setError] = useState("");
+  const [diagramSvg, setDiagramSvg] = useState("");
+  const [diagramError, setDiagramError] = useState("");
 
   useEffect(() => {
-    let live = true;
-    setSvg("");
-    setError("");
+    let isCurrent = true;
+    setDiagramSvg("");
+    setDiagramError("");
     void (async () => {
       try {
         const { default: mermaid } = await import("mermaid");
@@ -85,25 +87,32 @@ function Mermaid({ source }: { source: string }) {
           securityLevel: "strict",
           theme: theme === "dark" ? "dark" : "neutral",
         });
-        const out = await mermaid.render(`mmd${raw}`, source);
-        if (live) setSvg(out.svg);
-      } catch (cause) {
-        if (live) setError(cause instanceof Error ? cause.message.split("\n")[0] : "Diagram failed");
+        const renderResult = await mermaid.render(`mmd${diagramIdSuffix}`, source);
+        if (isCurrent) setDiagramSvg(renderResult.svg);
+      } catch (renderError) {
+        if (isCurrent)
+          setDiagramError(
+            renderError instanceof Error
+              ? renderError.message.split("\n")[0]
+              : "Diagram failed",
+          );
       }
     })();
     return () => {
-      live = false;
+      isCurrent = false;
     };
-  }, [source, raw, theme]);
+  }, [source, diagramIdSuffix, theme]);
 
   return (
     <div data-testid="mermaid">
-      {svg ? (
-        <div className="db-mermaid" dangerouslySetInnerHTML={{ __html: svg }} />
+      {diagramSvg ? (
+        <div className="db-mermaid" dangerouslySetInnerHTML={{ __html: diagramSvg }} />
       ) : (
         <CodeBlock lang="mermaid" source={source} />
       )}
-      {error && <p className="db-mermaid-error">Diagram failed: {error}</p>}
+      {diagramError && (
+        <p className="db-mermaid-error">Diagram failed: {diagramError}</p>
+      )}
     </div>
   );
 }
@@ -116,7 +125,7 @@ const openLightbox = (src: string, alt: string) => lightbox.set({ src, alt });
 const closeLightbox = () => lightbox.set(null);
 
 function Picture({ src, alt }: { src?: string; alt?: string }) {
-  const pressed = useRef<{ x: number; y: number } | null>(null);
+  const pressStart = useRef<{ x: number; y: number } | null>(null);
   if (!src) return <span>{alt}</span>;
   return (
     // Click, not pointerdown: a scroll or drag that starts on an image must not
@@ -124,13 +133,17 @@ function Picture({ src, alt }: { src?: string; alt?: string }) {
     <button
       type="button"
       className="db-image"
-      onPointerDown={(event) => {
-        pressed.current = { x: event.clientX, y: event.clientY };
+      onPointerDown={(pressEvent) => {
+        pressStart.current = { x: pressEvent.clientX, y: pressEvent.clientY };
       }}
-      onClick={(event) => {
-        const from = pressed.current;
-        pressed.current = null;
-        if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > 8) return;
+      onClick={(clickEvent) => {
+        const pressOrigin = pressStart.current;
+        pressStart.current = null;
+        if (
+          pressOrigin &&
+          Math.hypot(clickEvent.clientX - pressOrigin.x, clickEvent.clientY - pressOrigin.y) > 8
+        )
+          return;
         openLightbox(src, alt ?? "");
       }}
     >
@@ -142,33 +155,33 @@ function Picture({ src, alt }: { src?: string; alt?: string }) {
 }
 
 export function Lightbox() {
-  const open = useStore(lightbox);
+  const enlargedImage = useStore(lightbox);
 
   useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeLightbox();
+    if (!enlargedImage) return;
+    const handleKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === "Escape") closeLightbox();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [enlargedImage]);
 
-  if (!open) return null;
+  if (!enlargedImage) return null;
   return createPortal(
     <div
       data-testid="lightbox"
       role="dialog"
-      aria-label={open.alt || "Image"}
+      aria-label={enlargedImage.alt || "Image"}
       className="db-lightbox"
       onPointerDown={closeLightbox}
     >
-      <img src={open.src} alt={open.alt} />
+      <img src={enlargedImage.src} alt={enlargedImage.alt} />
       <button
         type="button"
         data-testid="close-lightbox"
         aria-label="Close image"
         className="db-lightbox-close"
-        onPointerDown={(event) => event.stopPropagation()}
+        onPointerDown={(pressEvent) => pressEvent.stopPropagation()}
         onClick={closeLightbox}
       >
         ×
@@ -178,14 +191,14 @@ export function Lightbox() {
   );
 }
 
-const components: Components = {
+const markdownComponents: Components = {
   // Fenced blocks render their own <pre>, so drop the wrapper react-markdown adds.
   pre: ({ children }) => <>{children}</>,
   code: ({ className, children }) => {
-    const lang = /language-(\w+)/.exec(className ?? "")?.[1];
-    const source = String(children ?? "").replace(/\n$/, "");
-    if (lang === "mermaid") return <Mermaid source={source} />;
-    if (lang) return <CodeBlock lang={lang} source={source} />;
+    const codeLanguage = /language-(\w+)/.exec(className ?? "")?.[1];
+    const fenceSource = String(children ?? "").replace(/\n$/, "");
+    if (codeLanguage === "mermaid") return <Mermaid source={fenceSource} />;
+    if (codeLanguage) return <CodeBlock lang={codeLanguage} source={fenceSource} />;
     return <code className="db-inline-code">{children}</code>;
   },
   a: ({ href, children }) => (
@@ -197,19 +210,19 @@ const components: Components = {
 };
 
 export function Markdown({ text }: { text: string }) {
-  const hasMath = useMemo(() => /\$[^$\n]/.test(text), [text]);
+  const containsMath = useMemo(() => /\$[^$\n]/.test(text), [text]);
 
   // KaTeX styling ships with the first math, not the first paint.
   useEffect(() => {
-    if (hasMath) void import("katex/dist/katex.min.css");
-  }, [hasMath]);
+    if (containsMath) void import("katex/dist/katex.min.css");
+  }, [containsMath]);
 
   return (
     <div className="db-markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
-        components={components}
+        components={markdownComponents}
       >
         {text}
       </ReactMarkdown>

@@ -27,15 +27,15 @@ export const authRoutes = new Hono<AuthEnv>();
 // Login and account creation share one flow. Whether the account exists stays
 // hidden: both paths answer the same and only account creation happens later.
 authRoutes.post("/email", async (c) => {
-  const parsed = parseEmail(await c.req.json<unknown>().catch(() => null));
-  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
-  const { email } = parsed.body;
+  const parsedEmail = parseEmail(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsedEmail) return c.json({ error: parsedEmail.error }, 400);
+  const { email } = parsedEmail.body;
 
-  const code = issueCode(email);
-  if (code) {
+  const loginCode = issueCode(email);
+  if (loginCode) {
     log("auth.code", { email });
     try {
-      await sendLoginCode(email, code);
+      await sendLoginCode(email, loginCode);
     } catch {
       discardCode(email);
       return c.json({ error: "Could not send the code" }, 503);
@@ -46,39 +46,42 @@ authRoutes.post("/email", async (c) => {
 
 authRoutes.post("/verify", async (c) => {
   if (throttled(c, "verify")) return c.json({ error: "Too many attempts" }, 429);
-  const parsed = parseVerify(await c.req.json<unknown>().catch(() => null));
-  if ("error" in parsed || !consumeCode(parsed.body.email, parsed.body.code)) {
+  const parsedVerify = parseVerify(await c.req.json<unknown>().catch(() => null));
+  if (
+    "error" in parsedVerify ||
+    !consumeCode(parsedVerify.body.email, parsedVerify.body.code)
+  ) {
     penalize(c, "verify");
     return c.json({ error: "Invalid or expired code" }, 401);
   }
-  const { email } = parsed.body;
-  const user = findUserByEmail(email) ?? createAccount(email);
-  issueSession(c, user.id);
-  log("auth.verify", { email, user: user.id });
-  return c.json(sessionPayload(user.id));
+  const { email } = parsedVerify.body;
+  const accountUser = findUserByEmail(email) ?? createAccount(email);
+  issueSession(c, accountUser.id);
+  log("auth.verify", { email, user: accountUser.id });
+  return c.json(sessionPayload(accountUser.id));
 });
 
 authRoutes.post("/refresh", (c) => {
-  const session = readRefreshSession(c);
-  if (!session) return rejectAuth(c);
+  const presentedSession = readRefreshSession(c);
+  if (!presentedSession) return rejectAuth(c);
 
-  const record = findRefreshToken(session.id);
-  if (!record) return rejectAuth(c);
+  const refreshRecord = findRefreshToken(presentedSession.id);
+  if (!refreshRecord) return rejectAuth(c);
 
   if (
-    record.expiresAt <= Date.now() ||
-    !digestMatches(session.secret, record.tokenHash) ||
-    !issueRefresh(c, record)
+    refreshRecord.expiresAt <= Date.now() ||
+    !digestMatches(presentedSession.secret, refreshRecord.tokenHash) ||
+    !issueRefresh(c, refreshRecord)
   ) {
-    revokeRefreshToken(record.id);
+    revokeRefreshToken(refreshRecord.id);
     return rejectAuth(c);
   }
-  return c.json(sessionPayload(record.userId));
+  return c.json(sessionPayload(refreshRecord.userId));
 });
 
 authRoutes.post("/logout", (c) => {
-  const session = readRefreshSession(c);
-  if (session) revokeRefreshToken(session.id);
+  const presentedSession = readRefreshSession(c);
+  if (presentedSession) revokeRefreshToken(presentedSession.id);
   clearAuthCookies(c);
   return c.body(null, 204);
 });

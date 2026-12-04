@@ -1,39 +1,40 @@
 import { useEffect, useEffectEvent } from "react";
 
-export type Shortcuts = {
+export type GlobalShortcuts = {
   palette: () => void;
   help: () => void;
   escape: () => void;
 };
 
-const TYPING = ["INPUT", "TEXTAREA", "SELECT"];
+const TEXT_ENTRY_TAGS = ["INPUT", "TEXTAREA", "SELECT"];
 
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (TYPING.includes(target.tagName) || target.isContentEditable);
+const isTypingTarget = (eventTarget: EventTarget | null) =>
+  eventTarget instanceof HTMLElement &&
+  (TEXT_ENTRY_TAGS.includes(eventTarget.tagName) || eventTarget.isContentEditable);
 
 // Global keys. Escape wins everywhere; bare letters stay out of text fields.
-export function useShortcuts(shortcuts: Shortcuts) {
-  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-      event.preventDefault();
-      shortcuts.palette();
+export function useShortcuts(globalShortcuts: GlobalShortcuts) {
+  const handleShortcutKey = useEffectEvent((keyEvent: KeyboardEvent) => {
+    if ((keyEvent.metaKey || keyEvent.ctrlKey) && keyEvent.key.toLowerCase() === "k") {
+      keyEvent.preventDefault();
+      globalShortcuts.palette();
       return;
     }
-    if (event.key === "Escape") {
-      shortcuts.escape();
+    if (keyEvent.key === "Escape") {
+      globalShortcuts.escape();
       return;
     }
-    if (isTyping(event.target)) return;
+    if (isTypingTarget(keyEvent.target)) return;
     // Bare letters only: Cmd+T, Ctrl+T etc. belong to the browser.
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === "?") {
-      event.preventDefault();
-      shortcuts.help();
+    if (keyEvent.metaKey || keyEvent.ctrlKey || keyEvent.altKey) return;
+    if (keyEvent.key === "?") {
+      keyEvent.preventDefault();
+      globalShortcuts.help();
     }
   });
 
   useEffect(() => {
-    window.addEventListener("keydown", onShortcut);
-    return () => window.removeEventListener("keydown", onShortcut);
+    window.addEventListener("keydown", handleShortcutKey);
+    return () => window.removeEventListener("keydown", handleShortcutKey);
   }, []);
 }

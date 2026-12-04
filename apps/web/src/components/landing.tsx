@@ -118,6 +118,40 @@ const GUIDE_STEPS: GuideStep[] = [
   },
 ];
 
+// One player for the frames and the lightbox; only the chrome differs.
+function Player({
+  video,
+  testId,
+  controls = false,
+  className,
+}: {
+  video: Video;
+  testId: string;
+  controls?: boolean;
+  className?: string;
+}) {
+  return (
+    <video
+      data-testid={testId}
+      className={cn("block w-full bg-black", !video.portrait && "aspect-video", className)}
+      style={video.portrait ? { aspectRatio: "390 / 844" } : undefined}
+      controls={controls}
+      autoPlay
+      loop
+      muted
+      playsInline
+      preload="metadata"
+      poster={video.poster}
+      aria-label={video.label}
+    >
+      <source src={video.src} type="video/webm" />
+      {video.captions && (
+        <track kind="captions" src={video.captions} srcLang="en" label="English" default />
+      )}
+    </video>
+  );
+}
+
 function VideoSurface({
   video,
   testId,
@@ -135,24 +169,7 @@ function VideoSurface({
 }) {
   return (
     <div className="group relative">
-      <video
-        data-testid={testId}
-        className={cn("block w-full bg-black", !video.portrait && "aspect-video")}
-        style={video.portrait ? { aspectRatio: "390 / 844" } : undefined}
-        controls={controls}
-        autoPlay
-        loop
-        muted
-        playsInline
-        preload="metadata"
-        poster={video.poster}
-        aria-label={video.label}
-      >
-        <source src={video.src} type="video/webm" />
-        {video.captions && (
-          <track kind="captions" src={video.captions} srcLang="en" label="English" default />
-        )}
-      </video>
+      <Player video={video} testId={testId} controls={controls} />
       <button
         type="button"
         data-testid={expandTestId}
@@ -442,7 +459,7 @@ function ChromeToolbar() {
   );
 }
 
-function GuideMedia({
+function GuideStepMedia({
   media,
   onOpen,
 }: {
@@ -504,7 +521,7 @@ function GuideStep({
         <p className="mt-2 text-sm leading-6 text-muted-foreground">{step.body}</p>
       </div>
       <div className={cn("min-w-0", flip && "md:order-1")}>
-        <GuideMedia media={step.media} onOpen={onOpen} />
+        <GuideStepMedia media={step.media} onOpen={onOpen} />
       </div>
     </li>
   );
@@ -626,28 +643,12 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           <DialogTitle className="sr-only">{preview?.label ?? "Video"}</DialogTitle>
           {preview && (
             <div className="relative">
-              <video
-                data-testid="video-lightbox"
-                className="mx-auto block max-h-[82vh] w-auto max-w-full"
+              <Player
+                video={preview}
+                testId="video-lightbox"
                 controls
-                autoPlay
-                loop
-                muted
-                playsInline
-                poster={preview.poster}
-                aria-label={preview.label}
-              >
-                <source src={preview.src} type="video/webm" />
-                {preview.captions && (
-                  <track
-                    kind="captions"
-                    src={preview.captions}
-                    srcLang="en"
-                    label="English"
-                    default
-                  />
-                )}
-              </video>
+                className="mx-auto max-h-[82vh] w-auto max-w-full"
+              />
               <button
                 type="button"
                 data-testid="video-lightbox-close"

@@ -23,7 +23,7 @@ export type AuthContext = Context<AuthEnv>;
 const ACCESS_COOKIE = "db_access";
 const REFRESH_COOKIE = "db_refresh";
 const REFRESH_PATH = "/api/auth";
-const PUBLIC = new Set([
+const PUBLIC_PATHS = new Set([
   "/health",
   "/auth/email",
   "/auth/verify",
@@ -37,8 +37,8 @@ const accessCookie = { ...cookieOptions, path: "/" };
 const refreshCookie = { ...cookieOptions, path: REFRESH_PATH };
 const ATTEMPT_LIMIT = 10;
 const ATTEMPT_WINDOW = 15 * 60 * 1000;
-const failures = new Map<string, { count: number; reset: number }>();
-const configuredOrigins = new Set(
+const attemptFailures = new Map<string, { count: number; reset: number }>();
+const allowedAppOrigins = new Set(
   (process.env.APP_ORIGIN ?? "")
     .split(",")
     .map((item) => item.trim())
@@ -51,15 +51,15 @@ const attemptKey = (c: AuthContext, scope: string) => {
 };
 
 export function throttled(c: AuthContext, scope: string) {
-  const bucket = failures.get(attemptKey(c, scope));
+  const bucket = attemptFailures.get(attemptKey(c, scope));
   return Boolean(bucket && bucket.reset > Date.now() && bucket.count >= ATTEMPT_LIMIT);
 }
 
 export function penalize(c: AuthContext, scope: string) {
   const key = attemptKey(c, scope);
   const now = Date.now();
-  const bucket = failures.get(key);
-  if (!bucket || bucket.reset <= now) failures.set(key, { count: 1, reset: now + ATTEMPT_WINDOW });
+  const bucket = attemptFailures.get(key);
+  if (!bucket || bucket.reset <= now) attemptFailures.set(key, { count: 1, reset: now + ATTEMPT_WINDOW });
   else bucket.count += 1;
 }
 
@@ -123,7 +123,7 @@ export function rejectAuth(c: AuthContext) {
 
 // Local development and the local Docker build always run on localhost, so
 // those origins are allowed in addition to APP_ORIGIN.
-const localOrigin = (origin: string) => {
+const isLocalOrigin = (origin: string) => {
   try {
     const url = new URL(origin);
     return (
@@ -135,10 +135,10 @@ const localOrigin = (origin: string) => {
   }
 };
 
-export const guard: MiddlewareHandler<AuthEnv> = async (c, next) => {
+export const requireSession: MiddlewareHandler<AuthEnv> = async (c, next) => {
   if (!["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
     const origin = c.req.header("origin");
-    if (origin && !configuredOrigins.has(origin) && !localOrigin(origin)) {
+    if (origin && !allowedAppOrigins.has(origin) && !isLocalOrigin(origin)) {
       return c.json({ error: "Forbidden" }, 403);
     }
     if (!origin && c.req.header("sec-fetch-site") === "cross-site") {
@@ -146,7 +146,7 @@ export const guard: MiddlewareHandler<AuthEnv> = async (c, next) => {
     }
   }
 
-  if (PUBLIC.has(c.req.path)) return next();
+  if (PUBLIC_PATHS.has(c.req.path)) return next();
 
   const token = getCookie(c, ACCESS_COOKIE);
   const claims = token ? verifyAccess(token) : null;

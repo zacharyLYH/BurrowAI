@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { PredictionInput } from "@/lib/use-prediction";
 import { cn } from "@/lib/utils";
 
-const STATUS: Record<NodeStatus, { label: string; note: string }> = {
+const PREDICTION_STATUS: Record<NodeStatus, { label: string; note: string }> = {
   pending: { label: "Waiting", note: "The gap explanation follows the answer." },
   answered: { label: "Ready", note: "No gap explanation was produced." },
   stopped: { label: "Stopped", note: "The gap explanation was stopped." },
@@ -16,20 +16,20 @@ const STATUS: Record<NodeStatus, { label: string; note: string }> = {
 };
 
 function PredictionDisclosure({
-  open,
-  onOpenChange,
-  label,
-  meta,
+  isExpanded,
+  onExpandedChange,
+  triggerLabel,
+  statusBadge,
   testId,
   className,
   triggerClassName,
   contentClassName,
   children,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  label: ReactNode;
-  meta?: ReactNode;
+  isExpanded: boolean;
+  onExpandedChange: (isExpanded: boolean) => void;
+  triggerLabel: ReactNode;
+  statusBadge?: ReactNode;
   testId: string;
   className?: string;
   triggerClassName?: string;
@@ -40,15 +40,15 @@ function PredictionDisclosure({
     <Accordion
       type="single"
       collapsible
-      value={open ? "prediction" : ""}
-      onValueChange={(next) => onOpenChange(next === "prediction")}
+      value={isExpanded ? "prediction" : ""}
+      onValueChange={(nextValue) => onExpandedChange(nextValue === "prediction")}
       className={className}
     >
       <AccordionItem value="prediction" className="border-b-0">
         <AccordionTrigger data-testid={testId} className={triggerClassName}>
           <span className="flex items-center gap-1.5">
-            {label}
-            {meta}
+            {triggerLabel}
+            {statusBadge}
           </span>
         </AccordionTrigger>
         <AccordionContent className={contentClassName}>{children}</AccordionContent>
@@ -68,13 +68,13 @@ export function PredictionField({
   compact?: boolean;
   className?: string;
 }) {
-  const id = useId();
+  const fieldId = useId();
   return (
     <PredictionDisclosure
-      open={prediction.open}
-      onOpenChange={prediction.setOpen}
-      label={prediction.value.trim() ? "Prediction added" : "Add a prediction"}
-      meta={<Badge variant="outline">Optional</Badge>}
+      isExpanded={prediction.open}
+      onExpandedChange={prediction.setOpen}
+      triggerLabel={prediction.value.trim() ? "Prediction added" : "Add a prediction"}
+      statusBadge={<Badge variant="outline">Optional</Badge>}
       testId={`${testId}-toggle`}
       className={className}
       triggerClassName="py-1 text-xs font-medium normal-case tracking-normal"
@@ -84,66 +84,70 @@ export function PredictionField({
         Write what you expect. After the answer, BurrowAI explains where your prediction was
         close or off. It does not change the answer.
       </p>
-      <label htmlFor={id} className="mb-1 block text-xs font-medium text-muted-foreground">
+      <label
+        htmlFor={fieldId}
+        className="mb-1 block text-xs font-medium text-muted-foreground"
+      >
         Your prediction
       </label>
       <Textarea
-        id={id}
+        id={fieldId}
         data-testid={testId}
         value={prediction.value}
         rows={2}
         placeholder="What do you expect the answer to be?"
         className={cn("resize-none", compact ? "min-h-0 text-xs" : "text-sm")}
-        onChange={(event) => prediction.setValue(event.target.value)}
+        onChange={(changeEvent) => prediction.setValue(changeEvent.target.value)}
       />
     </PredictionDisclosure>
   );
 }
 
 export function PredictionPanel({
-  id,
-  prediction,
-  gap,
-  status,
+  id: cardId,
+  prediction: predictionText,
+  gap: gapMarkdown,
+  status: cardStatus,
 }: {
   id: string;
   prediction: string;
   gap: string;
   status: NodeStatus;
 }) {
-  const [open, setOpen] = useState(false);
-  const gapText = gap.trim();
+  const [isExpanded, setIsExpanded] = useState(false);
+  const trimmedGap = gapMarkdown.trim();
+  const { label: statusLabel, note: statusNote } = PREDICTION_STATUS[cardStatus];
 
   return (
-    <Card data-testid={`prediction-${id}`} className="db-prediction mt-1.5 gap-0 py-0">
+    <Card data-testid={`prediction-${cardId}`} className="db-prediction mt-1.5 gap-0 py-0">
       <PredictionDisclosure
-        open={open}
-        onOpenChange={setOpen}
-        label="Prediction"
-        meta={<Badge variant="outline">{STATUS[status].label}</Badge>}
-        testId={`prediction-toggle-${id}`}
+        isExpanded={isExpanded}
+        onExpandedChange={setIsExpanded}
+        triggerLabel="Prediction"
+        statusBadge={<Badge variant="outline">{statusLabel}</Badge>}
+        testId={`prediction-toggle-${cardId}`}
         triggerClassName="px-3 py-2 text-[10px]"
         contentClassName="px-3"
       >
         <div className="space-y-2">
           <div>
             <p className="db-prediction-label">Your prediction</p>
-            <p data-testid={`prediction-text-${id}`} className="whitespace-pre-wrap text-sm">
-              {prediction}
+            <p data-testid={`prediction-text-${cardId}`} className="whitespace-pre-wrap text-sm">
+              {predictionText}
             </p>
           </div>
           <div>
             <p className="db-prediction-label">Where the answer differed</p>
-            <div data-testid={`prediction-gap-${id}`} className="db-prediction-gap">
-              {gapText ? (
+            <div data-testid={`prediction-gap-${cardId}`} className="db-prediction-gap">
+              {trimmedGap ? (
                 <>
-                  <Markdown text={gapText} />
-                  {status === "pending" && (
-                    <span data-testid={`gap-caret-${id}`} className="db-caret" />
+                  <Markdown text={trimmedGap} />
+                  {cardStatus === "pending" && (
+                    <span data-testid={`gap-caret-${cardId}`} className="db-caret" />
                   )}
                 </>
               ) : (
-                <p className="text-xs text-muted-foreground">{STATUS[status].note}</p>
+                <p className="text-xs text-muted-foreground">{statusNote}</p>
               )}
             </div>
           </div>

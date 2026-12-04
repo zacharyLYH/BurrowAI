@@ -1,111 +1,116 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Preset } from "@burrowai/types";
+import { AskPresetButtons, useAskDraft } from "@/components/ask-composer";
 import { PredictionField } from "@/components/prediction";
-import { presetFromKey } from "@/lib/settings";
-import { usePredictionInput } from "@/lib/use-prediction";
-import { isTouch } from "@/lib/utils";
 import { PILL_SIZE, POPOVER_WIDTH } from "@/lib/use-passage";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
-type Props = {
-  text: string;
+type AskPopoverProps = {
+  quotedPassage: string;
   presets: Preset[];
-  style: CSSProperties;
-  onAsk: (question: string, preset?: Preset, prediction?: string) => void;
-  onClose: () => void;
+  placementStyle: CSSProperties;
+  onSubmitAsk: (
+    questionText: string,
+    chosenPreset?: Preset,
+    predictionText?: string,
+  ) => void;
+  onDismissPopover: () => void;
 };
 
-export function AskPopover({ text, presets, style, onAsk, onClose }: Props) {
-  const [question, setQuestion] = useState("");
-  const card = useRef<HTMLDivElement>(null);
-  const baseTop = typeof style.top === "number" ? style.top : 0;
-  const [top, setTop] = useState(baseTop);
-  const prediction = usePredictionInput();
+// Floats next to a text selection and asks about that passage. The draft,
+// keyboard contract and preset row are shared with the card drawer.
+export function AskPopover({
+  quotedPassage,
+  presets,
+  placementStyle,
+  onSubmitAsk,
+  onDismissPopover,
+}: AskPopoverProps) {
+  const [questionText, setQuestionText] = useState("");
+  const popoverElement = useRef<HTMLDivElement>(null);
+  const preferredTop = typeof placementStyle.top === "number" ? placementStyle.top : 0;
+  const [clampedTop, setClampedTop] = useState(preferredTop);
+  const { predictionDraft, submitDraft, handleComposerKeyDown } = useAskDraft({
+    questionText,
+    presets,
+    onDismissComposer: onDismissPopover,
+    onSubmitAsk: (submission) =>
+      onSubmitAsk(submission.questionText, submission.chosenPreset, submission.predictionText),
+  });
 
-  useEffect(() => setTop(baseTop), [baseTop]);
+  useEffect(() => setClampedTop(preferredTop), [preferredTop]);
 
   // A keyboard shrinks the visible viewport rather than the layout; keep the
   // whole dialog reachable by moving it up as space disappears.
   useEffect(() => {
-    const fit = () => {
-      const element = card.current;
+    const fitIntoViewport = () => {
+      const element = popoverElement.current;
       if (!element) return;
-      const viewport = window.visualViewport;
-      const safeTop =
+      const visualViewport = window.visualViewport;
+      const safeAreaTop =
         Number.parseFloat(
           getComputedStyle(document.documentElement).getPropertyValue("--db-safe-top"),
         ) || 0;
-      const visibleTop = (viewport?.offsetTop ?? 0) + safeTop + 12;
-      const visibleBottom = (viewport ? viewport.offsetTop + viewport.height : window.innerHeight) - 12;
-      setTop(Math.max(visibleTop, Math.min(baseTop, visibleBottom - element.offsetHeight)));
+      const visibleTop = (visualViewport?.offsetTop ?? 0) + safeAreaTop + 12;
+      const visibleBottom =
+        (visualViewport ? visualViewport.offsetTop + visualViewport.height : window.innerHeight) -
+        12;
+      setClampedTop(Math.max(visibleTop, Math.min(preferredTop, visibleBottom - element.offsetHeight)));
     };
-    fit();
-    const viewport = window.visualViewport;
-    viewport?.addEventListener("resize", fit);
-    viewport?.addEventListener("scroll", fit);
-    window.addEventListener("resize", fit);
+    fitIntoViewport();
+    const visualViewport = window.visualViewport;
+    visualViewport?.addEventListener("resize", fitIntoViewport);
+    visualViewport?.addEventListener("scroll", fitIntoViewport);
+    window.addEventListener("resize", fitIntoViewport);
     return () => {
-      viewport?.removeEventListener("resize", fit);
-      viewport?.removeEventListener("scroll", fit);
-      window.removeEventListener("resize", fit);
+      visualViewport?.removeEventListener("resize", fitIntoViewport);
+      visualViewport?.removeEventListener("scroll", fitIntoViewport);
+      window.removeEventListener("resize", fitIntoViewport);
     };
-  }, [baseTop]);
-  const submit = (preset?: Preset) => {
-    if (!question.trim() && !preset) return;
-    onAsk(question, preset, prediction.submitValue);
-  };
+  }, [preferredTop]);
 
   return (
     <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
+      <div className="fixed inset-0 z-40" onClick={onDismissPopover} />
       <Card
-        ref={card}
+        ref={popoverElement}
         data-testid="ask-popover"
-        style={{ ...style, top, width: POPOVER_WIDTH }}
+        style={{ ...placementStyle, top: clampedTop, width: POPOVER_WIDTH }}
         className="fixed z-50 gap-0 rounded-lg p-3 shadow-lg"
       >
-        <p className="mb-2 line-clamp-2 text-xs text-muted-foreground">"{text}"</p>
+        <p className="mb-2 line-clamp-2 text-xs text-muted-foreground">"{quotedPassage}"</p>
         <Input
           autoFocus
           data-testid="ask-input"
-          value={question}
-          onChange={(event) => setQuestion(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") onClose();
-            // A phone keyboard only types: Return is a newline and digits are
-            // text. Ask is the send button there.
-            if (isTouch()) return;
-            if (event.key === "Enter") {
-              event.preventDefault();
-              submit();
-            }
-            // Digits pick a preset only when the box is empty, so numbers type.
-            const preset = presetFromKey(event.key, question, presets);
-            if (preset) {
-              event.preventDefault();
-              submit(preset);
-            }
-          }}
+          value={questionText}
+          onChange={(event) => setQuestionText(event.target.value)}
+          onKeyDown={handleComposerKeyDown}
           placeholder="Ask about selection"
           className="h-8"
         />
-        <PredictionField prediction={prediction} testId="ask-prediction" compact className="mt-2" />
+        <PredictionField
+          prediction={predictionDraft}
+          testId="ask-prediction"
+          compact
+          className="mt-2"
+        />
         <div className="mt-2 flex flex-wrap gap-1">
-          {presets.map((preset, index) => (
-            <Button
-              key={`${preset.label}-${index}`}
-              data-testid={`ask-preset-${index}`}
-              size="sm"
-              variant="outline"
-              className="h-7 px-2 text-xs"
-              onClick={() => submit(preset)}
-            >
-              {index + 1} {preset.label}
-            </Button>
-          ))}
-          <Button data-testid="ask-submit" size="sm" className="h-7 px-2 text-xs" onClick={() => submit()}>
+          <AskPresetButtons
+            testIdPrefix="ask-preset"
+            presets={presets}
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 text-xs"
+            onPickPreset={submitDraft}
+          />
+          <Button
+            data-testid="ask-submit"
+            size="sm"
+            className="h-7 px-2 text-xs"
+            onClick={() => submitDraft()}
+          >
             Ask
           </Button>
         </div>
@@ -114,14 +119,21 @@ export function AskPopover({ text, presets, style, onAsk, onClose }: Props) {
   );
 }
 
-export function SelectionAsk({ style, onAsk }: { style: CSSProperties; onAsk: () => void }) {
+// The confirm pill that opens the popover, sized and placed by use-passage.
+export function SelectionAsk({
+  placementStyle,
+  onConfirmAsk,
+}: {
+  placementStyle: CSSProperties;
+  onConfirmAsk: () => void;
+}) {
   return (
     <Button
       type="button"
       data-testid="selection-ask"
-      onClick={onAsk}
+      onClick={onConfirmAsk}
       className="fixed z-50 -translate-x-1/2 rounded-full bg-foreground text-sm font-medium text-background shadow-lg hover:bg-foreground/90 active:scale-95"
-      style={{ ...style, ...PILL_SIZE }}
+      style={{ ...placementStyle, ...PILL_SIZE }}
     >
       Ask about this
     </Button>

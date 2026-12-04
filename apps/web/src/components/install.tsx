@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-type InstallOs = "ios" | "android" | "other";
+type InstallPlatform = "ios" | "android" | "other";
 
-export const INSTALL_STEPS: Record<InstallOs, ReactNode[]> = {
+export const INSTALL_STEPS: Record<InstallPlatform, ReactNode[]> = {
   ios: [
     <>
       Open BurrowAI in <strong>Safari</strong>.
@@ -34,26 +34,26 @@ export const INSTALL_STEPS: Record<InstallOs, ReactNode[]> = {
   ],
 };
 
-export function detectInstallOs(): InstallOs {
-  const ua = navigator.userAgent;
+export function detectInstallOs(): InstallPlatform {
+  const userAgent = navigator.userAgent;
   if (
-    /iPad|iPhone|iPod/.test(ua) ||
+    /iPad|iPhone|iPod/.test(userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
   ) {
     return "ios";
   }
-  return /Android/.test(ua) ? "android" : "other";
+  return /Android/.test(userAgent) ? "android" : "other";
 }
 
 export function InstallSteps({ steps }: { steps: ReactNode[] }) {
   return (
     <ol className="mt-4 space-y-2 text-sm text-muted-foreground">
-      {steps.map((step, index) => (
-        <li key={index} className="flex gap-2.5">
+      {steps.map((installStep, stepIndex) => (
+        <li key={stepIndex} className="flex gap-2.5">
           <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-            {index + 1}
+            {stepIndex + 1}
           </span>
-          <span className="min-w-0">{step}</span>
+          <span className="min-w-0">{installStep}</span>
         </li>
       ))}
     </ol>

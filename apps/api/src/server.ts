@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { pathToFileURL } from "node:url";
-import { guard, type AuthEnv } from "./auth.ts";
+import { requireSession, type AuthEnv } from "./auth.ts";
 import { log } from "./log.ts";
 import { ask } from "./routes/ask.ts";
 import { authRoutes } from "./routes/auth.ts";
@@ -25,7 +25,7 @@ app.use("*", async (c, next) => {
   });
 });
 
-app.use("*", guard);
+app.use("*", requireSession);
 app.get("/health", (c) => c.text("ok"));
 app.route("/auth", authRoutes);
 app.route("/burrows", burrowRoutes);

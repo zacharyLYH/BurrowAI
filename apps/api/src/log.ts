@@ -35,9 +35,9 @@ export function log(event: string, fields: LogFields = {}) {
 export async function step<T>(event: string, fields: LogFields, run: () => Promise<T>) {
   const started = Date.now();
   try {
-    const value = await run();
+    const stepResult = await run();
     log(event, { ...fields, ms: Date.now() - started });
-    return value;
+    return stepResult;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     log(`${event}.failed`, { ...fields, ms: Date.now() - started, error: reason });

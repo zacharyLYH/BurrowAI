@@ -7,7 +7,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toggleTheme, useSettings } from "@/lib/settings";
 
-function ThemeIcon({ dark }: { dark: boolean }) {
+function ThemeIcon({ isDark }: { isDark: boolean }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -19,7 +19,7 @@ function ThemeIcon({ dark }: { dark: boolean }) {
       className="size-4"
       aria-hidden
     >
-      {dark ? (
+      {isDark ? (
         <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
       ) : (
         <>
@@ -31,7 +31,7 @@ function ThemeIcon({ dark }: { dark: boolean }) {
   );
 }
 
-type Props = {
+type ToolbarProps = {
   onFit: () => void;
   onNew: () => void;
   onSettings: () => void;
@@ -41,12 +41,12 @@ type Props = {
   canExport: boolean;
 };
 
-function Sep() {
+function ToolbarSeparator() {
   return <Separator orientation="vertical" className="mx-0.5 h-4" />;
 }
 
 // Every toolbar item carries a tooltip; aria-label stays for screen readers.
-function Tip({ label, children }: { label: string; children: ReactNode }) {
+function ToolbarTip({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
@@ -63,15 +63,15 @@ export function Toolbar({
   onShortcuts,
   onExport,
   canExport,
-}: Props) {
+}: ToolbarProps) {
   const { zoomIn, zoomOut, zoomTo } = useReactFlow();
-  const { zoom } = useViewport();
+  const { zoom: viewportZoom } = useViewport();
   const settings = useSettings();
 
   return (
     <div data-testid="toolbar" className="db-toolbar">
       <div className="db-toolbar-group">
-        <Tip label="New burrow">
+        <ToolbarTip label="New burrow">
           <Button
             aria-label="New burrow"
             data-testid="toolbar-new-burrow"
@@ -81,19 +81,19 @@ export function Toolbar({
           >
             <NewPageIcon />
           </Button>
-        </Tip>
-        <Sep />
-        <Tip label="Burrows">
+        </ToolbarTip>
+        <ToolbarSeparator />
+        <ToolbarTip label="Burrows">
           <SidebarTrigger />
-        </Tip>
-        <Sep />
-        <Tip label="Zoom out">
+        </ToolbarTip>
+        <ToolbarSeparator />
+        <ToolbarTip label="Zoom out">
           <Button aria-label="Zoom out" size="xs" variant="ghost" onClick={() => void zoomOut({ duration: 150 })}>
             −
           </Button>
-        </Tip>
-        <Sep />
-        <Tip label="Reset zoom to 100%">
+        </ToolbarTip>
+        <ToolbarSeparator />
+        <ToolbarTip label="Reset zoom to 100%">
           <Button
             aria-label="Reset zoom"
             data-testid="zoom-percent"
@@ -102,23 +102,23 @@ export function Toolbar({
             className="tabular-nums"
             onClick={() => void zoomTo(1, { duration: 200 })}
           >
-            {Math.round(zoom * 100)}%
+            {Math.round(viewportZoom * 100)}%
           </Button>
-        </Tip>
-        <Sep />
-        <Tip label="Zoom in">
+        </ToolbarTip>
+        <ToolbarSeparator />
+        <ToolbarTip label="Zoom in">
           <Button aria-label="Zoom in" size="xs" variant="ghost" onClick={() => void zoomIn({ duration: 150 })}>
             +
           </Button>
-        </Tip>
-        <Sep />
-        <Tip label="Fit to screen">
+        </ToolbarTip>
+        <ToolbarSeparator />
+        <ToolbarTip label="Fit to screen">
           <Button aria-label="Fit" size="xs" variant="ghost" onClick={onFit}>
             Fit
           </Button>
-        </Tip>
-        <Sep />
-        <Tip label="Download a standalone HTML document">
+        </ToolbarTip>
+        <ToolbarSeparator />
+        <ToolbarTip label="Download a standalone HTML document">
           <Button
             aria-label="Export as HTML"
             data-testid="export"
@@ -129,9 +129,9 @@ export function Toolbar({
           >
             Export
           </Button>
-        </Tip>
-        <Sep />
-        <Tip label="Search and commands (⌘K)">
+        </ToolbarTip>
+        <ToolbarSeparator />
+        <ToolbarTip label="Search and commands (⌘K)">
           <Button
             aria-label="Palette"
             data-testid="open-palette"
@@ -141,9 +141,11 @@ export function Toolbar({
           >
             ⌘K
           </Button>
-        </Tip>
-        <Sep />
-        <Tip label={settings.theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
+        </ToolbarTip>
+        <ToolbarSeparator />
+        <ToolbarTip
+          label={settings.theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+        >
           <Button
             aria-label="Toggle theme"
             data-testid="theme-toggle"
@@ -152,17 +154,17 @@ export function Toolbar({
             variant="ghost"
             onClick={toggleTheme}
           >
-            <ThemeIcon dark={settings.theme === "dark"} />
+            <ThemeIcon isDark={settings.theme === "dark"} />
           </Button>
-        </Tip>
-        <Sep />
-        <Tip label="Keyboard shortcuts (?)">
+        </ToolbarTip>
+        <ToolbarSeparator />
+        <ToolbarTip label="Keyboard shortcuts (?)">
           <Button aria-label="Shortcuts" size="xs" variant="ghost" onClick={onShortcuts}>
             ?
           </Button>
-        </Tip>
-        <Sep />
-        <Tip label="Settings">
+        </ToolbarTip>
+        <ToolbarSeparator />
+        <ToolbarTip label="Settings">
           <Button
             aria-label="Settings"
             data-testid="open-settings"
@@ -172,7 +174,7 @@ export function Toolbar({
           >
             ⚙
           </Button>
-        </Tip>
+        </ToolbarTip>
       </div>
     </div>
   );

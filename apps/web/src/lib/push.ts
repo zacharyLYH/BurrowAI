@@ -2,113 +2,123 @@ import { apiFetch, apiJson } from "./api";
 
 export type PushState = "loading" | "unsupported" | "off" | "on" | "blocked";
 
-const pushSupported = () =>
+const isPushSupported = () =>
   "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
-const ensureRegistration = async () => {
-  const existing = await navigator.serviceWorker.getRegistration();
-  return existing ?? navigator.serviceWorker.register("/sw.js");
+const ensureServiceWorker = async () => {
+  const existingRegistration = await navigator.serviceWorker.getRegistration();
+  return existingRegistration ?? navigator.serviceWorker.register("/sw.js");
 };
 
-const currentSubscription = async () => {
-  if (!pushSupported()) return null;
-  const registration = await ensureRegistration();
-  return registration.pushManager.getSubscription();
+const readPushSubscription = async () => {
+  if (!isPushSupported()) return null;
+  const serviceWorkerRegistration = await ensureServiceWorker();
+  return serviceWorkerRegistration.pushManager.getSubscription();
 };
 
-const urlBase64ToUint8Array = (value: string) => {
-  const padded = `${value}${"=".repeat((4 - (value.length % 4)) % 4)}`;
-  const raw = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
-  return Uint8Array.from(raw, (char) => char.charCodeAt(0));
+const urlBase64ToUint8Array = (base64Key: string) => {
+  const paddedKey = `${base64Key}${"=".repeat((4 - (base64Key.length % 4)) % 4)}`;
+  const binaryKey = atob(paddedKey.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(binaryKey, (byteCharacter) => byteCharacter.charCodeAt(0));
 };
 
 export function registerPwa() {
   if (!("serviceWorker" in navigator)) return;
-  void ensureRegistration().catch(() => undefined);
+  void ensureServiceWorker().catch(() => undefined);
 }
 
 export async function pushState(): Promise<PushState> {
-  if (!pushSupported()) return "unsupported";
+  if (!isPushSupported()) return "unsupported";
   try {
-    const subscription = await currentSubscription();
-    if (!subscription) {
+    const pushSubscription = await readPushSubscription();
+    if (!pushSubscription) {
       return Notification.permission === "denied" ? "blocked" : "off";
     }
-    const response = await apiFetch(
-      `/api/push/status?endpoint=${encodeURIComponent(subscription.endpoint)}`,
+    const statusResponse = await apiFetch(
+      `/api/push/status?endpoint=${encodeURIComponent(pushSubscription.endpoint)}`,
     );
-    if (!response.ok) return "unsupported";
-    return ((await response.json()) as { subscribed: boolean }).subscribed ? "on" : "off";
+    if (!statusResponse.ok) return "unsupported";
+    return ((await statusResponse.json()) as { subscribed: boolean }).subscribed
+      ? "on"
+      : "off";
   } catch {
     return "unsupported";
   }
 }
 
 export async function enablePush() {
-  if (!pushSupported()) throw new Error("Notifications aren't supported in this browser");
+  if (!isPushSupported()) throw new Error("Notifications aren't supported in this browser");
   if (Notification.permission !== "granted") {
-    const permission = await Notification.requestPermission();
-    if (permission !== "granted") throw new Error("Notifications were not allowed");
+    const grantedPermission = await Notification.requestPermission();
+    if (grantedPermission !== "granted") throw new Error("Notifications were not allowed");
   }
 
-  const key = (await (await fetch("/api/push/key")).json()) as { key?: string };
-  if (!key.key) throw new Error("Notifications are not configured");
-  const registration = await ensureRegistration();
-  const subscription =
-    (await registration.pushManager.getSubscription()) ??
-    (await registration.pushManager.subscribe({
+  const serverKeyResponse = await fetch("/api/push/key");
+  const { key: serverKey } = (await serverKeyResponse.json()) as { key?: string };
+  if (!serverKey) throw new Error("Notifications are not configured");
+
+  const serviceWorkerRegistration = await ensureServiceWorker();
+  const pushSubscription =
+    (await serviceWorkerRegistration.pushManager.getSubscription()) ??
+    (await serviceWorkerRegistration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(key.key),
+      applicationServerKey: urlBase64ToUint8Array(serverKey),
     }));
-  const json = subscription.toJSON();
-  if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) {
+  const subscriptionJson = pushSubscription.toJSON();
+  if (
+    !subscriptionJson.endpoint ||
+    !subscriptionJson.keys?.p256dh ||
+    !subscriptionJson.keys.auth
+  ) {
     throw new Error("Could not create a push subscription");
   }
-  const response = await apiJson("/push/subscription", "POST", {
-    endpoint: json.endpoint,
-    p256dh: json.keys.p256dh,
-    auth: json.keys.auth,
+  const saveResponse = await apiJson("/push/subscription", "POST", {
+    endpoint: subscriptionJson.endpoint,
+    p256dh: subscriptionJson.keys.p256dh,
+    auth: subscriptionJson.keys.auth,
   });
-  if (!response.ok) throw new Error("Could not save this device");
+  if (!saveResponse.ok) throw new Error("Could not save this device");
 }
 
 export async function sendTestPush(testId: string) {
-  const subscription = await currentSubscription();
-  if (!subscription) throw new Error("Enable notifications on this device first");
-  const response = await apiJson("/push/test", "POST", {
-    endpoint: subscription.endpoint,
+  const pushSubscription = await readPushSubscription();
+  if (!pushSubscription) throw new Error("Enable notifications on this device first");
+  const testResponse = await apiJson("/push/test", "POST", {
+    endpoint: pushSubscription.endpoint,
     testId,
   });
-  if (!response.ok) throw new Error("Could not send a test notification");
+  if (!testResponse.ok) throw new Error("Could not send a test notification");
 }
 
 export function waitForTestPush(testId: string) {
   return new Promise<boolean>((resolve) => {
-    let timer = 0;
-    const finish = (received: boolean) => {
-      window.clearTimeout(timer);
-      navigator.serviceWorker.removeEventListener("message", onMessage);
-      resolve(received);
+    let timeoutTimer = 0;
+    const settleWait = (wasReceived: boolean) => {
+      window.clearTimeout(timeoutTimer);
+      navigator.serviceWorker.removeEventListener("message", handleWorkerMessage);
+      resolve(wasReceived);
     };
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === "push-received" && event.data.testId === testId) finish(true);
+    const handleWorkerMessage = (workerMessage: MessageEvent) => {
+      if (workerMessage.data?.type === "push-received" && workerMessage.data.testId === testId) {
+        settleWait(true);
+      }
     };
-    timer = window.setTimeout(() => finish(false), 8000);
-    navigator.serviceWorker.addEventListener("message", onMessage);
+    timeoutTimer = window.setTimeout(() => settleWait(false), 8000);
+    navigator.serviceWorker.addEventListener("message", handleWorkerMessage);
   });
 }
 
 export const removePush = async () => {
   try {
-    const subscription = await currentSubscription();
-    if (!subscription) return;
+    const pushSubscription = await readPushSubscription();
+    if (!pushSubscription) return;
     // Plain fetch: detaching must not trigger the expired-session refresh loop.
     await fetch("/api/push/subscription", {
       method: "DELETE",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ endpoint: subscription.endpoint }),
+      body: JSON.stringify({ endpoint: pushSubscription.endpoint }),
     }).catch(() => undefined);
-    await subscription.unsubscribe().catch(() => undefined);
+    await pushSubscription.unsubscribe().catch(() => undefined);
   } catch {
     // A stale endpoint is removed by the next failed push.
   }
