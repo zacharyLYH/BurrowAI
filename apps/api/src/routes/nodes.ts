@@ -1,5 +1,4 @@
 import { Hono, type Context } from "hono";
-import type { Coords, Size } from "@burrowai/types";
 import type { AuthEnv } from "../auth.ts";
 import {
   deleteBranch,
@@ -13,9 +12,7 @@ import {
 import { cancelRun } from "../runs.ts";
 import { log } from "../log.ts";
 import { streamNode } from "../stream.ts";
-import { isCoords, isSize, text, TITLE_ERROR, validTitle } from "../validation.ts";
-
-type NodePatch = { title?: unknown; position?: unknown; size?: unknown };
+import { parseAssetUrl, parseNodePatch } from "../validation.ts";
 
 export const nodeRoutes = new Hono<AuthEnv>();
 
@@ -39,10 +36,10 @@ const serve = (c: Context<AuthEnv>, asset: StoredAsset) => {
 // A downloaded source opens by `?url=`; an upload by its trailing uuid.
 // Both raw shapes share one serve path.
 nodeRoutes.get("/:id/assets", (c) => {
-  const url = c.req.query("url");
-  if (!url) return c.json({ error: "url required" }, 400);
+  const parsed = parseAssetUrl(c.req.query("url"));
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
   // Assets are scoped to the owner, so a foreign node is a 404.
-  const asset = getAssetByUrl(c.get("userId"), c.req.param("id"), url);
+  const asset = getAssetByUrl(c.get("userId"), c.req.param("id"), parsed.url);
   return asset ? serve(c, asset) : c.json({ error: "not found" }, 404);
 });
 
@@ -54,27 +51,9 @@ nodeRoutes.get("/:id/assets/:key", (c) => {
 });
 
 nodeRoutes.patch("/:id", async (c) => {
-  const body = await c.req.json<NodePatch>().catch(() => ({}) as NodePatch);
-  const patch: { title?: string; position?: Coords; size?: Size } = {};
-
-  if (body.title !== undefined) {
-    const title = text(body.title);
-    if (!validTitle(title)) return c.json({ error: TITLE_ERROR }, 400);
-    patch.title = title;
-  }
-  if (body.position !== undefined) {
-    if (!isCoords(body.position)) return c.json({ error: "bad position" }, 400);
-    patch.position = { x: body.position.x, y: body.position.y };
-  }
-  if (body.size !== undefined) {
-    if (!isSize(body.size)) return c.json({ error: "bad size" }, 400);
-    patch.size = { width: Math.round(body.size.width), height: Math.round(body.size.height) };
-  }
-  if (!patch.title && !patch.position && !patch.size) {
-    return c.json({ error: "nothing to patch" }, 400);
-  }
-
-  const node = patchNode(c.get("userId"), c.req.param("id"), patch);
+  const parsed = parseNodePatch(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  const node = patchNode(c.get("userId"), c.req.param("id"), parsed.body);
   return node ? c.json({ node }) : c.json({ error: "node not found" }, 404);
 });
 
@@ -90,9 +69,13 @@ nodeRoutes.delete("/:id", (c) => {
 
 nodeRoutes.post("/:id/restore", (c) => {
   const nodeId = c.req.param("id");
-  const ids = restoreBranch(c.get("userId"), nodeId);
+  const restored = restoreBranch(c.get("userId"), nodeId);
+  if ("error" in restored) {
+    return c.json({ error: restored.error }, restored.error === "root exists" ? 409 : 404);
+  }
+  const { ids } = restored;
   if (ids.length) log("node.restore", { email: c.get("email"), node: nodeId, branch: ids.length });
-  return ids.length ? c.json({ ids }) : c.json({ error: "not deleted" }, 404);
+  return c.json({ ids });
 });
 
 nodeRoutes.get("/:id/stream", streamNode);

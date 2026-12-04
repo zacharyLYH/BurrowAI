@@ -1,4 +1,9 @@
-import type { Preset, UserSettings } from "@burrowai/types";
+import {
+  READING_MAX as MAX_READING,
+  READING_MIN as MIN_READING,
+  type Preset,
+  type UserSettings,
+} from "@burrowai/types";
 import { apiFetch, apiJson } from "./api";
 import { createStore, useStore } from "./store";
 
@@ -21,8 +26,7 @@ export const DEFAULT_PRESETS: PresetSets = {
   link: false,
 };
 
-export const MIN_READING = 0.8;
-export const MAX_READING = 1.4;
+export { MAX_READING, MIN_READING };
 
 const DEFAULTS: Settings = {
   theme: "light",

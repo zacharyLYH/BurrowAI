@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { ProviderSummary, UserSettings } from "@burrowai/types";
+import type { ProviderSummary } from "@burrowai/types";
 import type { AuthContext, AuthEnv } from "../auth.ts";
 import {
   readProviderConfigs,
@@ -10,7 +10,7 @@ import {
 } from "../db.ts";
 import { chatCompletion, type ProviderConfig } from "../llm.ts";
 import { searchWeb } from "../search.ts";
-import { text } from "../validation.ts";
+import { parseProvider, parseSettingsPatch } from "../validation.ts";
 
 export const settingsRoutes = new Hono<AuthEnv>();
 
@@ -19,17 +19,6 @@ const providerSummary = (config: ProviderConfig | null): ProviderSummary => ({
   baseUrl: config?.baseUrl ?? "",
   model: config?.model ?? "",
 });
-
-// A blank key keeps the stored one, so editing a URL need not resend secrets.
-const providerConfig = (body: unknown, stored: ProviderConfig | null): ProviderConfig | null => {
-  const input = (body ?? {}) as Record<string, unknown>;
-  const config = {
-    baseUrl: text(input.baseUrl).replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, ""),
-    model: text(input.model),
-    apiKey: text(input.apiKey) || stored?.apiKey || "",
-  };
-  return config.baseUrl && config.model && config.apiKey ? config : null;
-};
 
 // A small request proves the endpoint and key; the answer shape does not matter.
 const verifyProvider = async (kind: "model" | "search", config: ProviderConfig) => {
@@ -49,8 +38,12 @@ const verifyProvider = async (kind: "model" | "search", config: ProviderConfig) 
 const saveProvider = (kind: "model" | "search") => async (c: AuthContext) => {
   const userId = c.get("userId");
   const stored = readProviderConfigs(userId)[kind];
-  const config = providerConfig(await c.req.json<unknown>().catch(() => null), stored);
-  if (!config) return c.json({ error: "baseUrl, model and apiKey are required" }, 400);
+  const parsed = parseProvider(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  // A blank key keeps the stored one, so editing a URL need not resend secrets.
+  const apiKey = parsed.body.apiKey || stored?.apiKey || "";
+  if (!apiKey) return c.json({ error: "baseUrl, model and apiKey are required" }, 400);
+  const config: ProviderConfig = { ...parsed.body, apiKey };
 
   try {
     await verifyProvider(kind, config);
@@ -79,7 +72,7 @@ settingsRoutes.post("/model", saveProvider("model"));
 settingsRoutes.post("/search", saveProvider("search"));
 
 settingsRoutes.patch("/", async (c) => {
-  const patch = await c.req.json<Partial<UserSettings>>().catch(() => null);
-  if (!patch) return c.json({ error: "settings required" }, 400);
-  return c.json({ settings: writeSettings(c.get("userId"), patch) });
+  const parsed = parseSettingsPatch(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  return c.json({ settings: writeSettings(c.get("userId"), parsed.body) });
 });

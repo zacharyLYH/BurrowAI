@@ -27,7 +27,7 @@ export async function sendPush(userId: string, payload: PushPayload, endpoint?: 
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ endpoint: subscription.endpoint, payload }),
         });
-        if (gone(response.status)) deletePushSubscription(subscription.endpoint);
+        if (gone(response.status)) deletePushSubscription(userId, subscription.endpoint);
         return;
       }
       try {
@@ -40,7 +40,7 @@ export async function sendPush(userId: string, payload: PushPayload, endpoint?: 
         );
       } catch (error) {
         if (gone((error as { statusCode?: number }).statusCode)) {
-          deletePushSubscription(subscription.endpoint);
+          deletePushSubscription(userId, subscription.endpoint);
         }
       }
     }),

@@ -23,6 +23,12 @@ export type UserSettings = {
   presets: { selection?: Preset[]; followUp?: Preset[]; link: boolean };
 };
 
+// A settings write may name any subset; `link` is optional because leaving it
+// out means "keep the stored value".
+export type SettingsPatch = Partial<Omit<UserSettings, "presets">> & {
+  presets?: Partial<UserSettings["presets"]>;
+};
+
 export type ProviderSummary = { configured: boolean; baseUrl: string; model: string };
 
 export type Origin = {
@@ -39,6 +45,8 @@ export type Size = { width: number; height: number };
 
 // Shared contract constants: the API validates with these, the UI mirrors them.
 export const TITLE_MAX = 80;
+export const READING_MIN = 0.8;
+export const READING_MAX = 1.4;
 export const DEFAULT_VIEWPORT: Viewport = { x: 0, y: 0, zoom: 1 };
 
 export type Burrow = {

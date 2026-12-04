@@ -3,7 +3,7 @@ import type { AuthEnv } from "../auth.ts";
 import { createBurrow, deleteBurrow, getBurrow, listBurrows, patchBurrow } from "../db.ts";
 import { log } from "../log.ts";
 import { cancelBurrow } from "../runs.ts";
-import { isViewport, text, TITLE_ERROR, validTitle } from "../validation.ts";
+import { parseBurrowCreate, parseBurrowPatch } from "../validation.ts";
 
 export const burrowRoutes = new Hono<AuthEnv>();
 
@@ -21,14 +21,12 @@ const guard = <T>(run: () => T): { value: T } | { duplicate: true } => {
   }
 };
 
-type BurrowBody = { title?: unknown; viewport?: unknown };
-
 burrowRoutes.get("/", (c) => c.json({ burrows: listBurrows(c.get("userId")) }));
 
 burrowRoutes.post("/", async (c) => {
-  const body = await c.req.json<BurrowBody>().catch(() => ({}) as BurrowBody);
-  const title = text(body.title);
-  if (!validTitle(title)) return c.json({ error: TITLE_ERROR }, 400);
+  const parsed = parseBurrowCreate(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  const { title } = parsed.body;
   const result = guard(() => createBurrow(c.get("userId"), title));
   if ("duplicate" in result) return c.json({ error: DUPLICATE }, 409);
   log("burrow.create", { email: c.get("email"), burrow: result.value.id, title });
@@ -51,21 +49,10 @@ burrowRoutes.delete("/:id", (c) => {
 });
 
 burrowRoutes.patch("/:id", async (c) => {
-  const body = await c.req.json<BurrowBody>().catch(() => ({}) as BurrowBody);
-  const patch: Parameters<typeof patchBurrow>[2] = {};
+  const parsed = parseBurrowPatch(await c.req.json<unknown>().catch(() => null));
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
 
-  if (body.title !== undefined) {
-    const title = text(body.title);
-    if (!validTitle(title)) return c.json({ error: TITLE_ERROR }, 400);
-    patch.title = title;
-  }
-  if (body.viewport !== undefined) {
-    if (!isViewport(body.viewport)) return c.json({ error: "bad viewport" }, 400);
-    patch.viewport = body.viewport;
-  }
-  if (!patch.title && !patch.viewport) return c.json({ error: "nothing to patch" }, 400);
-
-  const result = guard(() => patchBurrow(c.get("userId"), c.req.param("id"), patch));
+  const result = guard(() => patchBurrow(c.get("userId"), c.req.param("id"), parsed.body));
   if ("duplicate" in result) return c.json({ error: DUPLICATE }, 409);
   return result.value
     ? c.json({ burrow: result.value })

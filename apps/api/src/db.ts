@@ -14,6 +14,7 @@ import {
   type Origin,
   type Preset,
   type PushSubscription,
+  type SettingsPatch,
   type Size,
   type UserSettings,
   type Viewport,
@@ -250,6 +251,18 @@ export function getBurrow(userId: string, id: string): { burrow: Burrow; nodes: 
   return { burrow, nodes: nodes.map(toNode) };
 }
 
+// One root per burrow is forever, so soft-deleted roots still count.
+export function hasRoot(userId: string, burrowId: string): boolean {
+  const row = db
+    .prepare(
+      `SELECT 1 FROM nodes
+       WHERE burrow_id = ? AND parent_id IS NULL
+         AND burrow_id IN (SELECT id FROM burrows WHERE user_id = ?)`,
+    )
+    .get(burrowId, userId);
+  return Boolean(row);
+}
+
 type AssetRow = {
   id: string;
   node_id: string;
@@ -414,7 +427,7 @@ export function readSettings(userId: string): UserSettings {
   };
 }
 
-export function writeSettings(userId: string, patch: Partial<UserSettings>): UserSettings {
+export function writeSettings(userId: string, patch: SettingsPatch): UserSettings {
   const presets = patch.presets;
   db.prepare(
     `UPDATE users SET
@@ -540,9 +553,21 @@ export function deleteBranch(userId: string, id: string): string[] | null {
   return ids;
 }
 
-export function restoreBranch(userId: string, id: string): string[] {
+export type RestoreResult = { ids: string[] } | { error: "not deleted" | "root exists" };
+
+export function restoreBranch(userId: string, id: string): RestoreResult {
   const node = nodeRow(userId, id, true);
-  if (!node?.deleted_at) return [];
+  if (!node?.deleted_at) return { error: "not deleted" };
+  // A root that was deleted before a successor exists can never come back as a
+  // second live root; report it before the trigger turns it into a 500.
+  if (node.parent_id === null) {
+    const liveRoot = db
+      .prepare(
+        "SELECT 1 FROM nodes WHERE burrow_id = ? AND parent_id IS NULL AND deleted_at IS NULL AND id <> ?",
+      )
+      .get(node.burrow_id, node.id);
+    if (liveRoot) return { error: "root exists" };
+  }
   const rows = db
     .prepare("SELECT id FROM nodes WHERE deleted_at = ? AND burrow_id = ?")
     .all(node.deleted_at, node.burrow_id) as { id: string }[];
@@ -550,7 +575,7 @@ export function restoreBranch(userId: string, id: string): string[] {
     node.deleted_at,
     node.burrow_id,
   );
-  return rows.map((item) => item.id);
+  return { ids: rows.map((item) => item.id) };
 }
 
 type LineageNode = Pick<Node, "id" | "origin" | "markdown">;
@@ -653,8 +678,11 @@ export function savePushSubscription(userId: string, subscription: PushSubscript
   ).run(subscription.endpoint, userId, subscription.p256dh, subscription.auth, Date.now());
 }
 
-export function deletePushSubscription(endpoint: string) {
-  db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").run(endpoint);
+export function deletePushSubscription(userId: string, endpoint: string) {
+  db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?").run(
+    endpoint,
+    userId,
+  );
 }
 
 export function hasPushSubscription(userId: string, endpoint: string) {

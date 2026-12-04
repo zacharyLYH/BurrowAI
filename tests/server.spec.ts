@@ -233,3 +233,37 @@ test("an answer with no text settles failed, keeps meta, and emits no tokens", a
   expect(done.node.sources.length).toBeGreaterThan(0);
   expect(events.some((event) => event.type === "node.token")).toBe(false);
 });
+
+test("a root ask names its burrow and never falls back to the primary", async () => {
+  // No burrowId: refuse instead of silently landing in the account's first burrow.
+  expect(
+    (await api.post("/ask", { parentId: null, origin: { question: "orphan root" } })).status,
+  ).toBe(400);
+  // The fixture burrow already has its one root.
+  expect(
+    (
+      await api.post("/ask", {
+        parentId: null,
+        burrowId: fixtureBurrow.id,
+        origin: { question: "second root" },
+      })
+    ).status,
+  ).toBe(409);
+  // A child cannot follow a parent from another burrow; the stale parent is
+  // refused before any write.
+  expect(
+    (
+      await api.post("/ask", {
+        parentId: "node_root",
+        burrowId: "burrow_second",
+        origin: { question: "stale parent" },
+      })
+    ).status,
+  ).toBe(409);
+
+  expect((await api.nodes()).filter((node) => node.parentId === null)).toHaveLength(1);
+  const second = (await (await api.call("/burrows/burrow_second")).json()) as {
+    nodes: BurrowNode[];
+  };
+  expect(second.nodes).toEqual([]);
+});

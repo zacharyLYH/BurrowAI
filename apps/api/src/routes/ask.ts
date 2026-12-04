@@ -7,25 +7,16 @@ import {
   titleFromOrigin,
   type Coords,
   type Node,
-  type Origin,
 } from "@burrowai/types";
 import { uploadAsset, uploadProblem, type UploadFile } from "../assets.ts";
 import type { AuthEnv } from "../auth.ts";
-import { getBurrow, getNode, primaryBurrow, putNode } from "../db.ts";
+import { getBurrow, getNode, hasRoot, putNode } from "../db.ts";
 import { startRun } from "../runs.ts";
 import { log } from "../log.ts";
 import { relay } from "../stream.ts";
-import { isOrigin, text } from "../validation.ts";
+import { parseAsk, text } from "../validation.ts";
 
-type AskBody = {
-  nodeId?: string;
-  parentId?: string | null;
-  burrowId?: string;
-  origin?: Origin;
-  prediction?: string;
-};
-
-type AskInput = { body: AskBody; files: UploadFile[] };
+type AskInput = { body: unknown; files: UploadFile[] };
 
 const fileOf = (value: unknown): File | null =>
   typeof value === "object" && value !== null && "arrayBuffer" in value ? (value as File) : null;
@@ -34,15 +25,15 @@ const fileOf = (value: unknown): File | null =>
 // original body JSON in `payload` and the files as `files`.
 async function readAsk(c: Context<AuthEnv>): Promise<AskInput> {
   if (!c.req.header("content-type")?.includes("multipart/form-data")) {
-    return { body: await c.req.json<AskBody>().catch(() => ({}) as AskBody), files: [] };
+    return { body: await c.req.json<unknown>().catch(() => ({})), files: [] };
   }
   // `all` keeps every repeated `files` part; the default parser keeps only the last.
   const form = await c.req.parseBody({ all: true });
   // Hono types both shapes even with `all`, so accept the single and array forms.
   const payload = Array.isArray(form.payload) ? form.payload[0] : form.payload;
-  let body: AskBody = {};
+  let body: unknown = {};
   try {
-    body = typeof payload === "string" ? (JSON.parse(payload) as AskBody) : {};
+    body = typeof payload === "string" ? JSON.parse(payload) : {};
   } catch {
     // An unusable payload fails later as a missing origin.
   }
@@ -71,32 +62,45 @@ const nextPosition = (nodes: Node[], parent: Node | null): Coords => {
 
 export async function ask(c: Context<AuthEnv>) {
   const userId = c.get("userId");
-  const { body, files } = await readAsk(c);
+  const { body: raw, files } = await readAsk(c);
   if (files.length > MAX_UPLOAD_FILES) {
     return c.json({ error: `Attach at most ${MAX_UPLOAD_FILES} files.` }, 400);
   }
-  const existing = body.nodeId ? getNode(userId, body.nodeId) : null;
-  if (body.nodeId && !existing) return c.json({ error: "node not found" }, 404);
+
+  const parsed = parseAsk(raw);
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  const { nodeId, parentId: requestedParent, burrowId: requestedBurrow } = parsed.body;
+
+  const existing = nodeId ? getNode(userId, nodeId) : null;
+  if (nodeId && !existing) return c.json({ error: "node not found" }, 404);
 
   // Retry reuses the stored parent; only a new ask picks one.
-  const parentId = existing ? existing.parentId : (body.parentId ?? null);
+  const parentId = existing ? existing.parentId : (requestedParent ?? null);
   const parent = parentId ? getNode(userId, parentId) : null;
   if (parentId && !parent) return c.json({ error: "parent not found" }, 404);
 
-  const burrowId =
-    existing?.burrowId ?? parent?.burrowId ?? body.burrowId ?? primaryBurrow(userId)?.id;
-  if (!burrowId) return c.json({ error: "burrow not found" }, 404);
+  // A root ask must name its burrow (parseAsk enforces it). Children inherit the
+  // parent's burrow when the client omits it.
+  const burrowId = existing?.burrowId ?? parent?.burrowId ?? requestedBurrow;
+  if (!burrowId) return c.json({ error: "burrow required" }, 400);
+  // A card cannot follow a parent from another burrow; the mismatch is a stale
+  // client, not a request to move the row.
+  if (requestedBurrow && requestedBurrow !== burrowId) {
+    return c.json({ error: "parent is in another burrow" }, 409);
+  }
   // A root ask targets the selected burrow; ownership is checked before write.
   const view = getBurrow(userId, burrowId);
   if (!view) return c.json({ error: "burrow not found" }, 404);
+  // The root slot is taken even by a soft-deleted root; a new burrow is the way
+  // to start a new tree.
+  if (!existing && !parentId && hasRoot(userId, burrowId)) {
+    return c.json({ error: "burrow already has a root" }, 409);
+  }
 
   // A new ask supplies the origin; a retry keeps the one already on the row.
-  const origin = existing?.origin ?? body.origin;
-  if (!origin || !isOrigin(origin)) return c.json({ error: "origin required" }, 400);
-  if (!origin.question.trim() && !origin.preset?.instruction.trim()) {
-    return c.json({ error: "ask required" }, 400);
-  }
-  const requested = text(body.prediction);
+  const origin = existing?.origin ?? parsed.body.origin;
+  if (!origin) return c.json({ error: "origin required" }, 400);
+  const requested = text(parsed.body.prediction);
   const prediction = existing?.prediction ?? (requested || undefined);
   const id = existing?.id ?? randomUUID();
 
