@@ -21,8 +21,6 @@ export function NewBurrowDialog({ open, onOpenChange, onCreate }: NewBurrowDialo
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // A repeat Enter must not start a second burrow, and an old error must not
-  // greet the next attempt.
   useEffect(() => {
     if (open) setSubmitError("");
   }, [open]);
@@ -38,7 +36,7 @@ export function NewBurrowDialog({ open, onOpenChange, onCreate }: NewBurrowDialo
     setSubmitError("");
     const createFailure = await onCreate(
       trimmedQuestion,
-      predictionInput.submitValue,
+      predictionInput.submitText,
       attachmentState.submitFiles,
     );
     setIsSubmitting(false);

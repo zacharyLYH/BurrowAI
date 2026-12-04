@@ -4,6 +4,7 @@ import {
   type Preset,
   type UserSettings,
 } from "@burrowai/types";
+import { toast } from "@/components/ui/sonner";
 import { apiFetch, apiJson } from "./api";
 import { createStore, useStore } from "./store";
 
@@ -71,11 +72,16 @@ const settingsStore = createStore<Settings>(DEFAULT_SETTINGS, applyToDocument);
 
 let pendingSettingsWrite: number | undefined;
 
-// Coalesce keystrokes in the preset editor into one write.
+// Coalesce keystrokes in the preset editor into one write, and say so when the
+// write fails: the change is already applied locally and looks saved.
 const scheduleSettingsWrite = () => {
   window.clearTimeout(pendingSettingsWrite);
   pendingSettingsWrite = window.setTimeout(() => {
-    void apiJson("/settings", "PATCH", settingsStore.get());
+    void apiJson("/settings", "PATCH", settingsStore.get())
+      .then((saveResponse) => {
+        if (!saveResponse.ok) throw new Error(`HTTP ${saveResponse.status}`);
+      })
+      .catch(() => toast.error("Could not save settings."));
   }, 250);
 };
 

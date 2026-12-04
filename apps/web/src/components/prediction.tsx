@@ -71,9 +71,9 @@ export function PredictionField({
   const fieldId = useId();
   return (
     <PredictionDisclosure
-      isExpanded={prediction.open}
-      onExpandedChange={prediction.setOpen}
-      triggerLabel={prediction.value.trim() ? "Prediction added" : "Add a prediction"}
+      isExpanded={prediction.isEditorOpen}
+      onExpandedChange={prediction.setEditorOpen}
+      triggerLabel={prediction.predictionText.trim() ? "Prediction added" : "Add a prediction"}
       statusBadge={<Badge variant="outline">Optional</Badge>}
       testId={`${testId}-toggle`}
       className={className}
@@ -93,11 +93,13 @@ export function PredictionField({
       <Textarea
         id={fieldId}
         data-testid={testId}
-        value={prediction.value}
+        value={prediction.predictionText}
         rows={2}
         placeholder="What do you expect the answer to be?"
         className={cn("resize-none", compact ? "min-h-0 text-xs" : "text-sm")}
-        onChange={(changeEvent) => prediction.setValue(changeEvent.target.value)}
+        onChange={(changeEvent) =>
+          prediction.setPredictionText(changeEvent.target.value)
+        }
       />
     </PredictionDisclosure>
   );

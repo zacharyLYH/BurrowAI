@@ -205,7 +205,6 @@ function ProviderForm({
   const isConfigured = Boolean(provider?.configured);
   const isEditingKey = !isConfigured || isReplacingKey;
 
-  // The stored values are the starting point; a save or a reload re-seeds them.
   useEffect(() => {
     setProviderFields({
       baseUrl: provider?.baseUrl ?? "",
@@ -321,14 +320,19 @@ export function SettingsSheet({
     Partial<Record<ProviderKind, ProviderSummary>>
   >({});
   const [expandedSections, setExpandedSections] = useState<string[]>(["appearance"]);
+  const [isProviderStatusUnavailable, setIsProviderStatusUnavailable] = useState(false);
   const installStepsForOs = INSTALL_STEPS[detectInstallOs()];
 
-  // One read per open. A missing model opens Providers so the fix is visible.
+  // A missing model opens Providers so the fix is visible.
   useEffect(() => {
     if (!open) return;
     setExpandedSections(["appearance"]);
+    setIsProviderStatusUnavailable(false);
     void apiFetch("/api/settings")
-      .then((settingsResponse) => settingsResponse.json())
+      .then((settingsResponse) => {
+        if (!settingsResponse.ok) throw new Error(`HTTP ${settingsResponse.status}`);
+        return settingsResponse.json();
+      })
       .then((settingsPayload: Record<ProviderKind, ProviderSummary>) => {
         setProviderSummaries({ model: settingsPayload.model, search: settingsPayload.search });
         if (!settingsPayload.model?.configured) {
@@ -339,7 +343,16 @@ export function SettingsSheet({
           );
         }
       })
-      .catch(() => undefined);
+      // Unknown is not the same as unconfigured: never claim a provider is
+      // missing when the read itself failed, and open the section that says so.
+      .catch(() => {
+        setIsProviderStatusUnavailable(true);
+        setExpandedSections((currentSections) =>
+          currentSections.includes("providers")
+            ? currentSections
+            : [...currentSections, "providers"],
+        );
+      });
   }, [open]);
 
   return (
@@ -430,7 +443,6 @@ export function SettingsSheet({
               <AccordionContent>
                 <div className="space-y-3">
                   {PROVIDERS.map(({ kind, title, purpose }) => (
-                    // Each provider gets its own verifying form.
                     <section
                       key={kind}
                       data-testid={`${kind}-provider`}
@@ -439,20 +451,29 @@ export function SettingsSheet({
                       <div className="flex items-center justify-between gap-2">
                         {/* Not an h3: the sheet styles every h3 as muted uppercase. */}
                         <div className="text-sm font-semibold text-foreground">{title}</div>
-                        <Badge
-                          data-testid={`${kind}-status`}
-                          className={
-                            providerSummaries[kind]?.configured
-                              ? "bg-emerald-600 text-white"
-                              : kind === "model"
-                                ? "bg-red-600 text-white"
-                                : "bg-amber-500 text-black"
-                          }
-                        >
-                          {providerSummaries[kind]?.configured
-                            ? "Registered"
-                            : "Not registered"}
-                        </Badge>
+                        {isProviderStatusUnavailable ? (
+                          <span
+                            data-testid={`${kind}-status`}
+                            className="text-[11px] text-muted-foreground"
+                          >
+                            Status unavailable
+                          </span>
+                        ) : (
+                          <Badge
+                            data-testid={`${kind}-status`}
+                            className={
+                              providerSummaries[kind]?.configured
+                                ? "bg-emerald-600 text-white"
+                                : kind === "model"
+                                  ? "bg-red-600 text-white"
+                                  : "bg-amber-500 text-black"
+                            }
+                          >
+                            {providerSummaries[kind]?.configured
+                              ? "Registered"
+                              : "Not registered"}
+                          </Badge>
+                        )}
                       </div>
                       <p className="mt-1 text-xs leading-snug text-muted-foreground">{purpose}</p>
                       <ProviderForm

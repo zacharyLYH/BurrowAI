@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readNodeRow, resetDemoBurrow } from "./db.ts";
-import { card, cards, menu, open, rootId } from "./helpers.ts";
+import { ask, card, cards, menu, open, rootId } from "./helpers.ts";
 
 test.beforeEach(() => resetDemoBurrow());
 
@@ -19,6 +19,34 @@ test("rename inline and persist it on the server", async ({ page }) => {
 
   await page.reload();
   await expect(card(page, rootId).locator(".db-card-title")).toHaveText("TCP, renamed");
+});
+
+test("renaming a card mid-answer keeps the new title when it settles", async ({ page }) => {
+  await open(page);
+  const answeringCard = await ask(page, "What is additive increase?");
+  await expect(answeringCard).toHaveAttribute("data-status", "pending");
+  const answeringCardId = (await answeringCard.getAttribute("data-testid"))!.replace(
+    "card-",
+    "",
+  );
+
+  await menu(page, answeringCardId);
+  await page.getByTestId(`rename-${answeringCardId}`).click();
+  const renameField = page.getByTestId(`rename-input-${answeringCardId}`);
+  await renameField.fill("My own title");
+  await renameField.press("Enter");
+  await expect(card(page, answeringCardId).locator(".db-card-title")).toHaveText(
+    "My own title",
+  );
+
+  await expect(card(page, answeringCardId)).toHaveAttribute("data-status", "answered", {
+    timeout: 15000,
+  });
+  // The run settles its own fields; a title the user typed is not one of them.
+  await expect(card(page, answeringCardId).locator(".db-card-title")).toHaveText(
+    "My own title",
+  );
+  expect(readNodeRow(answeringCardId)?.title).toBe("My own title");
 });
 
 test("delete removes the branch, undo restores it and its descendants", async ({ page }) => {

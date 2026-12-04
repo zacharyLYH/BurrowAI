@@ -21,6 +21,34 @@ test("sheet opens from the gear, shows the version and closes with Esc", async (
   await expect(page.getByTestId("settings")).toHaveCount(0);
 });
 
+test("a settings save that fails says so", async ({ page }) => {
+  await open(page);
+  await page.route("**/api/settings", (route) =>
+    route.request().method() === "PATCH"
+      ? route.fulfill({ status: 500, body: "boom" })
+      : route.continue(),
+  );
+
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("theme-dark").click();
+  await expect(page.locator("[data-sonner-toast]")).toContainText("Could not save settings.");
+});
+
+test("a failed provider read reports unknown, not not-registered", async ({ page }) => {
+  await open(page);
+  await page.route("**/api/settings", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ status: 500, body: "boom" })
+      : route.continue(),
+  );
+
+  // A missing model opens Providers; with the read failed, the badge must not
+  // claim the provider is gone.
+  await page.getByTestId("open-settings").click();
+  await expect(page.getByTestId("model-status")).toHaveText("Status unavailable");
+  await expect(page.getByTestId("search-status")).toHaveText("Status unavailable");
+});
+
 test("reading size applies to card bodies and survives reload", async ({ page }) => {
   await open(page);
   const before = await bodyFont(page);

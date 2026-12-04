@@ -85,8 +85,9 @@ const readBytesWithinLimit = async (response: Response, max: number) => {
 
 const publicAsset = ({ dataBase64, thumbBase64, ...asset }: StoredAsset): NodeAsset => asset;
 
-// One admitAsset/storeAsset path: the source only changes where the bytes and url come from.
-// `id` is passed in for uploads so the row id and the canonical url's key agree.
+// One admission-and-store path: the source only changes where the bytes and url
+// come from. `id` is passed in for uploads so the row id and the canonical url's
+// key agree.
 async function storeAsset(
   nodeId: string,
   url: string,

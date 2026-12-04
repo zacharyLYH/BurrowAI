@@ -31,8 +31,14 @@ const failureReason = (error: unknown) =>
 const saveCardPatch = (userId: string, node: Node, cardPatch: Partial<Node>) => {
   try {
     putNode(userId, { ...node, ...cardPatch, updatedAt: Date.now() });
-  } catch {
-    // The burrow was deleted mid-run; its cards are gone with it.
+  } catch (saveError) {
+    // A burrow deleted mid-run is the expected case; anything else would lose
+    // the whole answer, so it must not vanish without a line in the log.
+    log("run.save.failed", {
+      user: userId,
+      node: node.id,
+      error: failureReason(saveError),
+    });
   }
 };
 
@@ -42,7 +48,6 @@ async function broadcast(run: Run, event: Event) {
 
 async function execute(run: Run, node: Node) {
   const started = Date.now();
-  // Every line for this run carries the same tags.
   const tags = { email: run.email, burrow: node.burrowId, node: node.id };
   const { signal } = run.abort;
   const timer = setTimeout(() => run.abort.abort("timeout"), RUN_TIMEOUT_MS);
@@ -66,9 +71,14 @@ async function execute(run: Run, node: Node) {
     await new Promise((resolve) => setTimeout(resolve, TOKEN_PACE_MS));
   };
 
+  // A generated title belongs to the card only while the row still carries the
+  // title the run started with; a rename typed mid-run wins.
+  const settledTitle = (liveCard: Node, generatedTitle: string) =>
+    liveCard.title !== node.title ? liveCard.title : generatedTitle;
+
   // One exit for both outcomes. Base the write on the live row, not the
-  // run-start node: a card may have been dragged, resized or renamed while the
-  // run streamed, and the run owns only its own fields.
+  // run-start node: a card may have been dragged or resized while it streamed,
+  // and the run owns only its own fields.
   const finish = (cause?: unknown) => {
     const why = signal.reason;
     const status = !cause ? "answered" : why === "cancel" ? "stopped" : "failed";
@@ -76,8 +86,10 @@ async function execute(run: Run, node: Node) {
       !cause || why === "cancel" ? "" : why === "timeout" ? "Timed out" : failureReason(cause);
     outcome = { status, error };
     const storedGap = gap.trim();
-    saveCardPatch(run.userId, getNode(run.userId, node.id) ?? node, {
+    const liveCard = getNode(run.userId, node.id) ?? node;
+    saveCardPatch(run.userId, liveCard, {
       ...meta,
+      title: settledTitle(liveCard, meta.title),
       markdown: answer,
       ...(storedGap ? { gap: storedGap } : {}),
       ctxTokens,
@@ -175,8 +187,9 @@ async function execute(run: Run, node: Node) {
           promptTokens !== undefined && completionTokens !== undefined
             ? promptTokens + completionTokens
             : undefined;
+        const liveCard = getNode(run.userId, node.id);
         meta = {
-          title: chunk.title,
+          title: liveCard ? settledTitle(liveCard, chunk.title) : chunk.title,
           sources: chunk.sources,
           followups: chunk.followups,
           attachments: chunk.attachments,
@@ -219,7 +232,9 @@ async function execute(run: Run, node: Node) {
     }
 
     finish();
-    void notifyCompletion(run.userId, node.burrowId, node.id).catch(() => undefined);
+    void notifyCompletion(run.userId, node.burrowId, node.id).catch((pushError) =>
+      log("push.notify.failed", { node: node.id, error: failureReason(pushError) }),
+    );
   } catch (cause) {
     finish(cause);
   } finally {

@@ -88,7 +88,6 @@ export function FollowUpDrawer({
     },
   });
 
-  // The spring snap is the moment the drawer lands; give it a soft tick.
   useEffect(() => {
     if (isOpen) haptics.soft();
   }, [isOpen]);

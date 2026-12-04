@@ -18,7 +18,6 @@ import { CARD_HEIGHT, CARD_WIDTH, descendantsOf } from "@/lib/layout";
 const flowNodeTypes = { card: NodeCard } as NodeTypes;
 
 type CardFlowNode = FlowNode<CardNodeData, "card">;
-// A node React Flow measures: the stored card plus its seeded box.
 type SeedFlowNode = FlowNode<Pick<CardNodeData, "item">, "card">;
 
 function seedFlowNode(storedCard: BurrowNode): SeedFlowNode {
@@ -56,8 +55,8 @@ export function Canvas({
   viewport: storedViewport,
   onReady: onCanvasReady,
 }: CanvasProps) {
-  // One data object per card, rebuilt only when its inputs change: a resize
-  // re-renders the flow many times, and a fresh object each time would restart it.
+  // One data object per card, rebuilt only when its inputs change: React Flow
+  // restarts an in-flight resize when a card's data identity changes.
   const cardDataById = useMemo(() => {
     const cardData = new Map<string, CardNodeData>();
     for (const storedCard of burrowNodes) {
@@ -162,7 +161,6 @@ export function Canvas({
     }
   };
 
-  // One pass builds the cards and their parent links from the same data map.
   const { flowNodes, edges: parentEdges } = useMemo(() => {
     const flowCards = measuredFlowNodes.flatMap((flowNode): CardFlowNode[] => {
       const cardData = cardDataById.get(flowNode.id);

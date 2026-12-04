@@ -6,8 +6,6 @@ import { useAttachments } from "@/lib/use-attachments";
 import { usePredictionInput } from "@/lib/use-prediction";
 import { isTouch } from "@/lib/utils";
 
-// What every ask surface hands to its caller: the typed question, the preset
-// that was picked (if any), the optional prediction, and staged files.
 export type AskDraftSubmission = {
   questionText: string;
   chosenPreset?: Preset;
@@ -38,7 +36,7 @@ export function useAskDraft({
     onSubmitAsk({
       questionText,
       ...(chosenPreset ? { chosenPreset } : {}),
-      predictionText: predictionDraft.submitValue,
+      predictionText: predictionDraft.submitText,
       uploadFiles: attachmentDraft.submitFiles,
     });
     predictionDraft.reset();
@@ -72,8 +70,6 @@ export function useAskDraft({
   return { predictionDraft, attachmentDraft, submitDraft, handleComposerKeyDown };
 }
 
-// Presets are numbered so a keyboard can pick one; both surfaces render the
-// same row with different density.
 export function AskPresetButtons({
   testIdPrefix,
   presets,

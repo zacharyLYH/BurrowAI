@@ -37,12 +37,14 @@ export async function pushState(): Promise<PushState> {
     const statusResponse = await apiFetch(
       `/api/push/status?endpoint=${encodeURIComponent(pushSubscription.endpoint)}`,
     );
-    if (!statusResponse.ok) return "unsupported";
+    // A failed status read is not a missing browser feature; show it as off
+    // and let enabling surface the real error.
+    if (!statusResponse.ok) return "off";
     return ((await statusResponse.json()) as { subscribed: boolean }).subscribed
       ? "on"
       : "off";
   } catch {
-    return "unsupported";
+    return "off";
   }
 }
 

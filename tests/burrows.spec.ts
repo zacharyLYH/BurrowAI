@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { fixtureBurrow, fixtureBurrows } from "./fixtures.ts";
 import type { Burrow } from "@burrowai/types";
 import { resetDemoBurrow } from "./db.ts";
-import { cards, open } from "./helpers.ts";
+import { cards, open, signIn } from "./helpers.ts";
 import { latestCode } from "./mock-smtp.ts";
 
 test.beforeEach(() => resetDemoBurrow());
@@ -198,6 +198,24 @@ test("deleting the last burrow leaves a fresh one, never a dead end", async ({ p
 
   await expect(row(page, "New burrow")).toBeVisible();
   await expect(list(page).locator('[data-testid^="burrow-row-"]')).toHaveCount(1);
+});
+
+test("a failed account check offers retry instead of signing out", async ({ page }) => {
+  await signIn(page);
+  let checkIsFailing = true;
+  await page.route("**/api/auth/me", (route) =>
+    checkIsFailing
+      ? route.fulfill({ status: 500, body: "boom" })
+      : route.continue(),
+  );
+
+  await page.goto("/app");
+  await expect(page.getByText("Couldn't check your account.")).toBeVisible();
+  await expect(page.getByTestId("auth-screen")).toHaveCount(0);
+
+  checkIsFailing = false;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
 });
 
 test("another user's burrows never appear in the list", async ({ page }) => {

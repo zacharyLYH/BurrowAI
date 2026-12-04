@@ -33,7 +33,6 @@ export type PromptRequest =
   | { kind: "repair"; context: PromptContext; answer: string; errors: string[] }
   | { kind: "gap"; question: string; answer: string; prediction: string };
 
-// The one thing callers send to a model: exact messages plus any tool offer.
 export type LlmRequest = { messages: ChatMessage[]; tools?: ToolSpec[] };
 
 const uniqueAssets = (assets: PromptAsset[] = []) => {

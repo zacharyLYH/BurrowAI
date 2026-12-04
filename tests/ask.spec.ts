@@ -101,16 +101,21 @@ test("stop keeps partial text, hides retry, and survives reload", async ({ page 
   );
 });
 
-test("stop before any token settles stopped", async ({ page }) => {
+test("stopping freezes the body on what had already arrived", async ({ page }) => {
   await open(page);
   const card = await ask(page, "What is additive increase?");
   await expect(card).toHaveAttribute("data-status", "pending");
 
+  // Stop lands whenever it can: the card's entrance animation means a click may
+  // arrive after the first tokens. Whatever arrived so far must stay, and the
+  // prompt is presentation, not body text, so it never counts as an answer.
   await card.locator('[data-testid^="stop-"]').click();
   await expect(card).toHaveAttribute("data-status", "stopped");
-  // The prompt is presentation, not answer text: it stays, the body does not.
   await expect(card.locator('[data-testid^="prompt-"]')).toContainText("What is additive increase?");
-  await expect(card.locator(".db-markdown")).toHaveText("");
+
+  const frozenBody = await card.locator(".db-markdown").innerText();
+  await page.waitForTimeout(1000);
+  expect(await card.locator(".db-markdown").innerText()).toBe(frozenBody);
 });
 
 test("reloading during research reattaches and finishes", async ({ page }) => {

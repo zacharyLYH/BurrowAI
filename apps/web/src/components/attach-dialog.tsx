@@ -48,10 +48,9 @@ function Paperclip({ className }: { className?: string }) {
   );
 }
 
-// FilePond is uncontrolled: it seeds from the stored selection when the dialog
-// mounts, then reports every add or remove. The React adapter leaves a destroyed
-// instance behind when StrictMode double-mounts, so mount the core directly with
-// symmetric setup and teardown, and pin the seed for the mount.
+// FilePond is uncontrolled: it seeds once when the dialog mounts, then reports
+// every add or remove. Mount the core directly with symmetric teardown and a
+// seed fixed for the mount; its React adapter does not survive StrictMode.
 function Uploader({
   initial,
   onChange,

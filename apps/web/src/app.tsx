@@ -84,6 +84,8 @@ function OfflineNotice() {
 
 export function AuthGate() {
   const [accountSession, setAccountSession] = useState<Session | null>();
+  const [accountCheckAttempt, setAccountCheckAttempt] = useState(0);
+  const [isAccountCheckFailed, setIsAccountCheckFailed] = useState(false);
   const [signInNotice, setSignInNotice] = useState("");
   const [currentPath, setCurrentPath] = useState(readLocationPath);
   const [signInQueryString] = useState(() => window.location.search);
@@ -112,17 +114,25 @@ export function AuthGate() {
       resetSettings();
       if (stillMounted) setAccountSession(null);
     });
+    setIsAccountCheckFailed(false);
     void apiFetch("/api/auth/me")
       .then(async (accountResponse) => {
         if (!stillMounted) return;
-        setAccountSession(accountResponse.ok ? ((await accountResponse.json()) as Session) : null);
+        // Only the auth server saying so means signed out; a failed check must
+        // not send a signed-in visitor to the sign-in screen.
+        if (accountResponse.status === 401) {
+          setAccountSession(null);
+          return;
+        }
+        if (!accountResponse.ok) throw new Error(`HTTP ${accountResponse.status}`);
+        setAccountSession((await accountResponse.json()) as Session);
       })
-      .catch(() => stillMounted && setAccountSession(null));
+      .catch(() => stillMounted && setIsAccountCheckFailed(true));
     return () => {
       stillMounted = false;
       unsubscribeAuthExpired();
     };
-  }, []);
+  }, [accountCheckAttempt]);
 
   // The landing page is public and never redirects. The workspace sends signed-out
   // visitors to sign in, and a signed-in visitor on sign-in goes to the workspace.
@@ -133,6 +143,14 @@ export function AuthGate() {
   }, [accountSession, currentPath, goToPath]);
 
   if (currentPath === "/") return <Landing signedIn={Boolean(accountSession)} />;
+  if (isAccountCheckFailed && accountSession === undefined) {
+    return (
+      <LoadFailureNotice
+        failureMessage="Couldn't check your account."
+        onRetryLoad={() => setAccountCheckAttempt((attempt) => attempt + 1)}
+      />
+    );
+  }
   if (accountSession === undefined) return <Notice>Loading account…</Notice>;
   if (accountSession === null) {
     return (
@@ -180,7 +198,9 @@ export function App({
     rename: renameBurrow,
     remove: deleteBurrow,
   } = useBurrows();
-  const [deepLinkTarget] = useState(() => {
+  // A completion notification links its burrow and card; the link is spent
+  // once that burrow has opened, so later visits keep their own camera.
+  const [deepLinkTarget, setDeepLinkTarget] = useState(() => {
     const query = new URLSearchParams(window.location.search);
     return { burrowId: query.get("burrow"), nodeId: query.get("node") };
   });
@@ -194,7 +214,6 @@ export function App({
   const [isModelConfigured, setIsModelConfigured] = useState<boolean>();
   const [modelPromptDismissed, setModelPromptDismissed] = useState(false);
 
-  // One provider-status read per app load, shared with the settings prompt.
   useEffect(() => {
     void loadSettings().then((providerAvailability) =>
       setIsModelConfigured(providerAvailability?.model),
@@ -211,6 +230,13 @@ export function App({
       null,
     [burrowList, selectedBurrowId, session.burrowId],
   );
+
+  // The linked burrow is about to render the target card; from here on the
+  // stored camera owns the view.
+  useEffect(() => {
+    if (deepLinkTarget.burrowId !== selectedBurrow?.id) return;
+    setDeepLinkTarget({ burrowId: null, nodeId: null });
+  }, [deepLinkTarget.burrowId, selectedBurrow?.id]);
 
   const selectBurrow = useCallback(
     (burrowId: string) => {

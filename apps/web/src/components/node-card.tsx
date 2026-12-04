@@ -262,7 +262,6 @@ function CardMenu({
   );
 }
 
-// Data identity is stable per card, so memo only rerenders changed cards.
 export const NodeCard = memo(function NodeCard({ data: cardPayload }: NodeProps<CardFlowNode>) {
   const { item: cardNode, presets: followUpPresets } = cardPayload;
   const liveAnswer = useLiveContent(cardNode.id);

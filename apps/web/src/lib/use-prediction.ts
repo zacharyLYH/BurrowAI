@@ -1,29 +1,27 @@
 import { useState } from "react";
 
 export type PredictionInput = {
-  value: string;
-  open: boolean;
-  submitValue: string | undefined;
-  setValue: (value: string) => void;
-  setOpen: (open: boolean) => void;
+  predictionText: string;
+  isEditorOpen: boolean;
+  submitText: string | undefined;
+  setPredictionText: (predictionText: string) => void;
+  setEditorOpen: (isEditorOpen: boolean) => void;
   reset: () => void;
 };
 
-// One draft owner for every ask surface: open state, trimmed submit value and
-// reset after a successful ask.
 export function usePredictionInput(): PredictionInput {
-  const [value, setValue] = useState("");
-  const [open, setOpen] = useState(false);
+  const [predictionText, setPredictionText] = useState("");
+  const [isEditorOpen, setEditorOpen] = useState(false);
 
   return {
-    value,
-    open,
-    submitValue: value.trim() || undefined,
-    setValue,
-    setOpen,
+    predictionText,
+    isEditorOpen,
+    submitText: predictionText.trim() || undefined,
+    setPredictionText,
+    setEditorOpen,
     reset: () => {
-      setValue("");
-      setOpen(false);
+      setPredictionText("");
+      setEditorOpen(false);
     },
   };
 }

@@ -28,7 +28,6 @@ export function usePush() {
 
   const refresh = async () => setState(await pushState());
 
-  // Run once on mount; inline so the effect has no stale closure to depend on.
   useEffect(() => {
     void pushState().then(setState);
   }, []);

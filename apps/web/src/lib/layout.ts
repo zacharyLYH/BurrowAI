@@ -1,6 +1,5 @@
 import type { Node as BurrowNode } from "@burrowai/types";
 
-// Re-exported so canvas, cards and camera read one geometry source.
 export { CARD_HEIGHT, CARD_WIDTH } from "@burrowai/types";
 
 // Shift-drag carries these ids. Not a server concept: derived from the rows.

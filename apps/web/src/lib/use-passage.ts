@@ -132,10 +132,8 @@ export function usePassageSelection() {
       if (isInsideAskSurface(pointerEvent.target)) return;
       dismissPassage();
       if (pointerEvent.pointerType !== "mouse") return;
-      // A press that dismisses the pill must also drop the selection, or the
-      // pointerup commit below re-captures the same stale range and the pill
-      // never goes away. A drag rebuilds the selection before commit; a
-      // double-click builds it after the mouseup default action.
+      // The pointerup commit re-reads the range, so dismissing the pill must
+      // also clear the selection or the same passage comes straight back.
       window.getSelection()?.removeAllRanges();
       pressBeganInCard =
         pointerEvent.target instanceof Element &&

@@ -1,6 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureBurrow, fixtureNodes } from "./fixtures.ts";
-import { rootId, signIn } from "./helpers.ts";
+import {
+  baseCount,
+  jump,
+  open,
+  rootId,
+  signIn,
+  viewportMatrix,
+} from "./helpers.ts";
 import { clearPushEvents, pushEvents, waitForPush } from "./mock-push.ts";
 import { resetDemoBurrow } from "./db.ts";
 
@@ -62,6 +69,28 @@ test("a completion link opens its burrow and node", async ({ page }) => {
   const target = fixtureNodes[1];
   await page.goto(`/app?burrow=${fixtureBurrow.id}&node=${target.id}`);
   await expect(page.getByTestId(`card-${target.id}`)).toBeVisible();
+});
+
+test("a completion link centers its node once, not on every return", async ({ page }) => {
+  await open(page);
+  await page.goto(`/app?burrow=${fixtureBurrow.id}&node=node_cubic`);
+  await expect(page.getByTestId("card-node_cubic")).toBeVisible();
+  await page.waitForTimeout(500);
+
+  // Somewhere else on the canvas, so a second focus on the linked card shows.
+  await jump(page, "TCP vs QUIC congestion", { touch: false });
+  const chosenCamera = await viewportMatrix(page);
+
+  await page.getByTestId("burrow-row-burrow_second").click();
+  await expect(page.getByTestId("empty-canvas")).toBeVisible();
+  await page.getByTestId("burrow-row-burrow_fixture").click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(baseCount);
+  await page.waitForTimeout(800);
+
+  // Returning opens the stored camera; the link no longer names a target.
+  const returnedCamera = await viewportMatrix(page);
+  expect(Math.abs(returnedCamera.x - chosenCamera.x)).toBeLessThan(20);
+  expect(Math.abs(returnedCamera.y - chosenCamera.y)).toBeLessThan(20);
 });
 
 test("offline explains what needs a connection", async ({ page, context }) => {
