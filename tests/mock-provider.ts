@@ -16,6 +16,9 @@ export type MockCall = {
   bodySession?: string;
   session?: string;
   authorization?: string;
+  title?: string;
+  referer?: string;
+  userAgent?: string;
   tools?: { function?: { name?: string } }[];
   maxResults?: number;
 };
@@ -228,6 +231,9 @@ export async function startMockProvider(
       bodySession: body.session_id,
       session: request.headers["x-session-id"] as string | undefined,
       authorization: request.headers.authorization,
+      title: request.headers["x-title"] as string | undefined,
+      referer: request.headers["http-referer"] as string | undefined,
+      userAgent: request.headers["user-agent"] as string | undefined,
       tools: body.tools,
       maxResults: body.max_results,
     };

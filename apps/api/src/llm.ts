@@ -52,6 +52,9 @@ export type Model = (
 ) => Promise<ChatReply>;
 
 const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 30_000);
+const APP_NAME = "BurrowAI";
+// The canonical origin from the comma-separated allow-list; used for attribution.
+const appOrigin = () => (process.env.APP_ORIGIN ?? "").split(",")[0].trim();
 const TRANSIENT = new Set([408, 409, 429, 500, 502, 503, 504]);
 const PRIVATE = /^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|::1$|f[cd]|fe80)/i;
 
@@ -128,6 +131,7 @@ export async function postToProvider(
   const base = await safeEndpoint(config.baseUrl);
   const target = new URL(`${base.href.replace(/\/+$/, "")}/chat/completions`);
   const timeout = options.timeoutMs ?? TIMEOUT_MS;
+  const referer = appOrigin();
   const body = JSON.stringify(payload);
 
   // One retry for transient failures; bad credentials and bad requests surface.
@@ -145,6 +149,9 @@ export async function postToProvider(
         headers: {
           "content-type": "application/json",
           authorization: `Bearer ${config.apiKey}`,
+          "user-agent": APP_NAME,
+          "x-title": APP_NAME,
+          ...(referer ? { "http-referer": referer } : {}),
           ...(options.sessionId ? { "x-session-id": options.sessionId } : {}),
         },
         body,

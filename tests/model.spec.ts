@@ -116,6 +116,19 @@ test("model setup verifies before save and never returns the key", async ({ page
   expect(Buffer.from(row!.model_api_key_enc!).toString()).not.toContain(KEY);
 });
 
+test("every model call identifies the app", async ({ page }) => {
+  await signIn(page);
+  await connect(page, "model");
+  await ask(page);
+
+  expect(provider.calls.length).toBeGreaterThan(0);
+  for (const call of provider.calls) {
+    expect(call.title).toBe("BurrowAI");
+    expect(call.userAgent).toBe("BurrowAI");
+    expect(call.referer).toMatch(/^https?:\/\//);
+  }
+});
+
 test("a configured model is not health-checked at login", async ({ page }) => {
   await signIn(page);
   await connect(page, "model");
