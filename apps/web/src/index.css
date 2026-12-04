@@ -104,29 +104,77 @@
   max-height: min(620px, calc(100dvh - 120px));
 }
 
-/* One corner stub is the only place a card resizes; 18px is a finger target. */
-.db-resize-grip.react-flow__resize-control.handle {
-  width: 18px;
-  height: 18px;
+/* Resize controls: generous invisible hit targets, with a quiet visual that
+   wakes on hover. The bottom-right corner stays as the familiar idle stub. */
+.db-resize-handle.react-flow__resize-control.handle {
+  width: 22px;
+  height: 22px;
   border: 0;
   background: transparent;
+  pointer-events: none;
+  z-index: 4;
 }
 
-.db-resize-grip::after {
+/* The idle corner stub is the only always-live control; the rest wake on hover. */
+.db-resize-handle.bottom.right,
+.db-card:hover .db-resize-handle,
+.db-card:focus-within .db-resize-handle {
+  pointer-events: auto;
+}
+
+.db-resize-handle::after {
   content: "";
   position: absolute;
-  right: 4px;
-  bottom: 4px;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid var(--muted-foreground);
+  border-radius: 999px;
+  background: var(--background);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity 120ms;
+}
+
+.db-card:hover .db-resize-handle::after,
+.db-card:focus-within .db-resize-handle::after {
+  opacity: 1;
+}
+
+.db-resize-handle.bottom.right::after {
+  top: auto;
+  left: auto;
+  right: 5px;
+  bottom: 5px;
   width: 7px;
   height: 7px;
+  border: 0;
   border-right: 2px solid var(--muted-foreground);
   border-bottom: 2px solid var(--muted-foreground);
   border-radius: 0 0 2px;
-  opacity: 0.5;
+  background: transparent;
+  opacity: 0.55;
+  transform: none;
 }
 
-.db-card:hover .db-resize-grip::after {
+.db-card:hover .db-resize-handle.bottom.right::after,
+.db-card:focus-within .db-resize-handle.bottom.right::after {
   opacity: 1;
+}
+
+.db-resize-line.react-flow__resize-control.line {
+  z-index: 3;
+  border-color: color-mix(in oklch, var(--primary) 45%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms;
+}
+
+.db-card:hover .db-resize-line,
+.db-card:focus-within .db-resize-line {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .db-card-head {

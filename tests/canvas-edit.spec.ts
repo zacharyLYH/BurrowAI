@@ -96,6 +96,11 @@ test("cards size to content until you resize one, and the size persists", async 
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(from.x + 120, from.y + 60, { steps: 10 });
+
+  // The box must follow the pointer before release, not jump on mouseup.
+  await expect
+    .poll(async () => (await root.boundingBox())?.width ?? 0)
+    .toBeGreaterThan(short.width + 60);
   await page.mouse.up();
 
   const resized = await root.boundingBox();
@@ -110,6 +115,35 @@ test("cards size to content until you resize one, and the size persists", async 
   if (!reloaded) throw new Error("no card");
   expect(Math.abs(reloaded.width - resized.width)).toBeLessThan(2);
   expect(Math.abs(reloaded.height - resized.height)).toBeLessThan(2);
+});
+
+test("resizing from the top-left keeps the new anchor", async ({ page }) => {
+  await open(page);
+  const root = card(page, rootId);
+  const before = await root.boundingBox();
+  if (!before) throw new Error("no card");
+
+  // Edge and corner controls wake on hover; the idle corner stub is always live.
+  await root.hover();
+  const handle = page.locator(".react-flow__resize-control.top.left").first();
+  const from = await handle.boundingBox();
+  if (!from) throw new Error("no resize handle");
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x - 40, from.y - 20, { steps: 8 });
+  await page.mouse.up();
+
+  const resized = await root.boundingBox();
+  if (!resized) throw new Error("no card");
+  expect(resized.x).toBeLessThan(before.x - 20);
+  expect(resized.width).toBeGreaterThan(before.width + 20);
+
+  await page.reload();
+  await expect(page.locator(".react-flow__node")).toHaveCount(baseCount);
+  const reloaded = await card(page, rootId).boundingBox();
+  if (!reloaded) throw new Error("no card");
+  expect(Math.abs(reloaded.x - resized.x)).toBeLessThan(2);
+  expect(Math.abs(reloaded.width - resized.width)).toBeLessThan(2);
 });
 
 // React Flow's auto-pan is the only thing that lets a drag reach past the edge.

@@ -197,7 +197,7 @@ export function exportBurrowHtml(title: string) {
   const clone = flow.cloneNode(true) as HTMLElement;
   clone
     .querySelectorAll(
-      ".db-follow-up-drawer, .db-card-actions, .db-code-copy, .react-flow__handle, .react-flow__background, .react-flow__panel, .react-flow__attribution, .react-flow__selection, .react-flow__nodesselection, .react-flow__selectionpane",
+      ".db-follow-up-drawer, .db-card-actions, .db-code-copy, .react-flow__handle, .react-flow__resize-control, .react-flow__background, .react-flow__panel, .react-flow__attribution, .react-flow__selection, .react-flow__nodesselection, .react-flow__selectionpane",
     )
     .forEach((element) => element.remove());
   for (const chip of clone.querySelectorAll('[data-testid^="chip-"]')) chip.parentElement?.remove();

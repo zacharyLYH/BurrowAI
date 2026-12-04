@@ -1,6 +1,6 @@
 import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Coords, Node as BurrowNode, Preset, Viewport } from "@burrowai/types";
+import type { Coords, Node as BurrowNode, Preset, Size, Viewport } from "@burrowai/types";
 import {
   Background,
   MarkerType,
@@ -39,11 +39,16 @@ export function Canvas({
 }: Props) {
   // Coordinates are server-owned; the local copy only spans the drag itself.
   const [pos, setPos] = useState<Record<string, Coords>>({});
+  // Resize is live; the local box only spans the gesture, then the save lands.
+  const [liveSize, setLiveSize] = useState<Record<string, Size>>({});
   // Clicking a card raises it, so a card resized over a sibling stays reachable.
   const [raisedId, setRaisedId] = useState<string | null>(null);
 
-  // Stored layout is the source of truth; drag only overrides it until release.
-  useEffect(() => setPos({}), [nodes]);
+  // Stored layout is the source of truth; a gesture only overrides it until release.
+  useEffect(() => {
+    setPos({});
+    setLiveSize({});
+  }, [nodes]);
 
   const branch = useRef<{
     ids: string[];
@@ -72,6 +77,21 @@ export function Canvas({
         if (change.type !== "position" || !change.position) continue;
         next ??= { ...current };
         next[change.id] = change.position;
+      }
+      return next ?? current;
+    });
+
+    // React Flow emits dimensions on every pointer move; mirror them locally so
+    // the card follows the finger instead of waiting for the save on release.
+    setLiveSize((current) => {
+      let next: Record<string, Size> | null = null;
+      for (const change of changes) {
+        if (change.type !== "dimensions" || !change.dimensions || !change.resizing) continue;
+        next ??= { ...current };
+        next[change.id] = {
+          width: change.dimensions.width,
+          height: change.dimensions.height,
+        };
       }
       return next ?? current;
     });
@@ -126,24 +146,27 @@ export function Canvas({
 
   const flowNodes = useMemo(
     () =>
-      [...data.values()].map((entry): FlowNode<CardNodeData> => ({
-        id: entry.item.id,
-        type: "card",
-        position: pos[entry.item.id] ?? entry.item.position,
-        // A resized card keeps its own box; an untouched one sizes to content.
-        style: {
-          width: entry.item.size?.width ?? CARD_WIDTH,
-          height: entry.item.size?.height,
-          zIndex: entry.item.id === raisedId ? 1 : 0,
-        },
-        // Seed size: the camera and first paint have geometry before measurement.
-        measured: { width: CARD_WIDTH, height: CARD_HEIGHT },
-        initialWidth: CARD_WIDTH,
-        initialHeight: CARD_HEIGHT,
-        dragHandle: ".db-card-head",
-        data: entry,
-      })),
-    [data, pos, raisedId],
+      [...data.values()].map((entry): FlowNode<CardNodeData> => {
+        const size = liveSize[entry.item.id] ?? entry.item.size;
+        return {
+          id: entry.item.id,
+          type: "card",
+          position: pos[entry.item.id] ?? entry.item.position,
+          // A resized card keeps its own box; an untouched one sizes to content.
+          style: {
+            width: size?.width ?? CARD_WIDTH,
+            height: size?.height,
+            zIndex: entry.item.id === raisedId ? 1 : 0,
+          },
+          // Seed size: the camera and first paint have geometry before measurement.
+          measured: { width: CARD_WIDTH, height: CARD_HEIGHT },
+          initialWidth: CARD_WIDTH,
+          initialHeight: CARD_HEIGHT,
+          dragHandle: ".db-card-head",
+          data: entry,
+        };
+      }),
+    [data, pos, liveSize, raisedId],
   );
 
   const edges: Edge[] = nodes.flatMap((item) => {

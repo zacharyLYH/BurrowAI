@@ -3,13 +3,14 @@ import {
   assetDisplayName,
   assetHref,
   assetKindFromUrl,
+  type Coords,
   type Node as BurrowNode,
   type NodeStatus,
   type Preset,
   type Size,
   type Source,
 } from "@burrowai/types";
-import { Handle, NodeResizeControl, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
+import { Handle, NodeResizer, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
 import { motion } from "motion/react";
 import { FollowUpDrawer } from "@/components/follow-up-drawer";
 import { Markdown, Skeleton } from "@/components/markdown";
@@ -45,7 +46,7 @@ export type CardActions = {
   onDelete: (id: string) => void;
   onCopyCard: (id: string) => void;
   onSettings: () => void;
-  onResize: (id: string, size: Size) => void;
+  onResize: (id: string, size: Size, position: Coords) => void;
 };
 
 export type CardNodeData = {
@@ -300,6 +301,9 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
   const [fontScale, setFontScale] = useState(1);
   // A rename draft is the editable state: null means "show the stored title".
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  // Unsized cards cap their box on screen; the cap must lift as soon as a
+  // resize starts, or the live gesture stops short of the pointer.
+  const [resizing, setResizing] = useState(false);
   const { status } = item;
   const canFollowUp = status === "answered" || status === "stopped";
   // Fixtures are older; a card created just now gets one entrance pulse.
@@ -325,7 +329,7 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
       data-root={item.parentId === null ? "true" : "false"}
       className="db-card relative flex h-full w-full flex-col rounded-xl"
       // A chosen size wins over the content caps, so the card can grow.
-      style={item.size ? { maxWidth: "none", maxHeight: "none" } : undefined}
+      style={item.size || resizing ? { maxWidth: "none", maxHeight: "none" } : undefined}
       initial={isNew ? { scale: 0.9 } : false}
       animate={
         isNew
@@ -344,17 +348,20 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
         boxShadow: { duration: 0.6, ease: "easeOut" },
       }}
     >
-      <NodeResizeControl
-        position="bottom-right"
+      <NodeResizer
         minWidth={CARD_WIDTH}
         minHeight={160}
-        className="db-resize-grip"
-        onResizeEnd={(_event, params) =>
-          data.onResize(item.id, {
-            width: Math.round(params.width),
-            height: Math.round(params.height),
-          })
-        }
+        handleClassName="db-resize-handle"
+        lineClassName="db-resize-line"
+        onResizeStart={() => setResizing(true)}
+        onResizeEnd={(_event, params) => {
+          setResizing(false);
+          data.onResize(
+            item.id,
+            { width: Math.round(params.width), height: Math.round(params.height) },
+            { x: params.x, y: params.y },
+          );
+        }}
       />
       <Handle
         id="in"

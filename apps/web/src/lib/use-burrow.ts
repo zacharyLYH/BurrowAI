@@ -237,10 +237,10 @@ export function useBurrow(
     persist(`/nodes/${id}`, { position });
   };
 
-  // Resize end writes one size, so a resized card survives a reload.
-  const resizeNode = (id: string, size: Size) => {
-    patch(id, { size });
-    persist(`/nodes/${id}`, { size });
+  // Resize end writes the box and the anchor, so edge/corner drags survive a reload.
+  const resizeNode = (id: string, size: Size, position: Coords) => {
+    patch(id, { size, position });
+    persist(`/nodes/${id}`, { size, position });
   };
 
   // One shared camera per burrow, so pan and zoom survive a reload.
