@@ -88,7 +88,7 @@ test("cards size to content until you resize one, and the size persists", async 
   if (!short || !long) throw new Error("no card");
   expect(long.height).toBeGreaterThan(short.height + 40);
 
-  // The corner stub is always there; dragging it resizes the card.
+  // Drag the bottom-right handle to resize the card.
   const root = card(page, rootId);
   const handle = page.locator(".react-flow__resize-control.bottom.right").first();
   const from = await handle.boundingBox();
@@ -115,6 +115,43 @@ test("cards size to content until you resize one, and the size persists", async 
   if (!reloaded) throw new Error("no card");
   expect(Math.abs(reloaded.width - resized.width)).toBeLessThan(2);
   expect(Math.abs(reloaded.height - resized.height)).toBeLessThan(2);
+
+  await root.hover();
+  const again = await page.locator(".react-flow__resize-control.bottom.right").first().boundingBox();
+  if (!again) throw new Error("no resize handle");
+  await page.mouse.move(again.x + again.width - 5, again.y + again.height - 5);
+  await page.mouse.down();
+  await page.mouse.move(again.x + again.width + 10, again.y + again.height + 6, { steps: 4 });
+  const during = await root.boundingBox();
+  await page.mouse.up();
+  if (!during) throw new Error("no card");
+  expect(during.width).toBeGreaterThanOrEqual(reloaded.width - 1);
+  expect(during.height).toBeGreaterThanOrEqual(reloaded.height - 1);
+});
+
+test("a content-sized card resizes from its measured box", async ({ page }) => {
+  await open(page);
+  await page.request.patch("/api/nodes/node_long", { data: { position: { x: 500, y: 0 } } });
+  await page.reload();
+  await expect(page.locator(".react-flow__node")).toHaveCount(baseCount);
+
+  const long = card(page, "node_long");
+  const before = await long.boundingBox();
+  if (!before) throw new Error("no card");
+  const handle = long
+    .locator("xpath=..")
+    .locator(".react-flow__resize-control.bottom.right");
+  const from = await handle.boundingBox();
+  if (!from) throw new Error("no resize handle");
+  await page.mouse.move(from.x + from.width - 5, from.y + from.height - 5);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width + 10, from.y + from.height + 6, { steps: 4 });
+  const during = await long.boundingBox();
+  await page.mouse.up();
+  if (!during) throw new Error("no card");
+
+  expect(during.height).toBeGreaterThanOrEqual(before.height - 1);
+  expect(during.width).toBeGreaterThan(before.width + 5);
 });
 
 test("resizing from the top-left keeps the new anchor", async ({ page }) => {
@@ -123,7 +160,7 @@ test("resizing from the top-left keeps the new anchor", async ({ page }) => {
   const before = await root.boundingBox();
   if (!before) throw new Error("no card");
 
-  // Edge and corner controls wake on hover; the idle corner stub is always live.
+  // Edge and corner controls wake on hover.
   await root.hover();
   const handle = page.locator(".react-flow__resize-control.top.left").first();
   const from = await handle.boundingBox();

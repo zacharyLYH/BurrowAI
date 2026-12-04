@@ -301,9 +301,6 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
   const [fontScale, setFontScale] = useState(1);
   // A rename draft is the editable state: null means "show the stored title".
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
-  // Unsized cards cap their box on screen; the cap must lift as soon as a
-  // resize starts, or the live gesture stops short of the pointer.
-  const [resizing, setResizing] = useState(false);
   const { status } = item;
   const canFollowUp = status === "answered" || status === "stopped";
   // Fixtures are older; a card created just now gets one entrance pulse.
@@ -328,8 +325,6 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
       data-status={status}
       data-root={item.parentId === null ? "true" : "false"}
       className="db-card relative flex h-full w-full flex-col rounded-xl"
-      // A chosen size wins over the content caps, so the card can grow.
-      style={item.size || resizing ? { maxWidth: "none", maxHeight: "none" } : undefined}
       initial={isNew ? { scale: 0.9 } : false}
       animate={
         isNew
@@ -353,15 +348,13 @@ export const NodeCard = memo(function NodeCard({ data }: NodeProps<CardFlowNode>
         minHeight={160}
         handleClassName="db-resize-handle"
         lineClassName="db-resize-line"
-        onResizeStart={() => setResizing(true)}
-        onResizeEnd={(_event, params) => {
-          setResizing(false);
+        onResizeEnd={(_event, params) =>
           data.onResize(
             item.id,
             { width: Math.round(params.width), height: Math.round(params.height) },
             { x: params.x, y: params.y },
-          );
-        }}
+          )
+        }
       />
       <Handle
         id="in"

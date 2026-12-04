@@ -1,7 +1,8 @@
 import "@xyflow/react/dist/style.css";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Coords, Node as BurrowNode, Preset, Size, Viewport } from "@burrowai/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Coords, Node as BurrowNode, Preset, Viewport } from "@burrowai/types";
 import {
+  applyNodeChanges,
   Background,
   MarkerType,
   ReactFlow,
@@ -15,6 +16,23 @@ import { haptics } from "@/lib/haptics";
 import { CARD_HEIGHT, CARD_WIDTH, descendantsOf } from "@/lib/layout";
 
 const nodeTypes = { card: NodeCard } as NodeTypes;
+
+type CardFlowNode = FlowNode<CardNodeData, "card">;
+type SeedNode = FlowNode<Pick<CardNodeData, "item">, "card">;
+
+function seed(item: BurrowNode): SeedNode {
+  const width = item.size?.width ?? CARD_WIDTH;
+  const height = item.size?.height ?? CARD_HEIGHT;
+  return {
+    id: item.id,
+    type: "card",
+    position: item.position,
+    style: { width, height: item.size?.height },
+    measured: { width, height },
+    dragHandle: ".db-card-head",
+    data: { item },
+  };
+}
 
 type Props = {
   nodes: BurrowNode[];
@@ -37,18 +55,40 @@ export function Canvas({
   viewport,
   onReady,
 }: Props) {
-  // Coordinates are server-owned; the local copy only spans the drag itself.
-  const [pos, setPos] = useState<Record<string, Coords>>({});
-  // Resize is live; the local box only spans the gesture, then the save lands.
-  const [liveSize, setLiveSize] = useState<Record<string, Size>>({});
-  // Clicking a card raises it, so a card resized over a sibling stays reachable.
-  const [raisedId, setRaisedId] = useState<string | null>(null);
+  // One data object per card, rebuilt only when its inputs change.
+  const cardData = useMemo(() => {
+    const byId = new Map<string, CardNodeData>();
+    for (const item of nodes) byId.set(item.id, { item, presets, ...actions });
+    return byId;
+  }, [nodes, presets, actions]);
 
-  // Stored layout is the source of truth; a gesture only overrides it until release.
+  const [flow, setFlow] = useState<SeedNode[]>(() => nodes.map(seed));
+
   useEffect(() => {
-    setPos({});
-    setLiveSize({});
+    setFlow((current) => {
+      const byId = new Map(current.map((node) => [node.id, node]));
+      const next = nodes.map((item) => byId.get(item.id) ?? seed(item));
+      const same =
+        next.length === current.length &&
+        next.every((node, index) => node.id === current[index].id);
+      return same ? current : next;
+    });
   }, [nodes]);
+
+  const raised = useRef<string | null>(null);
+
+  const onNodesChange = useCallback((changes: NodeChange<SeedNode>[]) => {
+    for (const change of changes) {
+      if (
+        (change.type === "select" && change.selected) ||
+        (change.type === "dimensions" && change.resizing)
+      ) {
+        raised.current = change.id;
+        break;
+      }
+    }
+    setFlow((current) => applyNodeChanges(changes, current));
+  }, []);
 
   const branch = useRef<{
     ids: string[];
@@ -56,48 +96,7 @@ export function Canvas({
     base: Map<string, Coords>;
   } | null>(null);
 
-  // React Flow owns drag updates; the server owns the persisted position.
-  const onNodesChange = (changes: NodeChange<FlowNode<CardNodeData>>[]) => {
-    // Raising happens outside the updater below, which must stay pure: React
-    // may run an updater twice. A resize raises its card so it is never under
-    // a sibling once the box grows.
-    for (const change of changes) {
-      if (
-        (change.type === "select" && change.selected) ||
-        (change.type === "dimensions" && change.resizing)
-      ) {
-        setRaisedId(change.id);
-        break;
-      }
-    }
-
-    setPos((current) => {
-      let next: Record<string, Coords> | null = null;
-      for (const change of changes) {
-        if (change.type !== "position" || !change.position) continue;
-        next ??= { ...current };
-        next[change.id] = change.position;
-      }
-      return next ?? current;
-    });
-
-    // React Flow emits dimensions on every pointer move; mirror them locally so
-    // the card follows the finger instead of waiting for the save on release.
-    setLiveSize((current) => {
-      let next: Record<string, Size> | null = null;
-      for (const change of changes) {
-        if (change.type !== "dimensions" || !change.dimensions || !change.resizing) continue;
-        next ??= { ...current };
-        next[change.id] = {
-          width: change.dimensions.width,
-          height: change.dimensions.height,
-        };
-      }
-      return next ?? current;
-    });
-  };
-
-  const onNodeDragStart = (event: MouseEvent | TouchEvent, node: FlowNode<CardNodeData>) => {
+  const onNodeDragStart = (event: MouseEvent | TouchEvent, node: SeedNode) => {
     haptics.dragStart();
     branch.current =
       "shiftKey" in event && event.shiftKey
@@ -109,69 +108,56 @@ export function Canvas({
         : null;
   };
 
-  // Shift-drag carries the whole branch: descendants inherit the anchor delta.
-  const onNodeDrag = (_event: MouseEvent | TouchEvent, node: FlowNode<CardNodeData>) => {
+  const onNodeDrag = (_event: MouseEvent | TouchEvent, node: SeedNode) => {
     const active = branch.current;
     if (!active) return;
     const dx = node.position.x - active.anchor.x;
     const dy = node.position.y - active.anchor.y;
-    setPos((current) => {
-      const next = { ...current, [node.id]: node.position };
-      for (const id of active.ids) {
-        const base = active.base.get(id);
-        if (base) next[id] = { x: base.x + dx, y: base.y + dy };
-      }
-      return next;
-    });
+    const ids = new Set(active.ids);
+    setFlow((current) =>
+      current.map((entry) => {
+        if (entry.id === node.id) return { ...entry, position: node.position };
+        if (!ids.has(entry.id)) return entry;
+        const base = active.base.get(entry.id);
+        return base ? { ...entry, position: { x: base.x + dx, y: base.y + dy } } : entry;
+      }),
+    );
   };
 
-  const onNodeDragStop = (_event: MouseEvent | TouchEvent, node: FlowNode<CardNodeData>) => {
+  const onNodeDragStop = (_event: MouseEvent | TouchEvent, node: SeedNode) => {
     haptics.dragEnd();
     const active = branch.current;
     branch.current = null;
     onMove(node.id, node.position);
+    const dx = active ? node.position.x - active.anchor.x : 0;
+    const dy = active ? node.position.y - active.anchor.y : 0;
     for (const id of active?.ids ?? []) {
-      const at = pos[id];
-      if (at) onMove(id, at);
+      const base = active?.base.get(id);
+      if (base) onMove(id, { x: base.x + dx, y: base.y + dy });
     }
   };
 
-  // One data object per card, rebuilt only when its inputs change, so React
-  // Flow skips unchanged cards while the list or a drag re-renders.
-  const data = useMemo(() => {
-    const byId = new Map<string, CardNodeData>();
-    for (const item of nodes) byId.set(item.id, { item, presets, ...actions });
-    return byId;
-  }, [nodes, presets, actions]);
-
   const flowNodes = useMemo(
     () =>
-      [...data.values()].map((entry): FlowNode<CardNodeData> => {
-        const size = liveSize[entry.item.id] ?? entry.item.size;
-        return {
-          id: entry.item.id,
-          type: "card",
-          position: pos[entry.item.id] ?? entry.item.position,
-          // A resized card keeps its own box; an untouched one sizes to content.
-          style: {
-            width: size?.width ?? CARD_WIDTH,
-            height: size?.height,
-            zIndex: entry.item.id === raisedId ? 1 : 0,
+      flow.flatMap((node): CardFlowNode[] => {
+        const data = cardData.get(node.id);
+        if (!data) return [];
+        const sized = node.width != null || node.height != null || node.style?.height != null;
+        return [
+          {
+            ...node,
+            className: sized ? "db-sized" : "db-auto",
+            style: { ...node.style, zIndex: node.id === raised.current ? 1 : 0 },
+            data,
           },
-          // Seed size: the camera and first paint have geometry before measurement.
-          measured: { width: CARD_WIDTH, height: CARD_HEIGHT },
-          initialWidth: CARD_WIDTH,
-          initialHeight: CARD_HEIGHT,
-          dragHandle: ".db-card-head",
-          data: entry,
-        };
+        ];
       }),
-    [data, pos, liveSize, raisedId],
+    [flow, cardData],
   );
 
   const edges: Edge[] = nodes.flatMap((item) => {
     const parentId = item.parentId;
-    if (!parentId || !data.has(parentId)) return [];
+    if (!parentId || !cardData.has(parentId)) return [];
     return [
       {
         id: `${parentId}-${item.id}`,
@@ -204,6 +190,7 @@ export function Canvas({
         nodesConnectable={false}
         // The canvas owns z-order: the last clicked card sits on top.
         elevateNodesOnSelect={false}
+        deleteKeyCode={null}
         // Shift is ours: it drags a branch, so React Flow must not treat it as
         // a selection modifier.
         selectionKeyCode={null}

@@ -237,14 +237,14 @@ test("a follow-up input stays above a shrinking viewport", async ({ page }) => {
     .toBeLessThanOrEqual(500 - 12 + 1);
 });
 
-test("a finger can resize a card from its corner stub", async ({ page }) => {
+test("a finger can resize a card from its corner", async ({ page }) => {
   await open(page);
   const root = card(page, rootId);
   const before = await root.boundingBox();
   const grip = await page.locator(".react-flow__resize-control.bottom.right").first().boundingBox();
   if (!before || !grip) throw new Error("no card");
 
-  // Real touch input: one finger on the stub, dragged out and down.
+  // Real touch input: one finger on the corner, dragged out and down.
   const cdp = await page.context().newCDPSession(page);
   const start = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });

@@ -99,13 +99,16 @@
 /* Content sets the height; the cap is where the body starts scrolling. Width
    comes from CARD_WIDTH in JS so layout math and the card agree. */
 .db-card {
-  max-width: calc(100vw - 24px);
   min-height: 140px;
+}
+
+.react-flow__node.db-auto .db-card {
+  max-width: calc(100vw - 24px);
   max-height: min(620px, calc(100dvh - 120px));
 }
 
 /* Resize controls: generous invisible hit targets, with a quiet visual that
-   wakes on hover. The bottom-right corner stays as the familiar idle stub. */
+   wakes on hover. Touch devices have no hover, so they show them outright. */
 .db-resize-handle.react-flow__resize-control.handle {
   width: 22px;
   height: 22px;
@@ -115,7 +118,6 @@
   z-index: 4;
 }
 
-/* The idle corner stub is the only always-live control; the rest wake on hover. */
 .db-resize-handle.bottom.right,
 .db-card:hover .db-resize-handle,
 .db-card:focus-within .db-resize-handle {
@@ -142,27 +144,6 @@
   opacity: 1;
 }
 
-.db-resize-handle.bottom.right::after {
-  top: auto;
-  left: auto;
-  right: 5px;
-  bottom: 5px;
-  width: 7px;
-  height: 7px;
-  border: 0;
-  border-right: 2px solid var(--muted-foreground);
-  border-bottom: 2px solid var(--muted-foreground);
-  border-radius: 0 0 2px;
-  background: transparent;
-  opacity: 0.55;
-  transform: none;
-}
-
-.db-card:hover .db-resize-handle.bottom.right::after,
-.db-card:focus-within .db-resize-handle.bottom.right::after {
-  opacity: 1;
-}
-
 .db-resize-line.react-flow__resize-control.line {
   z-index: 3;
   border-color: color-mix(in oklch, var(--primary) 45%, transparent);
@@ -175,6 +156,21 @@
 .db-card:focus-within .db-resize-line {
   opacity: 1;
   pointer-events: auto;
+}
+
+@media (hover: none) {
+  .db-resize-handle.react-flow__resize-control.handle {
+    pointer-events: auto;
+  }
+
+  .db-resize-handle::after {
+    opacity: 1;
+  }
+
+  .db-resize-line.react-flow__resize-control.line {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .db-card-head {
