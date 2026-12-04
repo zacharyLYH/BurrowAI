@@ -159,7 +159,7 @@ function FollowUpChips({ id, chips, onChip }: { id: string; chips: string[]; onC
           data-testid={`chip-${id}-${index}`}
           size="xs"
           variant="outline"
-          className="font-normal"
+          className="h-auto max-w-full whitespace-normal text-left font-normal"
           onClick={() => onChip(chip)}
         >
           {chip}
