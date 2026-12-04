@@ -81,6 +81,9 @@ export function usePassageSelection() {
   useEffect(() => {
     let timer: number | undefined;
     let dragging = false;
+    // A mouse press only counts as a selection gesture when it starts on a card;
+    // a press on an edge or the canvas must never commit a passage.
+    let startedInCard = false;
 
     const commit = () => {
       const selected = window.getSelection();
@@ -104,6 +107,12 @@ export function usePassageSelection() {
       if (isAskSurface(event.target)) return;
       clearPassage();
       if (event.pointerType !== "mouse") return;
+      // A press that dismisses the pill must also drop the selection, or the
+      // pointerup commit below re-captures the same stale range and the pill
+      // never goes away. A drag rebuilds the selection before commit; a
+      // double-click builds it after the mouseup default action.
+      window.getSelection()?.removeAllRanges();
+      startedInCard = event.target instanceof Element && Boolean(event.target.closest("[data-card-id]"));
       dragging = true;
       window.clearTimeout(timer);
     };
@@ -111,6 +120,14 @@ export function usePassageSelection() {
       if (event.pointerType !== "mouse") return;
       dragging = false;
       if (isAskSurface(event.target)) return;
+      // Only a gesture that began on a card can select card text. Releasing on
+      // an edge or the canvas (e.g. a double-click on an arrow) must not commit
+      // a leftover selection.
+      if (!startedInCard) {
+        startedInCard = false;
+        return;
+      }
+      startedInCard = false;
       // Double- and triple-click build the word or paragraph selection in the
       // mouseup default action, after this handler, and fire no selectionchange.
       // Defer one task so the range exists before it is read.
