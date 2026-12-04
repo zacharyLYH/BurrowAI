@@ -7,6 +7,8 @@ import {
   burrowNodes,
   card,
   cards,
+  drag,
+  head,
   jump,
   mutatedCards,
   open,
@@ -349,6 +351,29 @@ test("reload keeps answered cards and does not reattach", async ({ page }) => {
 });
 
 const { defaultBrowserType: _browser, ...iphone13 } = devices["iPhone 13"];
+
+test("a card dragged mid-stream keeps its place when the answer lands", async ({ page }) => {
+  await open(page);
+  const card = await ask(page, "What is additive increase?");
+  await expect(card).toHaveAttribute("data-status", "pending");
+  const id = (await card.getAttribute("data-testid"))!.replace("card-", "");
+  // The server row is the source of truth for placement; a reload reads it back.
+  const position = async () =>
+    (await burrowNodes(page)).find((node) => node.id === id)!.position;
+
+  // Let the focus camera settle before measuring the drag handle.
+  await page.waitForTimeout(400);
+  const start = await position();
+  await drag(page, await head(page, id), 180, 130);
+  // The drag persists on its own async PATCH; wait until the stored row moves.
+  await expect.poll(position).not.toEqual(start);
+  const moved = await position();
+
+  await expect(card).toHaveAttribute("data-status", "answered", { timeout: 15000 });
+  await settle(page);
+  // Completion must carry the dragged placement, not the run-start position.
+  expect(await position()).toEqual(moved);
+});
 
 test.describe("mobile", () => {
   test.use(iphone13);

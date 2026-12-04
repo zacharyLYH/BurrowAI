@@ -1,5 +1,5 @@
 import { originKind, type Event, type Meta, type Node } from "@burrowai/types";
-import { lineageWithAssets, listStoredAssets, putNode } from "./db.ts";
+import { getNode, lineageWithAssets, listStoredAssets, putNode } from "./db.ts";
 import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
 import type { ChatReply } from "./llm.ts";
 import { log, step } from "./log.ts";
@@ -72,7 +72,12 @@ async function execute(run: Run, node: Node) {
   const settle = (status: Node["status"], error: string) => {
     settled = { status, error };
     const storedGap = gap.trim();
-    save(run.userId, node, {
+    // Base the write on the live row, not the run-start node. A card may have
+    // been dragged, resized, or renamed while the run streamed; the run owns
+    // only its own fields (meta, answer, status), so reading current keeps every
+    // client-owned field intact and this class of clobber cannot recur.
+    const current = getNode(run.userId, node.id) ?? node;
+    save(run.userId, current, {
       ...meta,
       markdown: answer,
       ...(storedGap ? { gap: storedGap } : {}),
