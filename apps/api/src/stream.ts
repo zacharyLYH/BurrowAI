@@ -4,6 +4,10 @@ import type { AuthContext } from "./auth.ts";
 import { getNode, putNode } from "./db.ts";
 import { getRun, subscribe, type Run } from "./runs.ts";
 
+// A comment frame keeps proxies and mobile radios from closing a stream that is
+// quiet during a slow search; clients ignore frames with no data line.
+const HEARTBEAT_MS = Number(process.env.SSE_HEARTBEAT_MS ?? 15_000);
+
 const settled = (node: Node): Event => ({
   nodeId: node.id,
   type: node.status === "answered" ? "node.done" : "node.error",
@@ -24,6 +28,10 @@ function attach(stream: SSEStreamingApi, run: Run) {
 export const relay = (c: AuthContext, userId: string, run: Run, nodeId: string) =>
   streamSSE(c, async (stream) => {
     const unsubscribe = attach(stream, run);
+    const heartbeat = setInterval(() => {
+      if (!stream.aborted) void stream.write(": ping\n\n");
+    }, HEARTBEAT_MS);
+    stream.onAbort(() => clearInterval(heartbeat));
     try {
       await run.done;
       const node = getNode(userId, nodeId);
@@ -31,6 +39,7 @@ export const relay = (c: AuthContext, userId: string, run: Run, nodeId: string) 
         await stream.writeSSE({ data: JSON.stringify(settled(node)) });
       }
     } finally {
+      clearInterval(heartbeat);
       unsubscribe();
     }
   });

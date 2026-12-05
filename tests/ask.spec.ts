@@ -142,6 +142,63 @@ test("reloading during research reattaches and finishes", async ({ page }) => {
   expect(streams).toHaveLength(1);
 });
 
+test("a dropped stream reattaches instead of failing the card", async ({ page }) => {
+  // Sever the client's POST stream once the pending row is in hand. The server
+  // run keeps going, like a flaky mobile network would leave it.
+  await page.addInitScript(() => {
+    const realFetch = window.fetch.bind(window);
+    let armed = true;
+    window.fetch = async (input, init) => {
+      const response = await realFetch(input, init);
+      const url = input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+      if (!armed || method !== "POST" || !url.includes("/api/ask") || !response.body)
+        return response;
+      armed = false;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let pendingSeen = false;
+      let dropNextPull = false;
+      const dropped = new ReadableStream({
+        async pull(controller) {
+          // The pending frame has been handled client-side; now drop the wire.
+          if (dropNextPull) {
+            await reader.cancel().catch(() => undefined);
+            controller.error(new TypeError("network connection lost"));
+            return;
+          }
+          const { value, done } = await reader.read();
+          if (done) return controller.close();
+          controller.enqueue(value);
+          pendingSeen ||= decoder.decode(value, { stream: true }).includes("node.pending");
+          dropNextPull = pendingSeen;
+        },
+      });
+      return new Response(dropped, {
+        status: response.status,
+        headers: {
+          "content-type": response.headers.get("content-type") ?? "text/event-stream",
+        },
+      });
+    };
+  });
+
+  await open(page);
+  const streams: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET" && request.url().includes("/stream")) streams.push(request.url());
+  });
+
+  const target = await ask(page, "zzslow survive a dropped stream");
+  await expect(target).toHaveAttribute("data-status", "pending");
+
+  // The dropped stream is retried, not failed: the run finishes and the card
+  // shows its answer with no error state.
+  await expect(target).toHaveAttribute("data-status", "answered", { timeout: 15000 });
+  await expect(target.getByText("Connection lost")).toHaveCount(0);
+  expect(streams).toHaveLength(1);
+});
+
 test("returning to a burrow mid-answer shows the stored answer", async ({ page }) => {
   await open(page);
   const created = await ask(page, "zzslow show generation");

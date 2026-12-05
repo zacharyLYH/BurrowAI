@@ -67,7 +67,8 @@ export function searchText(raw: string): string {
   return raw;
 }
 
-// Sources are mechanical: every https URL in the raw response, once, titled by URL.
+// Diagnostic only: how link-heavy a scraped body is (see check-search). Cards do
+// not source these; a source is only a page the agent asked to read by URL.
 export function sourcesFromMarkdown(markdown: string): Source[] {
   const urls = (markdown.match(URL_PATTERN) ?? [])
     .map(trimUrl)

@@ -3,7 +3,7 @@ import { assetKindFromUrl, type Meta, type Source } from "@burrowai/types";
 import type { AssetResult } from "./assets.ts";
 import { type ChatMessage, type ChatReply, type Model, type ToolCall } from "./llm.ts";
 import { buildRequest, type LlmRequest, type PromptContext } from "./prompt.ts";
-import { SEARCH_TOOL, searchText, sourcesFromMarkdown } from "./search.ts";
+import { SEARCH_TOOL, searchText } from "./search.ts";
 import { validateAnswer } from "./validate.ts";
 
 export type GraphChunk =
@@ -173,9 +173,9 @@ const researchStep = (providers: AgentProviders) => async (
     try {
       const searchResultText = searchText(await providers.search(query, runnableConfig.signal));
       if (!searchResultText.trim()) return "No search results.";
-      // A page fetched by URL is its own source, even when the text links nothing.
+      // Only a page fetched by URL is a known source; the scraped body is full
+      // of page furniture (nav, socials, cross-links) that is not evidence.
       if (url) sources.set(url.href, { title: url.href, url: url.href });
-      for (const foundSource of sourcesFromMarkdown(searchResultText)) sources.set(foundSource.url, foundSource);
       return searchResultText;
     } catch (error) {
       if (runnableConfig.signal?.aborted) throw error;

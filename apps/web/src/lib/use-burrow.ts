@@ -17,6 +17,10 @@ import { ask as askApi, attach as attachApi, cancel } from "./stream";
 const failureMessage = (cause: unknown) =>
   cause instanceof Error ? cause.message : "Failed";
 
+// A run outlives its HTTP stream, so a dropped connection is a reconnect, not a
+// failure. Give the network these chances before surfacing an error.
+const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15_000];
+
 export function useBurrow(
   burrowId: string,
   initialFocusId?: string | null,
@@ -88,33 +92,59 @@ export function useBurrow(
       ? patchCard(id, { status: "failed", error: streamError })
       : onError?.(`Could not start this answer (${streamError})`);
 
-  // One owner for a node's controller: the first settled event wins, and a
-  // stream that ends without one is a failure rather than a silent hang.
+  // One owner for a node's controller. The first settled event wins; a stream
+  // that ends without one reattaches to the server-side run before it fails.
   const trackStream = (
     currentNodeId: () => string | null,
     startStream: (signal: AbortSignal, onEvent: (event: Event) => void) => Promise<void>,
   ) => {
     const streamController = new AbortController();
+    const { signal } = streamController;
     let hasSettled = false;
-    void startStream(streamController.signal, (streamEvent) => {
+    let reconnectAttempted = false;
+
+    const applyEvent = (streamEvent: Event) => {
       if (streamEvent.type === "node.done" || streamEvent.type === "node.error")
         hasSettled = true;
       applyStreamEvent(currentNodeId() ?? streamEvent.nodeId, streamEvent);
-    })
-      .then(() => {
-        if (!hasSettled) failCard(currentNodeId(), "Stream ended");
-      })
-      .catch((streamCause) => {
-        if (!streamController.signal.aborted) failCard(currentNodeId(), failureMessage(streamCause));
-      })
-      .finally(() => {
-        const activeCardId = currentNodeId();
-        if (
-          activeCardId &&
-          streamControllers.current.get(activeCardId) === streamController
-        )
-          streamControllers.current.delete(activeCardId);
-      });
+    };
+
+    const reconnect = async () => {
+      for (const delayMs of RECONNECT_DELAYS_MS) {
+        if (hasSettled || signal.aborted) return;
+        const cardId = currentNodeId();
+        if (!cardId) return;
+        reconnectAttempted = true;
+        liveContent.progress(cardId, "Reconnecting…");
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        if (hasSettled || signal.aborted) return;
+        try {
+          await attachApi(cardId, signal, applyEvent);
+        } catch {
+          // Still down; the loop decides when to give up.
+        }
+      }
+    };
+
+    void (async () => {
+      let streamCause: unknown;
+      try {
+        await startStream(signal, applyEvent);
+      } catch (cause) {
+        streamCause = cause;
+      }
+      await reconnect();
+      if (!hasSettled && !signal.aborted) {
+        failCard(
+          currentNodeId(),
+          reconnectAttempted ? "Connection lost" : failureMessage(streamCause),
+        );
+      }
+    })().finally(() => {
+      const activeCardId = currentNodeId();
+      if (activeCardId && streamControllers.current.get(activeCardId) === streamController)
+        streamControllers.current.delete(activeCardId);
+    });
     return streamController;
   };
 
@@ -273,15 +303,26 @@ export function useBurrow(
     void loadBurrow();
   }, [loadBurrow]);
 
-  // Reattach to anything still running, e.g. after a refresh.
+  // Reattach to anything still running: after a refresh, or when a backgrounded
+  // tab or dropped network comes back and the stream may have died with it.
   useEffect(() => {
-    for (const card of nodes) {
-      if (card.status !== "pending" || streamControllers.current.has(card.id)) continue;
-      streamControllers.current.set(
-        card.id,
-        trackStream(() => card.id, (signal, onEvent) => attachApi(card.id, signal, onEvent)),
-      );
-    }
+    const reattach = () => {
+      if (document.visibilityState === "hidden") return;
+      for (const card of nodes) {
+        if (card.status !== "pending" || streamControllers.current.has(card.id)) continue;
+        streamControllers.current.set(
+          card.id,
+          trackStream(() => card.id, (signal, onEvent) => attachApi(card.id, signal, onEvent)),
+        );
+      }
+    };
+    reattach();
+    document.addEventListener("visibilitychange", reattach);
+    window.addEventListener("online", reattach);
+    return () => {
+      document.removeEventListener("visibilitychange", reattach);
+      window.removeEventListener("online", reattach);
+    };
   }, [nodes]);
 
   useEffect(() => {

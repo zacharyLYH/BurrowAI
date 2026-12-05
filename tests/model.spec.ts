@@ -164,11 +164,8 @@ test("the model calls web_search and answers from the raw results verbatim", asy
   if (meta?.type !== "node.meta") throw new Error("no meta");
   expect(meta.title).toBe("Additive increase and loss");
   expect(meta.followups).toEqual(["Why halve on loss?", "When does CUBIC win?"]);
-  expect(meta.sources).toEqual([
-    { title: "https://one.example/tcp", url: "https://one.example/tcp" },
-    { title: "https://two.example/cubic", url: "https://two.example/cubic" },
-    { title: "https://three.example/page", url: "https://three.example/page" },
-  ]);
+  // A query is not a source; links inside the scraped body are page furniture.
+  expect(meta.sources).toEqual([]);
 
   const body = events.flatMap((event) => (event.type === "node.token" ? [event.text] : [])).join("");
   expect(body).toBe(BODY);

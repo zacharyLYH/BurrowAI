@@ -67,7 +67,7 @@ const metaOf = (chunks: GraphChunk[]) => {
   return meta;
 };
 
-test("a web_search tool call answers from the raw results with mechanical sources", async () => {
+test("a web_search query answers from the raw results without scraping their links", async () => {
   const seen: string[] = [];
   const { turns, providers } = script({
     replies: [searchCall("additive increase"), reply(ANSWER)],
@@ -101,10 +101,8 @@ test("a web_search tool call answers from the raw results with mechanical source
   expect(metaOf(chunks)).toMatchObject({
     title: "Additive increase",
     followups: ["How does loss cut the window?", "Why probe every RTT?"],
-    sources: [
-      { title: "https://a.example/one", url: "https://a.example/one" },
-      { title: "https://b.example/two", url: "https://b.example/two" },
-    ],
+    // A query is not a source; links inside the scraped body are page furniture.
+    sources: [],
   });
   expect(tokens(chunks)).toBe(BODY);
   expect(progress(chunks)).toEqual([
@@ -136,8 +134,8 @@ test("search stops after six rounds, then the model answers without the tool", a
     "Writing the answer…",
     ...Array.from({ length: 6 }, () => ["Searching the web…", "Writing the answer…"]).flat(),
   ]);
-  // URLs are deduped across rounds.
-  expect(metaOf(chunks).sources).toHaveLength(2);
+  // Query searches scrape no links, so maxing the rounds adds no sources.
+  expect(metaOf(chunks).sources).toHaveLength(0);
 });
 
 test("the research tool is offered even without a search provider", async () => {

@@ -8,6 +8,7 @@ import {
   type NodeStatus,
   type Preset,
   type Size,
+  type Source,
 } from "@burrowai/types";
 import { Handle, NodeResizer, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
 import { motion } from "motion/react";
@@ -127,6 +128,71 @@ function AttachmentStrip({ cardId, attachmentUrls }: { cardId: string; attachmen
           </a>
         );
       })}
+    </div>
+  );
+}
+
+// A source's own title wins; a URL-titled source shows its host instead of a
+// long, unreadable link.
+const sourceLabel = (source: Source) => {
+  if (source.title && source.title !== source.url) return source.title;
+  try {
+    return new URL(source.url).hostname.replace(/^www\./, "");
+  } catch {
+    return source.url;
+  }
+};
+
+const VISIBLE_SOURCES = 3;
+
+function SourceLinks({ cardId, sources }: { cardId: string; sources: Source[] }) {
+  const visibleSources = sources.slice(0, VISIBLE_SOURCES);
+  const extraCount = sources.length - visibleSources.length;
+  return (
+    <div
+      data-testid={`sources-${cardId}`}
+      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-1 text-xs"
+    >
+      <span className="text-muted-foreground">Pages read</span>
+      {visibleSources.map((source) => (
+        <a
+          key={source.url}
+          href={source.url}
+          target="_blank"
+          rel="noreferrer"
+          title={source.url}
+          className="underline decoration-border underline-offset-2 hover:text-foreground"
+        >
+          {sourceLabel(source)}
+        </a>
+      ))}
+      {extraCount > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              className="text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground"
+              aria-label={`Show all ${sources.length} pages read`}
+            >
+              +{extraCount} more
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-h-64 overflow-y-auto">
+            {sources.map((source) => (
+              <DropdownMenuItem key={source.url} asChild>
+                <a
+                  href={source.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={source.url}
+                  className="block max-w-64 truncate"
+                >
+                  {sourceLabel(source)}
+                </a>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
 }
@@ -406,22 +472,7 @@ export const NodeCard = memo(function NodeCard({ data: cardPayload }: NodeProps<
           <AttachmentStrip cardId={cardNode.id} attachmentUrls={cardNode.attachments} />
         )}
         {cardNode.sources.length > 0 && (
-          <div
-            data-testid={`sources-${cardNode.id}`}
-            className="flex shrink-0 flex-wrap gap-x-3 px-4 pb-1 text-xs"
-          >
-            {cardNode.sources.map((sourceLink) => (
-              <a
-                key={sourceLink.url}
-                href={sourceLink.url}
-                target="_blank"
-                rel="noreferrer"
-                className="underline decoration-border underline-offset-2 hover:text-foreground"
-              >
-                {sourceLink.title}
-              </a>
-            ))}
-          </div>
+          <SourceLinks cardId={cardNode.id} sources={cardNode.sources} />
         )}
         {cardStatus === "answered" && cardNode.followups.length > 0 && (
           <div className="flex shrink-0 flex-wrap gap-1 px-4 pb-2">
