@@ -30,6 +30,7 @@ test("a settings save that fails says so", async ({ page }) => {
   );
 
   await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings-section-appearance").click();
   await page.getByTestId("theme-dark").click();
   await expect(page.locator("[data-sonner-toast]")).toContainText("Could not save settings.");
 });
@@ -54,6 +55,7 @@ test("reading size applies to card bodies and survives reload", async ({ page })
   const before = await bodyFont(page);
 
   await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings-section-appearance").click();
   await page.getByTestId("reading-up").click();
   await page.getByTestId("reading-up").click();
   await page.keyboard.press("Escape");
@@ -67,6 +69,7 @@ test("reading size applies to card bodies and survives reload", async ({ page })
 
   // Reset lands back on the base size.
   await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings-section-appearance").click();
   await page.getByTestId("reading-reset").click();
   await page.keyboard.press("Escape");
   await expect.poll(() => bodyFont(page)).toBeCloseTo(before, 1);
@@ -99,6 +102,7 @@ test("edits land on user columns and a clean client reads them back", async ({ p
   await open(page);
   await page.getByTestId("open-settings").click();
   await page.getByTestId("settings-section-asking").click();
+  await page.getByTestId("settings-section-appearance").click();
   await page.getByTestId("theme-dark").click();
   await page.getByTestId("reading-up").click();
   await page.getByTestId("preset-label-selection-0").fill("Explain plainly");

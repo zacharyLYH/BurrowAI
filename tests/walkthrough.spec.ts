@@ -108,6 +108,14 @@ for (const profile of PROFILES) {
       if (box) await rippleAt(box.x + box.width / 2, box.y + box.height / 2);
       await target.click();
     };
+    // On a phone keyboard Return is a newline, so send with the button.
+    const submitDrawer = async (input: Locator, cardId: string) => {
+      if (profile.hasTouch) {
+        await click(page.getByTestId(`drawer-send-${cardId}`));
+      } else {
+        await input.press("Enter");
+      }
+    };
     const fitted = async () => {
       await click(page.getByTestId("toolbar").getByRole("button", { name: "Fit" }));
       await pause(500);
@@ -139,7 +147,9 @@ for (const profile of PROFILES) {
     };
     const closeSidebar = async () => {
       if (!profile.isMobile) return;
-      await page.keyboard.press("Escape");
+      // Tap the dimmed area above the bottom sheet; Escape can be consumed by
+      // whatever input still holds focus.
+      await page.mouse.click(8, 8);
       await expect(page.getByRole("dialog", { name: "Burrows" })).toHaveCount(0);
     };
 
@@ -189,7 +199,7 @@ for (const profile of PROFILES) {
     const firstInput = await openDrawer(card(page, rootId));
     await firstInput.fill(DRAWER_ASK);
     await pause(900);
-    await firstInput.press("Enter");
+    await submitDrawer(firstInput, rootId);
     await expect(cards(page)).toHaveCount(2);
     const first = cards(page).last();
     await answered(first);
@@ -205,7 +215,7 @@ for (const profile of PROFILES) {
     const chipInput = page.getByTestId(`drawer-input-${rootId}`);
     await expect(chipInput).toBeFocused();
     await pause(900);
-    await chipInput.press("Enter");
+    await submitDrawer(chipInput, rootId);
     await expect(cards(page)).toHaveCount(3);
     const chip = cards(page).last();
     await answered(chip);
@@ -218,7 +228,7 @@ for (const profile of PROFILES) {
     const childInput = await openDrawer(card(page, firstId));
     await childInput.fill(CHILD_ASK);
     await pause(900);
-    await childInput.press("Enter");
+    await submitDrawer(childInput, firstId);
     await expect(cards(page)).toHaveCount(4);
     await answered(cards(page).last());
     await pause(500);
@@ -264,7 +274,7 @@ for (const profile of PROFILES) {
     await click(page.getByTestId(`drawer-prediction-${rootId}-toggle`));
     await page.getByTestId(`drawer-prediction-${rootId}`).fill(PREDICTION);
     await pause(1000);
-    await predictionInput.press("Enter");
+    await submitDrawer(predictionInput, rootId);
     await expect(cards(page)).toHaveCount(6);
     const predicted = cards(page).last();
     await answered(predicted);
@@ -290,7 +300,7 @@ for (const profile of PROFILES) {
       const input = await openDrawer(card(page, rootId));
       await input.fill(url);
       await pause(900);
-      await input.press("Enter");
+      await submitDrawer(input, rootId);
       await expect(cards(page)).toHaveCount(before + 1);
       await answered(cards(page).last());
       await pause(500);

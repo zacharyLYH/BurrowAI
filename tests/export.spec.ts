@@ -8,6 +8,8 @@ import { ask, open, signIn } from "./helpers.ts";
 test.beforeEach(() => resetDemoBurrow());
 
 const exportHtml = async (page: Page, name: string) => {
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings-section-export").click();
   const downloadPromise = page.waitForEvent("download");
   await page.getByTestId("export").click();
   const download = await downloadPromise;

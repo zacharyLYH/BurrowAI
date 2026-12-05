@@ -306,6 +306,8 @@ export function SettingsSheet({
   user,
   onSignOut,
   onModelSaved,
+  onExport,
+  canExport,
   push,
 }: {
   open: boolean;
@@ -313,20 +315,23 @@ export function SettingsSheet({
   user: { id: string; email: string };
   onSignOut: (notice?: string) => void;
   onModelSaved?: () => void;
+  onExport: () => void;
+  canExport: boolean;
   push: PushController;
 }) {
   const settings = useSettings();
   const [providerSummaries, setProviderSummaries] = useState<
     Partial<Record<ProviderKind, ProviderSummary>>
   >({});
-  const [expandedSections, setExpandedSections] = useState<string[]>(["appearance"]);
+  const [expandedSections, setExpandedSections] = useState<string[]>([]);
   const [isProviderStatusUnavailable, setIsProviderStatusUnavailable] = useState(false);
   const installStepsForOs = INSTALL_STEPS[detectInstallOs()];
 
-  // A missing model opens Providers so the fix is visible.
+  // Everything starts collapsed, except Providers when the model is missing:
+  // that is the fix the user needs to see.
   useEffect(() => {
     if (!open) return;
-    setExpandedSections(["appearance"]);
+    setExpandedSections([]);
     setIsProviderStatusUnavailable(false);
     void apiFetch("/api/settings")
       .then((settingsResponse) => {
@@ -336,22 +341,14 @@ export function SettingsSheet({
       .then((settingsPayload: Record<ProviderKind, ProviderSummary>) => {
         setProviderSummaries({ model: settingsPayload.model, search: settingsPayload.search });
         if (!settingsPayload.model?.configured) {
-          setExpandedSections((currentSections) =>
-            currentSections.includes("providers")
-              ? currentSections
-              : [...currentSections, "providers"],
-          );
+          setExpandedSections(["providers"]);
         }
       })
       // Unknown is not the same as unconfigured: never claim a provider is
       // missing when the read itself failed, and open the section that says so.
       .catch(() => {
         setIsProviderStatusUnavailable(true);
-        setExpandedSections((currentSections) =>
-          currentSections.includes("providers")
-            ? currentSections
-            : [...currentSections, "providers"],
-        );
+        setExpandedSections(["providers"]);
       });
   }, [open]);
 
@@ -511,6 +508,25 @@ export function SettingsSheet({
                 <div data-testid="install-steps">
                   <InstallSteps steps={installStepsForOs} />
                 </div>
+              </AccordionContent>
+            </AccordionItem>
+
+            <AccordionItem value="export">
+              <AccordionTrigger data-testid="settings-section-export">Export</AccordionTrigger>
+              <AccordionContent>
+                <SettingRow label="Document">
+                  <Button
+                    aria-label="Export as HTML"
+                    data-testid="export"
+                    size="xs"
+                    variant="outline"
+                    disabled={!canExport}
+                    onClick={onExport}
+                  >
+                    Export as HTML
+                  </Button>
+                </SettingRow>
+                <p className="db-hint">Download a standalone HTML document.</p>
               </AccordionContent>
             </AccordionItem>
 

@@ -27,14 +27,22 @@ test("the desktop toolbar is one continuous pill", async ({ page }) => {
   await expect(page.locator(".db-toolbar-group")).toHaveCount(1);
 
   const fit = await page.getByRole("button", { name: "Fit" }).boundingBox();
-  const exportButton = await page.getByTestId("export").boundingBox();
-  if (!fit || !exportButton) throw new Error("missing toolbar item");
-  expect(exportButton.x - (fit.x + fit.width)).toBeLessThanOrEqual(10);
+  const palette = await page.getByTestId("open-palette").boundingBox();
+  if (!fit || !palette) throw new Error("missing toolbar item");
+  expect(palette.x - (fit.x + fit.width)).toBeLessThanOrEqual(10);
   await expectSeparatedItems(page);
 });
 
-test("the toolbar starts with new burrow", async ({ page }) => {
+test("the toolbar starts with the sidebar toggle, then new burrow", async ({ page }) => {
   await open(page);
+  const order = await page.locator(".db-toolbar-group").evaluate((group) =>
+    [...group.querySelectorAll("[data-testid]")]
+      .filter((element) => element.getAttribute("data-testid") !== null)
+      .slice(0, 2)
+      .map((element) => element.getAttribute("data-testid")),
+  );
+  expect(order).toEqual(["open-burrows", "toolbar-new-burrow"]);
+
   await page.getByTestId("toolbar-new-burrow").click();
   await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
   await page.keyboard.press("Escape");

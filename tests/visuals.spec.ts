@@ -94,7 +94,10 @@ test("card menu", async ({ page }) => {
 
 test("dark canvas", async ({ page }) => {
   await open(page);
-  await page.getByTestId("theme-toggle").click();
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings-section-appearance").click();
+  await page.getByTestId("theme-dark").click();
+  await page.keyboard.press("Escape");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await shot(page, "dark-canvas.png");
 });
@@ -319,7 +322,10 @@ test.describe("mobile", () => {
 
   test("dark canvas", async ({ page }) => {
     await open(page);
-    await page.getByTestId("theme-toggle").tap();
+    await page.getByTestId("open-settings").tap();
+    await page.getByTestId("settings-section-appearance").tap();
+    await page.getByTestId("theme-dark").tap();
+    await page.keyboard.press("Escape");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await shot(page, "dark-canvas-mobile.png");
   });

@@ -55,7 +55,10 @@ test("renders GFM, code, math, Mermaid and images", async ({ page }) => {
   await expect(card.locator(".db-mermaid svg")).toBeVisible();
 
   const light = await card.locator(".db-mermaid svg").evaluate((svg) => svg.outerHTML);
-  await page.getByTestId("theme-toggle").click();
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings-section-appearance").click();
+  await page.getByTestId("theme-dark").click();
+  await page.keyboard.press("Escape");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect
     .poll(() => card.locator(".db-mermaid svg").evaluate((svg) => svg.outerHTML))

@@ -495,9 +495,6 @@ function Workspace({
         onNew={onNewBurrow}
         onSettings={openSettingsOverlay}
         onPalette={() => toggleOverlay("palette")}
-        onShortcuts={() => toggleOverlay("shortcuts")}
-        onExport={downloadBurrowHtml}
-        canExport={burrowState.nodes.length > 0}
       />
 
       <Dialog
@@ -579,6 +576,8 @@ function Workspace({
         user={session.user}
         onSignOut={onSignOut}
         onModelSaved={onModelSaved}
+        onExport={downloadBurrowHtml}
+        canExport={burrowState.nodes.length > 0}
         push={pushController}
       />
       <Shortcuts
