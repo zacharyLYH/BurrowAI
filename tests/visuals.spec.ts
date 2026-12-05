@@ -142,6 +142,8 @@ test("timed out card explains itself", async ({ page }) => {
   await expect(card.getByText("Failed: Model timed out")).toBeVisible();
   await expect(card.locator('[data-testid^="retry-"]')).toHaveClass(/bg-emerald-600/);
   await expect(card.locator('[data-testid^="drawer-handle-"]')).toHaveCount(0);
+  // A failure is not a settings shortcut; the toolbar owns settings.
+  await expect(card.locator('[data-testid^="settings-"]')).toHaveCount(0);
   await shot(page, "timeout-card.png");
 });
 

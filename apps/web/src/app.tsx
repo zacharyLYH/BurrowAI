@@ -449,7 +449,6 @@ function Workspace({
           toast("Card copied", { duration: 2000 });
         });
     },
-    onSettings: openSettingsOverlay,
     onResize: burrowState.resizeNode,
   };
 
