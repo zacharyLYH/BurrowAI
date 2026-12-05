@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { buildGraph, type AgentProviders, type GraphChunk } from "../apps/api/src/graph.ts";
 import { contentText, type ChatMessage, type ChatReply, type Model, type ToolSpec } from "../apps/api/src/llm.ts";
-import { sourcesFromMarkdown } from "../apps/api/src/search.ts";
+import { sourcesFromMarkdown, unreadableUrlReason } from "../apps/api/src/search.ts";
 import { validateAnswer } from "../apps/api/src/validate.ts";
 
 const ANSWER = [
@@ -166,6 +166,54 @@ test("a failed search is reported to the model and the answer continues", async 
     tool_call_id: "call_1",
     content: "Search failed.",
   });
+});
+
+test("an index URL is skipped without calling search", async () => {
+  const seen: string[] = [];
+  const { turns, providers } = script({
+    replies: [searchCall("https://example.com/search?q=irrelevant"), reply(ANSWER)],
+    search: async (query) => {
+      seen.push(query);
+      return EVIDENCE;
+    },
+  });
+
+  const chunks = await run(providers);
+
+  expect(seen).toEqual([]);
+  expect(chunks).toContainEqual({
+    type: "log",
+    event: "search.skipped",
+    fields: {
+      reason: "a site index page",
+      url: "https://example.com/search?q=irrelevant",
+    },
+  });
+  expect(contentText(turns[1].messages.at(-1)?.content ?? "")).toContain(
+    "specific article or video URL",
+  );
+  expect(tokens(chunks)).toBe(BODY);
+});
+
+test("the URL guard allows content pages and rejects generic index pages", () => {
+  expect(unreadableUrlReason("https://example.com/article")).toBeNull();
+  expect(unreadableUrlReason("https://example.com/")).toBeNull();
+  expect(unreadableUrlReason("https://en.wikipedia.org/wiki/Thymbra_(plant)")).toBeNull();
+  expect(unreadableUrlReason("https://www.youtube.com/watch?v=abc")).toBeNull();
+  expect(unreadableUrlReason("https://youtu.be/abc123")).toBeNull();
+  expect(unreadableUrlReason("https://x.com/someone/status/123")).toBeNull();
+  expect(unreadableUrlReason("https://tiktok.com/@user/video/123")).toBeNull();
+
+  // The guard is host-agnostic: a channel URL is only junk when its content is
+  // irrelevant, which the provider has to judge.
+  expect(unreadableUrlReason("https://music.youtube.com/channel/UCBR8")).toBeNull();
+  expect(unreadableUrlReason("https://www.youtube.com/results?search_query=x")).toContain(
+    "index",
+  );
+  expect(unreadableUrlReason("https://example.com/search?q=x")).toContain("index");
+  expect(unreadableUrlReason("https://example.com/feed")).toContain("index");
+  expect(unreadableUrlReason("https://x.com/home")).toContain("index");
+  expect(unreadableUrlReason("mailto:a@b.com")).toContain("http");
 });
 
 test("an empty search response answers as if there were no evidence", async () => {

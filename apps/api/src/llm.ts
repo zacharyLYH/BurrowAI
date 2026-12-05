@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { CircuitOpenError } from "./circuit-breaker.ts";
 
 export type ProviderConfig = { baseUrl: string; model: string; apiKey: string };
 export type ToolSpec = {
@@ -36,11 +37,17 @@ export const contentText = (content: unknown): string => {
 };
 // The two usage fields lineage size needs; omitted providers leave them absent.
 type TokenUsage = { promptTokens: number; completionTokens: number };
-export type ChatReply = { content: string; toolCalls: ToolCall[]; usage?: TokenUsage };
+export type ChatReply = {
+  content: string;
+  toolCalls: ToolCall[];
+  usage?: TokenUsage;
+  finishReason?: string;
+};
 type ChatOptions = {
   sessionId?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  timeoutMessage?: string;
   retry?: boolean;
   tools?: ToolSpec[];
 };
@@ -61,6 +68,42 @@ const PRIVATE_ADDRESS_PATTERN = /^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[
 const isAbortError = (error: unknown) =>
   error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 
+export class ProviderHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, body: string) {
+    // An HTML error page is noise in a card; the status is the signal.
+    const rendered = /^\s*<(!doctype|html)/i.test(body);
+    super(rendered ? `HTTP ${status}` : body.trim().slice(0, 500) || `HTTP ${status}`);
+    this.name = "ProviderHttpError";
+    this.status = status;
+  }
+}
+
+export class ProviderTimeoutError extends Error {
+  constructor(message = "Model timed out") {
+    super(message);
+    this.name = "ProviderTimeoutError";
+  }
+}
+
+export class EmptyReplyError extends Error {
+  readonly finishReason: string | undefined;
+  constructor(finishReason?: string) {
+    super("Empty response from the provider");
+    this.name = "EmptyReplyError";
+    this.finishReason = finishReason;
+  }
+}
+
+// A bad request or a missing page is the caller's fault, not an outage; those
+// must not trip the research circuit breaker. An already-open circuit is an
+// outage signal by definition.
+const NON_FAILURE_STATUSES = new Set([400, 404, 422]);
+export const isProviderFailure = (error: unknown) =>
+  error instanceof CircuitOpenError ||
+  !(error instanceof Error && error.name === "AbortError") &&
+  !(error instanceof ProviderHttpError && NON_FAILURE_STATUSES.has(error.status));
+
 // User-supplied endpoints must not reach this machine or a private network.
 export async function safeEndpoint(raw: string) {
   const url = new URL(raw);
@@ -80,10 +123,14 @@ export async function safeEndpoint(raw: string) {
 const parseChatReply = (raw: string) => {
   try {
     const parsed = JSON.parse(raw) as {
-      choices?: { message?: { content?: unknown; tool_calls?: unknown } }[];
+      choices?: {
+        message?: { content?: unknown; tool_calls?: unknown };
+        finish_reason?: unknown;
+      }[];
       usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
     };
-    const message = parsed.choices?.[0]?.message;
+    const choice = parsed.choices?.[0];
+    const message = choice?.message;
     if (!message) throw new Error("no message");
     const usage = parsed.usage;
     const measured =
@@ -93,7 +140,9 @@ const parseChatReply = (raw: string) => {
             completionTokens: usage.completion_tokens,
           }
         : undefined;
-    return { message, usage: measured };
+    const finishReason =
+      typeof choice?.finish_reason === "string" ? choice.finish_reason : undefined;
+    return { message, usage: measured, finishReason };
   } catch {
     throw new Error(`Unexpected provider response: ${raw.trim().slice(0, 300)}`);
   }
@@ -126,7 +175,10 @@ const toolCallsOf = (value: unknown): ToolCall[] =>
 export async function postToProvider(
   config: ProviderConfig,
   payload: Record<string, unknown>,
-  options: Pick<ChatOptions, "sessionId" | "signal" | "timeoutMs" | "retry"> = {},
+  options: Pick<
+    ChatOptions,
+    "sessionId" | "signal" | "timeoutMs" | "timeoutMessage" | "retry"
+  > = {},
 ) {
   const base = await safeEndpoint(config.baseUrl);
   const target = new URL(`${base.href.replace(/\/+$/, "")}/chat/completions`);
@@ -159,14 +211,21 @@ export async function postToProvider(
         redirect: "error",
       });
     } catch (error) {
+      // A caller cancellation is not evidence that the provider is unhealthy.
+      // Preserve AbortError so the circuit breaker can ignore it.
+      if (options.signal?.aborted) {
+        throw new DOMException("The operation was aborted", "AbortError");
+      }
       if (canRetry && !isAbortError(error)) continue;
-      throw isAbortError(error) ? new Error("Model timed out") : error;
+      throw isAbortError(error)
+        ? new ProviderTimeoutError(options.timeoutMessage)
+        : error;
     }
 
     const responseText = await response.text();
     if (!response.ok) {
       if (canRetry && RETRYABLE_STATUSES.has(response.status)) continue;
-      throw new Error(responseText.trim() || `HTTP ${response.status}`);
+      throw new ProviderHttpError(response.status, responseText);
     }
     return responseText;
   }
@@ -187,11 +246,16 @@ export async function chatCompletion(
     },
     options,
   );
-  const { message, usage } = parseChatReply(raw);
+  const { message, usage, finishReason } = parseChatReply(raw);
   const content = typeof message.content === "string" ? message.content : "";
   const toolCalls = toolCallsOf(message.tool_calls);
   if (!content.trim() && toolCalls.length === 0) {
-    throw new Error("Empty response from the provider");
+    throw new EmptyReplyError(finishReason);
   }
-  return { content, toolCalls, ...(usage ? { usage } : {}) } satisfies ChatReply;
+  return {
+    content,
+    toolCalls,
+    ...(usage ? { usage } : {}),
+    ...(finishReason ? { finishReason } : {}),
+  } satisfies ChatReply;
 }

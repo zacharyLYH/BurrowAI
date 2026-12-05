@@ -3,7 +3,7 @@ import { assetKindFromUrl, type Meta, type Source } from "@burrowai/types";
 import type { AssetResult } from "./assets.ts";
 import { type ChatMessage, type ChatReply, type Model, type ToolCall } from "./llm.ts";
 import { buildRequest, type LlmRequest, type PromptContext } from "./prompt.ts";
-import { SEARCH_TOOL, searchText } from "./search.ts";
+import { SEARCH_TOOL, searchText, unreadableUrlReason } from "./search.ts";
 import { validateAnswer } from "./validate.ts";
 
 export type GraphChunk =
@@ -97,9 +97,10 @@ const answerStep = (providers: AgentProviders) => async (
   // The first call seeds the conversation; later calls carry the tool history.
   const isFirstTurn = state.messages.length === 0;
   // The tool is on the first call and each round until the budget is spent.
+  const canSearch = state.rounds < MAX_RESEARCH_ROUNDS;
   const llmRequest = buildRequest({
     ...requirePromptContext(state),
-    tools: state.rounds < MAX_RESEARCH_ROUNDS ? [SEARCH_TOOL] : undefined,
+    tools: canSearch ? [SEARCH_TOOL] : undefined,
   });
   const reply: ChatReply = await requestCompletion(
     providers,
@@ -133,6 +134,7 @@ const researchStep = (providers: AgentProviders) => async (
   const sources = new Map(state.sources.map((source) => [source.url, source]));
   const attachments = new Set(state.attachments);
   const toolResults: ChatMessage[] = [];
+  let failures = 0;
 
   const runToolCall = async (call: ToolCall) => {
     const query = searchQueryOf(call);
@@ -142,7 +144,20 @@ const researchStep = (providers: AgentProviders) => async (
     }
 
     const url = URL.canParse(query) ? new URL(query) : null;
-    if (url && providers.asset && assetKindFromUrl(query)) {
+    const asset = url ? assetKindFromUrl(query) : null;
+    // A URL tool call should read a page, not a site index or media channel.
+    if (url && !asset) {
+      const problem = unreadableUrlReason(url.href);
+      if (problem) {
+        emitChunk(runnableConfig, {
+          type: "log",
+          event: "search.skipped",
+          fields: { reason: problem, url: url.href },
+        });
+        return `Cannot read ${url.hostname}: that is ${problem}. Pass a specific article or video URL, or search with keywords.`;
+      }
+    }
+    if (url && providers.asset && asset) {
       emitProgress(runnableConfig, "Downloading asset…");
       try {
         const assetResult = await providers.asset(url.href, runnableConfig.signal);
@@ -179,6 +194,7 @@ const researchStep = (providers: AgentProviders) => async (
       return searchResultText;
     } catch (error) {
       if (runnableConfig.signal?.aborted) throw error;
+      failures += 1;
       emitProgress(runnableConfig, "Search failed; continuing.");
       return "Search failed.";
     }
@@ -192,6 +208,17 @@ const researchStep = (providers: AgentProviders) => async (
       content: await runToolCall(toolCall),
     });
   }
+
+  emitChunk(runnableConfig, {
+    type: "log",
+    event: "research.round",
+    fields: {
+      round: state.rounds + 1,
+      calls: toolResults.length,
+      failures,
+      sources: sources.size,
+    },
+  });
 
   return {
     messages: toolResults,
@@ -241,6 +268,14 @@ const repairStep = (providers: AgentProviders) => async (
 };
 
 const streamStep = (state: GraphState, runnableConfig: LangGraphRunnableConfig) => {
+  emitChunk(runnableConfig, {
+    type: "log",
+    event: "run.research",
+    fields: {
+      rounds: state.rounds,
+      sources: state.sources.length,
+    },
+  });
   emitChunk(runnableConfig, {
     type: "meta",
     title: state.meta.title.trim() || state.fallbackTitle,

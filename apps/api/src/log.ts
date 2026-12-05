@@ -31,16 +31,39 @@ export function log(event: string, fields: LogFields = {}) {
   else console.log(`${at.slice(11, 23)} ${event} ${line(Object.fromEntries(ordered))}`.trimEnd());
 }
 
+// Status and finish reason are the fields that were missing when a provider
+// failed opaquely; carry them whenever the error exposes them.
+export const errorFields = (error: unknown): LogFields => {
+  const reason = error instanceof Error ? error.message : String(error);
+  const name = error instanceof Error ? error.name : "";
+  const status = (error as { status?: unknown })?.status;
+  const finish = (error as { finishReason?: unknown })?.finishReason;
+  return {
+    error: reason,
+    ...(name && name !== "Error" ? { errorName: name } : {}),
+    ...(typeof status === "number" ? { status } : {}),
+    ...(typeof finish === "string" ? { finish } : {}),
+  };
+};
+
 // One line whether the step worked or failed, always with how long it took.
-export async function step<T>(event: string, fields: LogFields, run: () => Promise<T>) {
+export async function step<T>(
+  event: string,
+  fields: LogFields,
+  run: () => Promise<T>,
+  describe?: (result: T) => LogFields,
+) {
   const started = Date.now();
   try {
     const stepResult = await run();
-    log(event, { ...fields, ms: Date.now() - started });
+    log(event, {
+      ...fields,
+      ms: Date.now() - started,
+      ...(describe?.(stepResult) ?? {}),
+    });
     return stepResult;
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    log(`${event}.failed`, { ...fields, ms: Date.now() - started, error: reason });
+    log(`${event}.failed`, { ...fields, ms: Date.now() - started, ...errorFields(error) });
     throw error;
   }
 }

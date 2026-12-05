@@ -1,7 +1,7 @@
 import { originKind, type Event, type Meta, type Node } from "@burrowai/types";
 import { getNode, lineageWithAssets, listStoredAssets, putNode } from "./db.ts";
 import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
-import { log, step } from "./log.ts";
+import { errorFields, log, step } from "./log.ts";
 import { buildRequest, type PromptContext } from "./prompt.ts";
 import { providersForCard } from "./provider.ts";
 import { notifyCompletion } from "./push.ts";
@@ -110,7 +110,14 @@ async function execute(run: Run, node: Node) {
       attachments: node.attachments.length,
     });
 
-    const { model: complete, search, asset } = providersForCard(run.userId, node.id);
+    const { model: complete, search, asset, summary } = providersForCard(run.userId, node.id);
+    log("run.provider", {
+      ...tags,
+      modelHost: summary.model.host,
+      modelName: summary.model.name,
+      searchHost: summary.search?.host,
+      searchName: summary.search?.name,
+    });
     const providers: AgentProviders = {
       model: async (messages, options) => {
         const at = Date.now();
@@ -128,6 +135,7 @@ async function execute(run: Run, node: Node) {
             prompt: reply.usage?.promptTokens,
             completion: reply.usage?.completionTokens,
             toolCalls: reply.toolCalls.length,
+            finish: reply.finishReason,
           });
           return reply;
         } catch (error) {
@@ -135,15 +143,23 @@ async function execute(run: Run, node: Node) {
             ...tags,
             call,
             ms: Date.now() - at,
-            error: failureReason(error),
+            ...errorFields(error),
           });
           throw error;
         }
       },
       ...(search
         ? {
-            search: (query: string, signal?: AbortSignal) =>
-              step("search.call", { ...tags, query }, () => search(query, signal)),
+            search: (query: string, signal?: AbortSignal) => {
+              const kind = URL.canParse(query) ? "url" : "query";
+              const host = kind === "url" ? new URL(query).hostname : undefined;
+              return step(
+                "search.call",
+                { ...tags, query, kind, host },
+                () => search(query, signal),
+                (text) => ({ chars: text.length }),
+              );
+            },
           }
         : {}),
       ...(asset
@@ -249,6 +265,12 @@ async function execute(run: Run, node: Node) {
       chars: answer.length,
       sources: meta.sources.length,
       followups: meta.followups.length,
+      reason:
+        typeof signal.reason === "string"
+          ? signal.reason
+          : signal.reason instanceof Error
+            ? signal.reason.message
+            : undefined,
       error: outcome.error,
     });
   }

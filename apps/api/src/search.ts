@@ -1,10 +1,31 @@
 import type { Source } from "@burrowai/types";
 import { postToProvider, type ProviderConfig, type ToolSpec } from "./llm.ts";
 
-const BUDGET_MS = Number(process.env.SEARCH_TIMEOUT_MS ?? 300_000);
+// Search is one tool call inside the run budget; cap it so a wedged provider
+// cannot eat the whole run.
+const BUDGET_MS = Number(process.env.SEARCH_TIMEOUT_MS ?? 60_000);
 const MAX_RESULTS = 5;
 const MAX_PAGES = 3;
 const URL_PATTERN = /https:\/\/[^\s<>"'`]+/g;
+
+// Host-agnostic shapes that are almost never the article the model wants.
+const INDEX_PATH =
+  /^\/(search(\/|$)|results(\/|$)|feed(\/|$)|explore(\/|$)|trending(\/|$)|home(\/|$))/i;
+const SEARCH_PARAM = /^(q|query|search|search_query|s)$/i;
+
+// A URL tool call should point at a page, not a site index or a search page.
+// This only filters what the model asks us to read; the provider still decides
+// what its own search fetches.
+export function unreadableUrlReason(raw: string): string | null {
+  const url = new URL(raw);
+  if (!["http:", "https:"].includes(url.protocol)) return "not an http(s) URL";
+  if (url.username || url.password) return "a URL with credentials";
+  if (INDEX_PATH.test(url.pathname)) return "a site index page";
+  if ([...url.searchParams.keys()].some((key) => SEARCH_PARAM.test(key))) {
+    return "a search results page";
+  }
+  return null;
+}
 
 // One dispatching tool: search, read a page, or download a verified image/PDF.
 export const SEARCH_TOOL: ToolSpec = {
@@ -12,7 +33,7 @@ export const SEARCH_TOOL: ToolSpec = {
   function: {
     name: "web_search",
     description:
-      "Search the web, read a page, or download an image/PDF. Use when agent needs up to date and changing information or needs to browse a URL. Call with one focused query or one absolute URL.",
+      "Search the web, read a page, or download an image/PDF. Use when agent needs up to date and changing information or needs to browse a URL. Call with one focused query or one absolute URL. Prefer a specific article or video URL; do not pass home, search, channel, or feed pages.",
     parameters: {
       type: "object",
       properties: {
@@ -40,7 +61,7 @@ export const searchWeb = (
       max_results: MAX_RESULTS,
       max_pages: MAX_PAGES,
     },
-    { signal, timeoutMs, retry: false },
+    { signal, timeoutMs, retry: false, timeoutMessage: "Search timed out" },
   );
 
 const trimUrl = (url: string) => {
