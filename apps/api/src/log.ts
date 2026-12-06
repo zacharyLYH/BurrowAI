@@ -38,11 +38,13 @@ export const errorFields = (error: unknown): LogFields => {
   const name = error instanceof Error ? error.name : "";
   const status = (error as { status?: unknown })?.status;
   const finish = (error as { finishReason?: unknown })?.finishReason;
+  const diagnostics = (error as { diagnostics?: unknown })?.diagnostics;
   return {
     error: reason,
     ...(name && name !== "Error" ? { errorName: name } : {}),
     ...(typeof status === "number" ? { status } : {}),
     ...(typeof finish === "string" ? { finish } : {}),
+    ...(diagnostics && typeof diagnostics === "object" ? (diagnostics as LogFields) : {}),
   };
 };
 

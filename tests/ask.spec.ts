@@ -76,6 +76,13 @@ test("failed card shows reason and retry recovers same node", async ({ page }) =
   await expect(page.locator(".react-flow__node")).toHaveCount(baseCount + 1);
 });
 
+test("an empty provider reply shows the reason on the card", async ({ page }) => {
+  await open(page);
+  const card = await ask(page, "Does zzemptyreply break?");
+  await expect(card).toHaveAttribute("data-status", "failed", { timeout: 5000 });
+  await expect(card.getByText("Failed: Model returned an empty reply")).toBeVisible();
+});
+
 test("stop keeps partial text, hides retry, and survives reload", async ({ page }) => {
   const title = `zzstop ${Date.now()}`;
   await open(page);

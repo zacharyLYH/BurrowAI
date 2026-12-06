@@ -52,4 +52,19 @@ export async function sendPush(userId: string, payload: PushPayload, endpoint?: 
 }
 
 export const notifyCompletion = (userId: string, burrowId: string, nodeId: string) =>
-  sendPush(userId, { title: "BurrowAI", body: "Your answer is ready.", burrowId, nodeId });
+  sendPush(userId, {
+    title: "BurrowAI",
+    body: "Your answer is ready.",
+    burrowId,
+    nodeId,
+    kind: "completion",
+  });
+
+export const notifyFailure = (userId: string, burrowId: string, nodeId: string) =>
+  sendPush(userId, {
+    title: "BurrowAI",
+    body: "Your answer failed. Open BurrowAI to retry.",
+    burrowId,
+    nodeId,
+    kind: "failure",
+  });

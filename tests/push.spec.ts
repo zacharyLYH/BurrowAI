@@ -149,6 +149,26 @@ test("completion sends one generic push after the answer is stored", async ({ pa
   expect(JSON.stringify(push.payload)).not.toContain("What is TCP?");
 });
 
+test("failure sends one generic push after the card is stored", async ({ page }) => {
+  const endpoint = device();
+  await subscribe(page, endpoint);
+
+  const answer = await page.request.post("/api/ask", {
+    data: { parentId: rootId, origin: { question: "Does zzfail notify?" } },
+  });
+  expect(answer.ok()).toBe(true);
+
+  const push = await waitForPush((item) => item.payload.kind === "failure");
+  expect(push.payload).toMatchObject({
+    title: "BurrowAI",
+    body: "Your answer failed. Open BurrowAI to retry.",
+    burrowId: fixtureBurrow.id,
+    kind: "failure",
+  });
+  expect(push.payload.nodeId).toBeTruthy();
+  expect(JSON.stringify(push.payload)).not.toContain("zzfail");
+});
+
 test("unsubscribing removes the device", async ({ page }) => {
   const endpoint = device();
   await subscribe(page, endpoint);

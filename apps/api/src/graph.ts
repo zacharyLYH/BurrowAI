@@ -1,7 +1,13 @@
 import { Annotation, END, START, StateGraph, type LangGraphRunnableConfig } from "@langchain/langgraph";
 import { assetKindFromUrl, parseHeader, type Meta, type Source } from "@burrowai/types";
 import type { AssetResult } from "./assets.ts";
-import { type ChatMessage, type ChatReply, type Model, type ToolCall } from "./llm.ts";
+import {
+  type ChatMessage,
+  type ChatPurpose,
+  type ChatReply,
+  type Model,
+  type ToolCall,
+} from "./llm.ts";
 import { buildRequest, type LlmRequest, type PromptContext } from "./prompt.ts";
 import { SEARCH_TOOL, searchText, unreadableUrlReason } from "./search.ts";
 import { validateAnswer } from "./validate.ts";
@@ -65,10 +71,12 @@ const requestCompletion = (
   llmRequest: LlmRequest,
   state: GraphState,
   runnableConfig: LangGraphRunnableConfig,
+  purpose: ChatPurpose,
 ) =>
   providers.model(llmRequest.messages, {
     sessionId: state.sessionId,
     signal: runnableConfig.signal,
+    purpose,
     ...(llmRequest.tools ? { tools: llmRequest.tools } : {}),
   });
 
@@ -126,6 +134,7 @@ const answerStep = (providers: AgentProviders) => async (
     { messages: isFirstTurn ? llmRequest.messages : state.messages, tools: llmRequest.tools },
     state,
     runnableConfig,
+    "answer",
   );
   // Seed the transcript once, then append only this assistant turn. A final
   // answer still lives in `answer`; only tool calls need to stay in history.
@@ -286,7 +295,7 @@ const alignStep = (providers: AgentProviders) => async (
       context: requirePromptContext(state),
       body,
     });
-    reply = await requestCompletion(providers, llmRequest, state, runnableConfig);
+    reply = await requestCompletion(providers, llmRequest, state, runnableConfig, "align");
   } catch (error) {
     if (runnableConfig.signal?.aborted) throw error;
     emitChunk(runnableConfig, {
@@ -336,7 +345,7 @@ const repairStep = (providers: AgentProviders) => async (
     answer: state.answer,
     errors: state.errors,
   });
-  const reply = await requestCompletion(providers, llmRequest, state, runnableConfig);
+  const reply = await requestCompletion(providers, llmRequest, state, runnableConfig, "repair");
   return { answer: reply.content, repairs: state.repairs + 1 };
 };
 

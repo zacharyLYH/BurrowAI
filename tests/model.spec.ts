@@ -11,6 +11,7 @@ import {
   type MockCall,
   type MockProvider,
   type MockReply,
+  type MockResult,
 } from "./mock-provider.ts";
 
 const CHAT_MODEL = "mock/chat";
@@ -149,6 +150,62 @@ test("an ask without a model fails clearly", async ({ page }) => {
   expect(done.node.status).toBe("failed");
   expect(done.node.error).toContain("Model not configured");
   expect(provider.calls).toHaveLength(0);
+});
+
+test("an empty provider reply names the shape on the failed node", async ({ page }) => {
+  await signIn(page);
+  await connect(page, "model");
+
+  const cases: { question: string; reply: MockResult; error: string }[] = [
+    {
+      question: "zzemptyreply",
+      reply: { message: { content: "" } },
+      error: "Model returned an empty reply",
+    },
+    {
+      question: "zzreasoning",
+      reply: { message: { content: "", reasoning: "thinking" } },
+      error: "Model returned reasoning but no answer text",
+    },
+    {
+      question: "zzrefusal",
+      reply: { message: { content: "", refusal: "I cannot help" } },
+      error: "Provider refused to answer",
+    },
+  ];
+
+  for (const item of cases) {
+    useReply(() => item.reply);
+    const events = await ask(page, item.question);
+    const done = events.at(-1);
+    if (done?.type !== "node.error") {
+      throw new Error(`expected an error event for ${item.question}`);
+    }
+    expect(done.node.status).toBe("failed");
+    expect(done.node.error).toBe(item.error);
+
+    // Three consecutive empty replies open the model circuit; a healthy turn
+    // resets it so the next case and the next test start closed.
+    useReply(defaultReply());
+    await ask(page, "healthy turn");
+  }
+});
+
+test("array content is read as the answer", async ({ page }) => {
+  await signIn(page);
+  await connect(page, "model");
+  useReply((call) => {
+    if (call.messages.some((message) => contentText(message.content).includes("## Alignment"))) {
+      return { content: BODY };
+    }
+    return { message: { content: [{ type: "text", text: ANSWER }] } };
+  });
+
+  const events = await ask(page);
+  const done = events.at(-1);
+  if (done?.type !== "node.done") throw new Error("expected a done event");
+  expect(done.node.status).toBe("answered");
+  expect(done.node.markdown).toContain(BODY);
 });
 
 test("the model calls web_search and answers from the raw results verbatim", async ({ page }) => {

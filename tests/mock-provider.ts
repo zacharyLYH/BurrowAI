@@ -25,6 +25,7 @@ export type MockCall = {
 export type MockResult = {
   status?: number;
   content?: string;
+  message?: Record<string, unknown>;
   raw?: string;
   delay?: number;
   toolCalls?: MockToolCall[];
@@ -165,6 +166,12 @@ const defaultReply = (latencyMs: number): MockReply => {
     if (ask.includes("Fix the previous response")) return { content: "TITLE:\n\n" };
     if (call.maxResults !== undefined) return { content: "Search results were unavailable." };
     if (ask.includes("zztimeout")) return { delay: pastDeadline() };
+    if (ask.includes("zzemptyreply")) return { message: { content: "" } };
+    if (ask.includes("zzreasoning")) return { message: { content: "", reasoning: "thinking" } };
+    if (ask.includes("zzrefusal")) return { message: { content: "", refusal: "I cannot help" } };
+    if (ask.includes("zzarray")) {
+      return { message: { content: [{ type: "text", text: answerFor(ask, isRootCall(call)) }] } };
+    }
 
     const latency = ask.includes("zzslow") || ask.includes("double per RTT") ? 1500 : latencyMs;
     // The dedicated gap call is one extra model turn after the answer.
@@ -283,7 +290,7 @@ export async function startMockProvider(
           : JSON.stringify({
               choices: [
                 {
-                  message: {
+                  message: result.message ?? {
                     content: result.content ?? "",
                     ...(result.toolCalls
                       ? { tool_calls: result.toolCalls.map((call) => ({ type: "function", ...call })) }

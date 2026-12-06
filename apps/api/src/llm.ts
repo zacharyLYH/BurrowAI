@@ -37,12 +37,54 @@ export const contentText = (content: unknown): string => {
 };
 // The two usage fields lineage size needs; omitted providers leave them absent.
 type TokenUsage = { promptTokens: number; completionTokens: number };
+export type EmptyReplyDiagnostics = {
+  contentType: "string" | "array" | "null" | "undefined" | "other";
+  textChars: number;
+  contentParts?: number;
+  partTypes?: string[];
+  contentKeys?: string[];
+  messageKeys: string[];
+  toolCalls: number;
+  reasoningChars: number;
+  refusalChars?: number;
+  prompt?: number;
+  completion?: number;
+  rawChars: number;
+};
+const contentTypeOf = (content: unknown): EmptyReplyDiagnostics["contentType"] =>
+  typeof content === "string"
+    ? "string"
+    : Array.isArray(content)
+      ? "array"
+      : content === null
+        ? "null"
+        : content === undefined
+          ? "undefined"
+          : "other";
+const partTypesOf = (content: unknown[]) =>
+  content.flatMap((part) => {
+    const type = part && typeof part === "object" ? (part as { type?: unknown }).type : undefined;
+    return typeof type === "string" ? [type] : [];
+  });
+const contentKeysOf = (content: unknown) =>
+  content && typeof content === "object" && !Array.isArray(content)
+    ? Object.keys(content as Record<string, unknown>)
+    : undefined;
+// Say what actually arrived, so an "empty" reply is diagnosable from the card
+// and the log instead of looking like a provider outage.
+const emptyReplyMessage = (diagnostics: EmptyReplyDiagnostics) => {
+  if (diagnostics.reasoningChars > 0 && diagnostics.textChars === 0)
+    return "Model returned reasoning but no answer text";
+  if (diagnostics.refusalChars) return "Provider refused to answer";
+  return "Model returned an empty reply";
+};
 export type ChatReply = {
   content: string;
   toolCalls: ToolCall[];
   usage?: TokenUsage;
   finishReason?: string;
 };
+export type ChatPurpose = "answer" | "repair" | "align" | "gap";
 type ChatOptions = {
   sessionId?: string;
   signal?: AbortSignal;
@@ -50,12 +92,13 @@ type ChatOptions = {
   timeoutMessage?: string;
   retry?: boolean;
   tools?: ToolSpec[];
+  purpose?: ChatPurpose;
 };
 
 // The agent's only view of a model; the HTTP adapter below satisfies it.
 export type Model = (
   messages: ChatMessage[],
-  options?: Pick<ChatOptions, "sessionId" | "signal" | "tools">,
+  options?: Pick<ChatOptions, "sessionId" | "signal" | "tools" | "purpose">,
 ) => Promise<ChatReply>;
 
 const MODEL_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 30_000);
@@ -88,10 +131,12 @@ export class ProviderTimeoutError extends Error {
 
 export class EmptyReplyError extends Error {
   readonly finishReason: string | undefined;
-  constructor(finishReason?: string) {
-    super("Empty response from the provider");
+  readonly diagnostics: EmptyReplyDiagnostics;
+  constructor(finishReason: string | undefined, diagnostics: EmptyReplyDiagnostics) {
+    super(emptyReplyMessage(diagnostics));
     this.name = "EmptyReplyError";
     this.finishReason = finishReason;
+    this.diagnostics = diagnostics;
   }
 }
 
@@ -120,11 +165,19 @@ export async function safeEndpoint(raw: string) {
   return url;
 }
 
+type ProviderMessage = {
+  content?: unknown;
+  tool_calls?: unknown;
+  reasoning?: unknown;
+  reasoning_content?: unknown;
+  refusal?: unknown;
+};
+
 const parseChatReply = (raw: string) => {
   try {
     const parsed = JSON.parse(raw) as {
       choices?: {
-        message?: { content?: unknown; tool_calls?: unknown };
+        message?: ProviderMessage;
         finish_reason?: unknown;
       }[];
       usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
@@ -142,7 +195,7 @@ const parseChatReply = (raw: string) => {
         : undefined;
     const finishReason =
       typeof choice?.finish_reason === "string" ? choice.finish_reason : undefined;
-    return { message, usage: measured, finishReason };
+    return { message, usage: measured, finishReason, rawChars: raw.length };
   } catch {
     throw new Error(`Unexpected provider response: ${raw.trim().slice(0, 300)}`);
   }
@@ -169,6 +222,35 @@ const toolCallsOf = (value: unknown): ToolCall[] =>
         ];
       })
     : [];
+
+const emptyReplyDiagnostics = (
+  message: ProviderMessage,
+  usage: TokenUsage | undefined,
+  rawChars: number,
+): EmptyReplyDiagnostics => {
+  const content = message.content;
+  const text = contentText(content);
+  const reasoning = [message.reasoning, message.reasoning_content]
+    .map((value) => contentText(value))
+    .filter(Boolean)
+    .join("\n");
+  const refusal = contentText(message.refusal);
+  const contentKeys = contentKeysOf(content);
+  return {
+    contentType: contentTypeOf(content),
+    textChars: text.length,
+    ...(Array.isArray(content)
+      ? { contentParts: content.length, partTypes: partTypesOf(content) }
+      : {}),
+    ...(contentKeys ? { contentKeys } : {}),
+    messageKeys: Object.keys(message),
+    toolCalls: toolCallsOf(message.tool_calls).length,
+    reasoningChars: reasoning.length,
+    ...(refusal ? { refusalChars: refusal.length } : {}),
+    ...(usage ? { prompt: usage.promptTokens, completion: usage.completionTokens } : {}),
+    rawChars,
+  };
+};
 
 // One POST path for chat and search: the caller owns the payload and shapes the
 // response; search passes its body through untouched.
@@ -246,11 +328,11 @@ export async function chatCompletion(
     },
     options,
   );
-  const { message, usage, finishReason } = parseChatReply(raw);
-  const content = typeof message.content === "string" ? message.content : "";
+  const { message, usage, finishReason, rawChars } = parseChatReply(raw);
+  const content = contentText(message.content);
   const toolCalls = toolCallsOf(message.tool_calls);
   if (!content.trim() && toolCalls.length === 0) {
-    throw new EmptyReplyError(finishReason);
+    throw new EmptyReplyError(finishReason, emptyReplyDiagnostics(message, usage, rawChars));
   }
   return {
     content,

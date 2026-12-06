@@ -96,6 +96,7 @@ export type PushPayload = {
   burrowId?: string;
   nodeId?: string;
   testId?: string;
+  kind?: "completion" | "failure";
 };
 
 export type Event = { nodeId: string } & (

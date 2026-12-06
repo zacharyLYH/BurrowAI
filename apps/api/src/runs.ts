@@ -4,7 +4,7 @@ import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
 import { errorFields, log, step } from "./log.ts";
 import { buildRequest, type PromptContext } from "./prompt.ts";
 import { providersForCard } from "./provider.ts";
-import { notifyCompletion } from "./push.ts";
+import { notifyCompletion, notifyFailure } from "./push.ts";
 
 // View-layer pacing so tokens land one at a time like a real stream.
 const TOKEN_PACE_MS = Number(process.env.TOKEN_PACE_MS ?? 18);
@@ -98,6 +98,25 @@ async function execute(run: Run, node: Node) {
     });
   };
 
+  // One terminal notification per run. A success never becomes a failure push
+  // even if something throws after the card is saved.
+  let notified = false;
+  const notify = (kind: "completion" | "failure") => {
+    if (notified) return;
+    notified = true;
+    const notification =
+      kind === "completion"
+        ? notifyCompletion(run.userId, node.burrowId, node.id)
+        : notifyFailure(run.userId, node.burrowId, node.id);
+    void notification.catch((pushError) =>
+      log("push.notify.failed", {
+        node: node.id,
+        outcome: kind,
+        error: failureReason(pushError),
+      }),
+    );
+  };
+
   try {
     // The first event carries the stored row, so the client never guesses at
     // placement, title or defaults.
@@ -130,6 +149,9 @@ async function execute(run: Run, node: Node) {
           log("model.call", {
             ...tags,
             call,
+            purpose: options?.purpose,
+            model: summary.model.name,
+            modelHost: summary.model.host,
             ms: Date.now() - at,
             tools: options?.tools?.length ?? 0,
             prompt: reply.usage?.promptTokens,
@@ -142,6 +164,9 @@ async function execute(run: Run, node: Node) {
           log("model.call.failed", {
             ...tags,
             call,
+            purpose: options?.purpose,
+            model: summary.model.name,
+            modelHost: summary.model.host,
             ms: Date.now() - at,
             ...errorFields(error),
           });
@@ -237,6 +262,7 @@ async function execute(run: Run, node: Node) {
       const reply = await providers.model(request.messages, {
         sessionId,
         signal: run.abort.signal,
+        purpose: "gap",
       });
       const gapText = reply.content.trim();
       if (!gapText) throw new Error("Empty gap explanation");
@@ -248,11 +274,10 @@ async function execute(run: Run, node: Node) {
     }
 
     finish();
-    void notifyCompletion(run.userId, node.burrowId, node.id).catch((pushError) =>
-      log("push.notify.failed", { node: node.id, error: failureReason(pushError) }),
-    );
+    notify("completion");
   } catch (cause) {
     finish(cause);
+    if (outcome.status === "failed") notify("failure");
   } finally {
     clearTimeout(timer);
     if (activeRuns.get(node.id) === run) activeRuns.delete(node.id);
