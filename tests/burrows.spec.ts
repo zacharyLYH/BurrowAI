@@ -116,11 +116,53 @@ test("a new burrow wears its root's generated title", async ({ page }) => {
   await startBurrow(page, "zztitle: how do congestion signals work?");
   await expect(cards(page).first()).toHaveAttribute("data-status", "answered", { timeout: 15000 });
 
-  // The title streams in with the root's meta and names the sidebar row.
+  // The title streams in with the root's meta and names the sidebar row and header.
   await expect(row(page, "Congestion signals")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("burrow-title")).toHaveText("Congestion signals");
   // It is stored, not just rendered locally.
   await page.reload();
   await expect(row(page, "Congestion signals")).toBeVisible();
+});
+
+test("a manual burrow rename is not overwritten by the root's title", async ({ page }) => {
+  await open(page);
+  const created = await page.request.post("/api/burrows", { data: { title: "My own name" } });
+  expect(created.status()).toBe(201);
+  const { burrow: namedBurrow } = (await created.json()) as { burrow: { id: string } };
+
+  // The root's generated title arrives after the name was already chosen.
+  const ask = await page.request.post("/api/ask", {
+    data: {
+      parentId: null,
+      burrowId: namedBurrow.id,
+      origin: { question: "zztitle: how do congestion signals work?" },
+    },
+  });
+  expect(await ask.text()).toContain('"type":"node.done"');
+
+  const stored = (await (
+    await page.request.get(`/api/burrows/${namedBurrow.id}`)
+  ).json()) as { burrow: { title: string } };
+  expect(stored.burrow.title).toBe("My own name");
+});
+
+test("a generated title that collides leaves the burrow name alone", async ({ page }) => {
+  await open(page);
+  // Another burrow already owns the generated title.
+  await page.request.patch("/api/burrows/burrow_fixture", {
+    data: { title: "Congestion signals" },
+  });
+  await page.reload();
+
+  await startBurrow(page, "zztitle: how do congestion signals work?");
+  await expect(cards(page).first()).toHaveAttribute("data-status", "answered", { timeout: 15000 });
+  // The rename was rejected, so neither the sidebar nor the row invents a name.
+  await expect(row(page, "zztitle: how do congestion signals work?")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await page.reload();
+  await expect(row(page, "zztitle: how do congestion signals work?")).toBeVisible();
 });
 
 test("the first message is a root card in the new burrow", async ({ page }) => {

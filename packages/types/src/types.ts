@@ -101,7 +101,7 @@ export type PushPayload = {
 
 export type Event = { nodeId: string } & (
   | { type: "node.pending"; node: Node }
-  | ({ type: "node.meta" } & Meta)
+  | ({ type: "node.meta"; burrowTitle?: string } & Meta)
   | { type: "node.progress"; line: string }
   | { type: "node.token"; text: string }
   | { type: "node.gap.token"; text: string }

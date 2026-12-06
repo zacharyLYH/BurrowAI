@@ -1,5 +1,12 @@
 import { originKind, type Event, type Meta, type Node } from "@burrowai/types";
-import { getNode, lineageWithAssets, listStoredAssets, patchBurrow, putNode } from "./db.ts";
+import {
+  getBurrow,
+  getNode,
+  lineageWithAssets,
+  listStoredAssets,
+  patchBurrow,
+  putNode,
+} from "./db.ts";
 import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
 import { buildRequest, type PromptContext } from "./prompt.ts";
 import { PROMPT_HASH, PROMPT_VERSION } from "./prompts.ts";
@@ -40,12 +47,16 @@ const saveCardPatch = (userId: string, node: Node, cardPatch: Partial<Node>) => 
   }
 };
 
-// A burrow takes its root's generated title; a collision leaves the old name.
-const renameBurrowToRoot = (userId: string, burrowId: string, title: string) => {
+// A new burrow wears its root's generated title. A manual rename (the stored
+// title no longer matches the card) or a collision keeps the name it has.
+const renameBurrowToRoot = (userId: string, node: Node, title: string) => {
+  const trimmed = title.trim();
+  if (!trimmed || getBurrow(userId, node.burrowId)?.burrow.title !== node.title) return null;
   try {
-    patchBurrow(userId, burrowId, { title });
+    return patchBurrow(userId, node.burrowId, { title: trimmed })?.title ?? null;
   } catch {
     // Titles are unique per owner; an automatic rename never fails a run.
+    return null;
   }
 };
 
@@ -221,11 +232,16 @@ async function execute(run: Run, node: Node) {
           attachments: chunk.attachments,
           ...(ctxTokens !== undefined ? { ctxTokens } : {}),
         };
-        // The root names its burrow; later card renames never rename it.
-        if (!node.parentId && meta.title.trim()) {
-          renameBurrowToRoot(run.userId, node.burrowId, meta.title.trim());
-        }
-        await broadcast(run, { nodeId: node.id, type: "node.meta", ...meta });
+        // The root names its burrow; the client hears only about a name that stuck.
+        const burrowTitle = !node.parentId
+          ? renameBurrowToRoot(run.userId, node, meta.title)
+          : null;
+        await broadcast(run, {
+          nodeId: node.id,
+          type: "node.meta",
+          ...meta,
+          ...(burrowTitle ? { burrowTitle } : {}),
+        });
       } else if (chunk.type === "progress") {
         trace.event("run.progress", { line: chunk.line });
         await broadcast(run, { nodeId: node.id, type: "node.progress", line: chunk.line });
