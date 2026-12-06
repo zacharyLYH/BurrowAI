@@ -10,8 +10,8 @@ import {
   type StoredAsset,
 } from "../db.ts";
 import { cancelRun } from "../runs.ts";
-import { log } from "../log.ts";
 import { streamNode } from "../stream.ts";
+import { trace } from "../trace.ts";
 import { parseAssetUrl, parseNodePatch } from "../validation.ts";
 
 export const nodeRoutes = new Hono<AuthEnv>();
@@ -65,47 +65,43 @@ nodeRoutes.patch("/:id", async (c) => {
     : c.json({ error: "node not found" }, 404);
 });
 
-nodeRoutes.delete("/:id", (c) => {
+nodeRoutes.delete("/:id", async (c) => {
   const userId = c.get("userId");
   const nodeId = c.req.param("id");
-  const deletedCardIds = deleteBranch(userId, nodeId);
+  const deletedCardIds = await trace.traced(
+    "node.delete",
+    { node: nodeId },
+    async () => deleteBranch(userId, nodeId),
+    (ids) => ({ branch: ids?.length ?? 0 }),
+  );
   if (!deletedCardIds) return c.json({ error: "node not found" }, 404);
   for (const deletedCardId of deletedCardIds) cancelRun(userId, deletedCardId);
-  log("node.delete", {
-    email: c.get("email"),
-    node: nodeId,
-    branch: deletedCardIds.length,
-  });
   return c.json({ ids: deletedCardIds });
 });
 
-nodeRoutes.post("/:id/restore", (c) => {
+nodeRoutes.post("/:id/restore", async (c) => {
   const nodeId = c.req.param("id");
-  const restoreResult = restoreBranch(c.get("userId"), nodeId);
+  const restoreResult = await trace.traced(
+    "node.restore",
+    { node: nodeId },
+    async () => restoreBranch(c.get("userId"), nodeId),
+    (result) => ("error" in result ? { error: result.error } : { branch: result.ids.length }),
+  );
   if ("error" in restoreResult) {
     return c.json(
       { error: restoreResult.error },
       restoreResult.error === "root exists" ? 409 : 404,
     );
   }
-  const restoredCardIds = restoreResult.ids;
-  if (restoredCardIds.length) {
-    log("node.restore", {
-      email: c.get("email"),
-      node: nodeId,
-      branch: restoredCardIds.length,
-    });
-  }
-  return c.json({ ids: restoredCardIds });
+  return c.json({ ids: restoreResult.ids });
 });
 
 nodeRoutes.get("/:id/stream", streamNode);
 
-nodeRoutes.post("/:id/cancel", (c) => {
+nodeRoutes.post("/:id/cancel", async (c) => {
   const userId = c.get("userId");
   const nodeId = c.req.param("id");
   if (!getNode(userId, nodeId)) return c.json({ error: "node not found" }, 404);
-  cancelRun(userId, nodeId);
-  log("node.cancel", { email: c.get("email"), node: nodeId });
+  await trace.traced("node.cancel", { node: nodeId }, async () => cancelRun(userId, nodeId));
   return c.json({ ok: true });
 });

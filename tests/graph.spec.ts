@@ -1,8 +1,27 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
 import { buildGraph, type AgentProviders, type GraphChunk } from "../apps/api/src/graph.ts";
 import { contentText, type ChatMessage, type ChatReply, type Model, type ToolSpec } from "../apps/api/src/llm.ts";
 import { sourcesFromMarkdown, unreadableUrlReason } from "../apps/api/src/search.ts";
+import { trace } from "../apps/api/src/trace.ts";
+import { resetTraceStore } from "../apps/api/src/trace-store.ts";
 import { validateAnswer } from "../apps/api/src/validate.ts";
+
+const traceDir = mkdtempSync(join(tmpdir(), "burrowai-graph-"));
+const tracePath = join(traceDir, "burrowai.db");
+process.env.TRACE_DB_PATH = tracePath;
+process.env.TRACE_STDOUT = "0";
+resetTraceStore();
+
+test.afterAll(() => {
+  resetTraceStore();
+  delete process.env.TRACE_DB_PATH;
+  delete process.env.TRACE_STDOUT;
+  rmSync(traceDir, { recursive: true, force: true });
+});
 
 const ANSWER = [
   "TITLE: Additive increase",
@@ -62,13 +81,35 @@ async function run(providers: AgentProviders, input = "What is additive increase
     ancestors: lineage ? [{ origin: { question: "Parent question" }, markdown: lineage }] : [],
     current: { origin: { question: input }, markdown: "" },
   };
-  const events = await buildGraph(providers).stream(
-    { context, fallbackTitle: input, sessionId: "session_1" },
-    { streamMode: "custom" },
-  );
-  for await (const chunk of events) chunks.push(chunk as GraphChunk);
+  await trace.run({ name: "answer", trigger: "ask" }, async () => {
+    const events = await buildGraph(providers).stream(
+      { context, fallbackTitle: input, sessionId: "session_1" },
+      { streamMode: "custom" },
+    );
+    for await (const chunk of events) chunks.push(chunk as GraphChunk);
+  });
   return chunks;
 }
+
+type StoredEvent = { name: string; at: number; attrs: Record<string, unknown> };
+
+const lastEvents = (): StoredEvent[] => {
+  const db = new DatabaseSync(tracePath);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    const run = db
+      .prepare("SELECT trace_id, events_json FROM traces ORDER BY started_at DESC, rowid DESC LIMIT 1")
+      .get() as { trace_id: string; events_json: string };
+    const spans = db
+      .prepare("SELECT events_json FROM spans WHERE trace_id = ?")
+      .all(run.trace_id) as { events_json: string }[];
+    return [run.events_json, ...spans.map((span) => span.events_json)].flatMap(
+      (events) => JSON.parse(events) as StoredEvent[],
+    );
+  } finally {
+    db.close();
+  }
+};
 
 const progress = (chunks: GraphChunk[]) =>
   chunks.flatMap((chunk) => (chunk.type === "progress" ? [chunk.line] : []));
@@ -194,10 +235,10 @@ test("an index URL is skipped without calling search", async () => {
   const chunks = await run(providers);
 
   expect(seen).toEqual([]);
-  expect(chunks).toContainEqual({
-    type: "log",
-    event: "search.skipped",
-    fields: {
+  expect(lastEvents()).toContainEqual({
+    name: "search.skipped",
+    at: expect.any(Number),
+    attrs: {
       reason: "a site index page",
       url: "https://example.com/search?q=irrelevant",
     },
@@ -249,12 +290,12 @@ test("a tool call with no search provider is logged, not silently dropped", asyn
   const { turns, providers } = script({
     replies: [searchCall("additive increase"), reply(ANSWER)],
   });
-  const chunks = await run(providers);
+  await run(providers);
 
-  expect(chunks).toContainEqual({
-    type: "log",
-    event: "search.skipped",
-    fields: { reason: "no provider", query: "additive increase" },
+  expect(lastEvents()).toContainEqual({
+    name: "search.skipped",
+    at: expect.any(Number),
+    attrs: { reason: "no provider", query: "additive increase" },
   });
   expect(turns[1].messages.at(-1)).toEqual({
     role: "tool",
@@ -375,10 +416,10 @@ test("a failed alignment keeps the pre-align draft", async () => {
 
   expect(turns).toHaveLength(1);
   expect(tokens(chunks)).toBe(BODY);
-  expect(chunks).toContainEqual({
-    type: "log",
-    event: "align.failed",
-    fields: { error: "empty reply" },
+  expect(lastEvents()).toContainEqual({
+    name: "align.failed",
+    at: expect.any(Number),
+    attrs: { error: "empty reply" },
   });
 });
 
@@ -390,10 +431,10 @@ test("alignment that changes the links is ignored", async () => {
   const chunks = await run(providers);
 
   expect(tokens(chunks)).toBe(BODY);
-  expect(chunks).toContainEqual({
-    type: "log",
-    event: "align.rejected",
-    fields: { errors: ["Alignment changed the URLs"] },
+  expect(lastEvents()).toContainEqual({
+    name: "align.rejected",
+    at: expect.any(Number),
+    attrs: { errors: ["Alignment changed the URLs"] },
   });
 });
 

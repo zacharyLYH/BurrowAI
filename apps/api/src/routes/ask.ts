@@ -3,7 +3,6 @@ import type { Context } from "hono";
 import {
   MAX_UPLOAD_FILES,
   NODE_STEP,
-  originKind,
   titleFromOrigin,
   type Coords,
   type Node,
@@ -12,7 +11,6 @@ import { uploadAsset, uploadProblem, type UploadFile } from "../assets.ts";
 import type { AuthEnv } from "../auth.ts";
 import { getBurrow, getNode, hasRoot, putNode } from "../db.ts";
 import { startRun } from "../runs.ts";
-import { log } from "../log.ts";
 import { relay } from "../stream.ts";
 import { parseAsk, trimmedText } from "../validation.ts";
 
@@ -128,16 +126,6 @@ export async function ask(c: Context<AuthEnv>) {
     .find((rejectionReason) => rejectionReason !== null);
   if (rejectedUploadReason) return c.json({ error: rejectedUploadReason }, 400);
 
-  log(existingCard ? "ask.retry" : "ask.new", {
-    email: c.get("email"),
-    burrow: burrowId,
-    node: cardId,
-    parent: parentId ?? "root",
-    kind: originKind(origin),
-    prediction: Boolean(prediction),
-    files: files.length,
-  });
-
   const newCard: Node = {
     id: cardId,
     burrowId,
@@ -170,5 +158,10 @@ export async function ask(c: Context<AuthEnv>) {
     putNode(userId, newCard);
   }
 
-  return relay(c, userId, startRun(userId, c.get("email"), newCard), newCard.id);
+  return relay(
+    c,
+    userId,
+    startRun(userId, c.get("email"), newCard, existingCard ? "retry" : "ask"),
+    newCard.id,
+  );
 }

@@ -29,6 +29,7 @@ export default defineConfig({
         TOKEN_PACE_MS: "20",
         RUN_TIMEOUT_MS: process.env.RUN_TIMEOUT_MS ?? "20000",
         ALLOW_PRIVATE_PROVIDERS: "1",
+        TRACE_STDOUT: "0",
         LLM_TIMEOUT_MS: process.env.LLM_TIMEOUT_MS ?? "10000",
         PUSH_RELAY,
         ...smtpEnv,

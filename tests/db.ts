@@ -25,6 +25,7 @@ function settle(db: DatabaseSync) {
 
 export function resetDemoBurrow() {
   const db = new DatabaseSync(TEST_DB_PATH);
+  db.exec("PRAGMA busy_timeout = 5000");
   settle(db);
   db.exec("PRAGMA foreign_keys = ON");
   db.prepare("DELETE FROM users WHERE id != ?").run(fixtureBurrow.userId);
@@ -123,3 +124,51 @@ export function readViewport() {
   );
   return JSON.parse(row?.viewport ?? "{}") as { x: number; y: number; zoom: number };
 }
+
+type TraceRow = {
+  trace_id: string;
+  parent_trace_id: string | null;
+  link_kind: string | null;
+  node_id: string | null;
+  trigger: string;
+  name: string;
+  status: string;
+  attrs_json: string;
+  events_json: string;
+  error_json: string | null;
+};
+
+type SpanRow = {
+  trace_id: string;
+  span_id: string;
+  parent_span_id: string | null;
+  name: string;
+  kind: string;
+  status: string;
+  attrs_json: string;
+  events_json: string;
+  error_json: string | null;
+};
+
+const readAll = <T>(sql: string, params: (string | number)[], dbPath = TEST_DB_PATH) => {
+  const db = new DatabaseSync(dbPath);
+  try {
+    return db.prepare(sql).all(...params) as T[];
+  } finally {
+    db.close();
+  }
+};
+
+// A spawned API writes its own DATA_DIR, so the path is overridable.
+export const readTraces = (nodeId: string, dbPath = TEST_DB_PATH) =>
+  readAll<TraceRow>(
+    "SELECT * FROM traces WHERE node_id = ? ORDER BY started_at, rowid",
+    [nodeId],
+    dbPath,
+  );
+
+export const readSpans = (traceId: string) =>
+  readAll<SpanRow>(
+    "SELECT * FROM spans WHERE trace_id = ? ORDER BY started_at, rowid",
+    [traceId],
+  );

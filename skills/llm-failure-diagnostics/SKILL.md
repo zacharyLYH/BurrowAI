@@ -129,12 +129,13 @@ console.log(db.prepare(
 ## Code map
 
 - `apps/api/src/llm.ts`: parsing, `EmptyReplyError`, diagnostics, retry.
-- `apps/api/src/runs.ts`: model-call logs, terminal notify, gap.
+- `apps/api/src/runs.ts`: run trace attrs, terminal notify, gap.
 - `apps/api/src/graph.ts`: `purpose`, validate/repair/align flow.
-- `apps/api/src/log.ts`: `errorFields`, JSON/text output.
+- `apps/api/src/trace.ts`, `trace-store.ts`: span capture and storage; read them
+  with the `trace-query` skill.
 - `apps/api/src/push.ts`: completion/failure payloads.
 - `tests/mock-provider.ts`, `tests/mock-push.ts`: local repro and push assertions.
 
 ## Rule
 
-If the logs do not answer the question, add shape logging (never content) and reproduce. Never write a postmortem that says "provider anomaly" without `contentType`, `reasoningChars`, and usage evidence.
+If the trace does not answer the question, add shape attrs or events (never content) and reproduce. Never write a postmortem that says "provider anomaly" without `contentType`, `reasoningChars`, and usage evidence.

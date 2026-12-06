@@ -10,14 +10,13 @@ import {
 } from "./llm.ts";
 import { buildRequest, type LlmRequest, type PromptContext } from "./prompt.ts";
 import { SEARCH_TOOL, searchText, unreadableUrlReason } from "./search.ts";
+import { trace } from "./trace.ts";
 import { validateAnswer } from "./validate.ts";
 
 export type GraphChunk =
   | ({ type: "meta" } & Meta)
   | { type: "progress"; line: string }
-  | { type: "token"; text: string }
-  // Debugging only: lands in the server log, never in the card.
-  | { type: "log"; event: string; fields?: Record<string, unknown> };
+  | { type: "token"; text: string };
 
 export type AgentProviders = {
   model: Model;
@@ -167,7 +166,7 @@ const researchStep = (providers: AgentProviders) => async (
   const runToolCall = async (call: ToolCall) => {
     const query = searchQueryOf(call);
     if (!query) {
-      emitChunk(runnableConfig, { type: "log", event: "search.skipped", fields: { reason: "empty query" } });
+      trace.event("search.skipped", { reason: "empty query" });
       return "Search failed: the query was empty.";
     }
 
@@ -177,11 +176,7 @@ const researchStep = (providers: AgentProviders) => async (
     if (url && !asset) {
       const problem = unreadableUrlReason(url.href);
       if (problem) {
-        emitChunk(runnableConfig, {
-          type: "log",
-          event: "search.skipped",
-          fields: { reason: problem, url: url.href },
-        });
+        trace.event("search.skipped", { reason: problem, url: url.href });
         return `Cannot read ${url.hostname}: that is ${problem}. Pass a specific article or video URL, or search with keywords.`;
       }
     }
@@ -209,7 +204,7 @@ const researchStep = (providers: AgentProviders) => async (
     // A missing provider is the one silent path: log it, so the run's logs show
     // the tool was requested and why nothing was fetched.
     if (!providers.search) {
-      emitChunk(runnableConfig, { type: "log", event: "search.skipped", fields: { reason: "no provider", query } });
+      trace.event("search.skipped", { reason: "no provider", query });
       return "No search provider is configured.";
     }
     emitProgress(runnableConfig, "Searching the web…");
@@ -237,15 +232,11 @@ const researchStep = (providers: AgentProviders) => async (
     });
   }
 
-  emitChunk(runnableConfig, {
-    type: "log",
-    event: "research.round",
-    fields: {
-      round: state.rounds + 1,
-      calls: toolResults.length,
-      failures,
-      sources: sources.size,
-    },
+  trace.event("research.round", {
+    round: state.rounds + 1,
+    calls: toolResults.length,
+    failures,
+    sources: sources.size,
   });
 
   return {
@@ -256,7 +247,7 @@ const researchStep = (providers: AgentProviders) => async (
   };
 };
 
-const validateStep = async (state: GraphState, runnableConfig: LangGraphRunnableConfig) => {
+const validateStep = async (state: GraphState) => {
   const validationResult = await validateAnswer(
     state.answer,
     new Set(state.sources.map((source) => source.url)),
@@ -264,7 +255,7 @@ const validateStep = async (state: GraphState, runnableConfig: LangGraphRunnable
   );
   // Why a repair fired is the only way to tune the prompt later.
   if (validationResult.errors.length) {
-    emitChunk(runnableConfig, { type: "log", event: "validate.errors", fields: { errors: validationResult.errors } });
+    trace.event("validate.errors", { errors: validationResult.errors });
   }
   // Repairs may return nothing. Keep the last header and any usable body, so a
   // failed node still shows what it knew and the original can still answer.
@@ -298,17 +289,15 @@ const alignStep = (providers: AgentProviders) => async (
     reply = await requestCompletion(providers, llmRequest, state, runnableConfig, "align");
   } catch (error) {
     if (runnableConfig.signal?.aborted) throw error;
-    emitChunk(runnableConfig, {
-      type: "log",
-      event: "align.failed",
-      fields: { error: error instanceof Error ? error.message : String(error) },
+    trace.event("align.failed", {
+      error: error instanceof Error ? error.message : String(error),
     });
     return {};
   }
 
   const aligned = reply.content.trim();
   if (!aligned) {
-    emitChunk(runnableConfig, { type: "log", event: "align.failed", fields: { error: "empty reply" } });
+    trace.event("align.failed", { error: "empty reply" });
     return {};
   }
 
@@ -322,15 +311,11 @@ const alignStep = (providers: AgentProviders) => async (
   // Delivery must not drop or invent a link.
   if (!sameUrls(body, aligned)) errors.push("Alignment changed the URLs");
   if (errors.length) {
-    emitChunk(runnableConfig, { type: "log", event: "align.rejected", fields: { errors } });
+    trace.event("align.rejected", { errors });
     return {};
   }
 
-  emitChunk(runnableConfig, {
-    type: "log",
-    event: "align.ok",
-    fields: { before: wordCount(body), after: wordCount(aligned) },
-  });
+  trace.event("align.ok", { before: wordCount(body), after: wordCount(aligned) });
   return { answer: candidate, body: aligned };
 };
 
@@ -351,14 +336,6 @@ const repairStep = (providers: AgentProviders) => async (
 
 const streamStep = (state: GraphState, runnableConfig: LangGraphRunnableConfig) => {
   emitChunk(runnableConfig, {
-    type: "log",
-    event: "run.research",
-    fields: {
-      rounds: state.rounds,
-      sources: state.sources.length,
-    },
-  });
-  emitChunk(runnableConfig, {
     type: "meta",
     title: state.meta.title.trim() || state.fallbackTitle,
     sources: state.sources.length ? state.sources : state.meta.sources,
@@ -371,6 +348,16 @@ const streamStep = (state: GraphState, runnableConfig: LangGraphRunnableConfig) 
   return {};
 };
 
+type NodeFn = (
+  state: GraphState,
+  config: LangGraphRunnableConfig,
+) => Promise<Partial<GraphState>> | Partial<GraphState>;
+
+const tracedNode = (name: string, node: NodeFn): NodeFn => (state, config) =>
+  trace.traced(`graph.${name}`, { round: state.rounds, repairs: state.repairs }, async () =>
+    node(state, config),
+  );
+
 export function buildGraph(providers: AgentProviders) {
   const afterGenerate = (state: GraphState) =>
     lastTurnToolCalls(state).length > 0 && state.rounds < MAX_RESEARCH_ROUNDS
@@ -380,12 +367,12 @@ export function buildGraph(providers: AgentProviders) {
     state.errors.length === 0 || state.repairs >= MAX_REPAIRS ? "align" : "repair";
 
   return new StateGraph(State)
-    .addNode("generate", answerStep(providers))
-    .addNode("search", researchStep(providers))
-    .addNode("validate", validateStep)
-    .addNode("repair", repairStep(providers))
-    .addNode("align", alignStep(providers))
-    .addNode("stream", streamStep)
+    .addNode("generate", tracedNode("generate", answerStep(providers)))
+    .addNode("search", tracedNode("search", researchStep(providers)))
+    .addNode("validate", tracedNode("validate", validateStep))
+    .addNode("repair", tracedNode("repair", repairStep(providers)))
+    .addNode("align", tracedNode("align", alignStep(providers)))
+    .addNode("stream", tracedNode("stream", streamStep))
     .addEdge(START, "generate")
     .addConditionalEdges("generate", afterGenerate, { search: "search", validate: "validate" })
     .addEdge("search", "generate")

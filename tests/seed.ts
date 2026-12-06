@@ -12,8 +12,10 @@ const mockKey = Buffer.from(seal(MOCK_API_KEY));
 export function seedDemo(dataDir: string) {
   mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(join(dataDir, "burrowai.db"));
+  db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA foreign_keys = ON");
   migrate(db);
+  db.exec("DELETE FROM traces");
 
   db.exec("BEGIN");
   try {

@@ -1,6 +1,6 @@
 import { devices, expect, test, type Page } from "@playwright/test";
 import { fixtureBurrow, fixtureNodes } from "./fixtures.ts";
-import { resetDemoBurrow } from "./db.ts";
+import { readSpans, readTraces, resetDemoBurrow } from "./db.ts";
 import {
   ask,
   baseCount,
@@ -49,6 +49,27 @@ test("meta lands early, tokens grow, and the header never leaks", async ({ page 
   // Streaming repaints the answering card only; the other cards stay untouched.
   const streamed = (await card.getAttribute("data-testid"))!.replace("card-", "");
   expect(await mutatedCards(page)).toEqual([streamed]);
+
+  // The trace is the source of truth: one ok run with the expected operation tree.
+  const [run] = readTraces(streamed);
+  expect(run).toMatchObject({ name: "answer", trigger: "ask", status: "ok" });
+  expect(JSON.parse(run.attrs_json)).toMatchObject({
+    prediction: false,
+    attachments: 0,
+    promptVersion: "1",
+    promptHash: expect.stringMatching(/^[0-9a-f]{16}$/),
+  });
+  const names = readSpans(run.trace_id).map((span) => span.name);
+  expect(names).toEqual(
+    expect.arrayContaining([
+      "model.call",
+      "model.attempt",
+      "graph.generate",
+      "graph.validate",
+      "graph.align",
+      "graph.stream",
+    ]),
+  );
 });
 
 test("progress lines show work, then clear when text streams", async ({ page }) => {
@@ -74,6 +95,18 @@ test("failed card shows reason and retry recovers same node", async ({ page }) =
   await card.locator('[data-testid^="retry-"]').click();
   await expect(card).toHaveAttribute("data-status", "answered", { timeout: 5000 });
   await expect(page.locator(".react-flow__node")).toHaveCount(baseCount + 1);
+
+  // A retry is a new trace linked to the failed one, not a rewrite of it.
+  const nodeId = (await card.getAttribute("data-testid"))!.replace("card-", "");
+  const runs = readTraces(nodeId);
+  expect(runs).toHaveLength(2);
+  expect(runs[0].status).toBe("error");
+  expect(runs[1]).toMatchObject({
+    trigger: "retry",
+    status: "ok",
+    parent_trace_id: runs[0].trace_id,
+    link_kind: "retry",
+  });
 });
 
 test("an empty provider reply shows the reason on the card", async ({ page }) => {

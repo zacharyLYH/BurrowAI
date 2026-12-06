@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import { fixtureBurrow } from "./fixtures.ts";
 import type { Node as BurrowNode } from "@burrowai/types";
 import { remoteCookie } from "./api-auth.ts";
+import { readTraces } from "./db.ts";
 import { seedDemo } from "./seed.ts";
 import { startApi, type SpawnedApi } from "./spawn-api.ts";
 
@@ -50,4 +51,9 @@ test("a run that outlives its deadline settles failed", async () => {
   const node = burrow.nodes.find((item) => item.origin.question === "Will this ever finish?");
   expect(node?.status).toBe("failed");
   expect(node?.error).toBe("Timed out");
+
+  const tracePath = join(DATA_DIR, "burrowai.db");
+  await expect.poll(() => readTraces(node!.id, tracePath)[0]?.status).toBe("timeout");
+  const [run] = readTraces(node!.id, tracePath);
+  expect(JSON.parse(run.error_json ?? "{}")).toMatchObject({ message: "Timed out" });
 });

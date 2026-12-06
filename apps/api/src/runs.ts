@@ -1,10 +1,11 @@
 import { originKind, type Event, type Meta, type Node } from "@burrowai/types";
 import { getNode, lineageWithAssets, listStoredAssets, putNode } from "./db.ts";
 import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
-import { errorFields, log, step } from "./log.ts";
 import { buildRequest, type PromptContext } from "./prompt.ts";
+import { PROMPT_HASH, PROMPT_VERSION } from "./prompts.ts";
 import { providersForCard } from "./provider.ts";
-import { notifyCompletion, notifyFailure } from "./push.ts";
+import { notify } from "./push.ts";
+import { trace, type Trace } from "./trace.ts";
 
 // View-layer pacing so tokens land one at a time like a real stream.
 const TOKEN_PACE_MS = Number(process.env.TOKEN_PACE_MS ?? 18);
@@ -20,6 +21,7 @@ export type Run = {
   abort: AbortController;
   subscribers: Set<Subscriber>;
   done: Promise<void>;
+  trace: Trace;
 };
 
 // A run lives here, not in the request, so a refresh can reattach to it.
@@ -33,12 +35,8 @@ const saveCardPatch = (userId: string, node: Node, cardPatch: Partial<Node>) => 
     putNode(userId, { ...node, ...cardPatch, updatedAt: Date.now() });
   } catch (saveError) {
     // A burrow deleted mid-run is the expected case; anything else would lose
-    // the whole answer, so it must not vanish without a line in the log.
-    log("run.save.failed", {
-      user: userId,
-      node: node.id,
-      error: failureReason(saveError),
-    });
+    // the whole answer, so it must not vanish without a trace event.
+    trace.event("run.save.failed", { error: failureReason(saveError) });
   }
 };
 
@@ -47,8 +45,6 @@ async function broadcast(run: Run, event: Event) {
 }
 
 async function execute(run: Run, node: Node) {
-  const started = Date.now();
-  const tags = { email: run.email, burrow: node.burrowId, node: node.id };
   const { signal } = run.abort;
   const timer = setTimeout(() => run.abort.abort("timeout"), RUN_TIMEOUT_MS);
   let meta: Meta = {
@@ -101,86 +97,58 @@ async function execute(run: Run, node: Node) {
   // One terminal notification per run. A success never becomes a failure push
   // even if something throws after the card is saved.
   let notified = false;
-  const notify = (kind: "completion" | "failure") => {
+  const announce = (kind: "completion" | "failure") => {
     if (notified) return;
     notified = true;
-    const notification =
-      kind === "completion"
-        ? notifyCompletion(run.userId, node.burrowId, node.id)
-        : notifyFailure(run.userId, node.burrowId, node.id);
-    void notification.catch((pushError) =>
-      log("push.notify.failed", {
-        node: node.id,
-        outcome: kind,
-        error: failureReason(pushError),
-      }),
-    );
+    void notify(kind, run.userId, node.burrowId, node.id).catch(() => undefined);
   };
 
   try {
     // The first event carries the stored row, so the client never guesses at
     // placement, title or defaults.
     await broadcast(run, { nodeId: node.id, type: "node.pending", node });
-    log("run.start", {
-      ...tags,
-      parent: node.parentId ?? "root",
-      kind: originKind(node.origin),
-      prediction: Boolean(node.prediction),
-      attachments: node.attachments.length,
-    });
 
     const { model: complete, search, asset, summary } = providersForCard(run.userId, node.id);
-    log("run.provider", {
-      ...tags,
+    run.trace.set({
+      model: summary.model.name,
       modelHost: summary.model.host,
-      modelName: summary.model.name,
-      searchHost: summary.search?.host,
-      searchName: summary.search?.name,
+      promptVersion: PROMPT_VERSION,
+      promptHash: PROMPT_HASH,
+      searchHost: summary.search?.host ?? null,
+      searchName: summary.search?.name ?? null,
     });
     const providers: AgentProviders = {
       model: async (messages, options) => {
-        const at = Date.now();
         const call = ++calls;
-        try {
-          const reply = await complete(messages, options);
-          // First prompt is the full lineage; the last call before meta is the answer.
-          if (call === 1) promptTokens = reply.usage?.promptTokens;
-          completionTokens = reply.usage?.completionTokens;
-          log("model.call", {
-            ...tags,
-            call,
-            purpose: options?.purpose,
+        const reply = await trace.traced(
+          "model.call",
+          {
+            purpose: options?.purpose ?? "answer",
             model: summary.model.name,
-            modelHost: summary.model.host,
-            ms: Date.now() - at,
+            host: summary.model.host,
             tools: options?.tools?.length ?? 0,
-            prompt: reply.usage?.promptTokens,
-            completion: reply.usage?.completionTokens,
-            toolCalls: reply.toolCalls.length,
-            finish: reply.finishReason,
-          });
-          return reply;
-        } catch (error) {
-          log("model.call.failed", {
-            ...tags,
-            call,
-            purpose: options?.purpose,
-            model: summary.model.name,
-            modelHost: summary.model.host,
-            ms: Date.now() - at,
-            ...errorFields(error),
-          });
-          throw error;
-        }
+          },
+          () => complete(messages, options),
+          (value) => ({
+            finish: value.finishReason ?? null,
+            prompt: value.usage?.promptTokens ?? null,
+            completion: value.usage?.completionTokens ?? null,
+            toolCalls: value.toolCalls.length,
+          }),
+        );
+        // First prompt is the full lineage; the last call before meta is the answer.
+        if (call === 1) promptTokens = reply.usage?.promptTokens;
+        completionTokens = reply.usage?.completionTokens;
+        return reply;
       },
       ...(search
         ? {
             search: (query: string, signal?: AbortSignal) => {
               const kind = URL.canParse(query) ? "url" : "query";
               const host = kind === "url" ? new URL(query).hostname : undefined;
-              return step(
+              return trace.traced(
                 "search.call",
-                { ...tags, query, kind, host },
+                { query, kind, host: host ?? null },
                 () => search(query, signal),
                 (text) => ({ chars: text.length }),
               );
@@ -190,7 +158,15 @@ async function execute(run: Run, node: Node) {
       ...(asset
         ? {
             asset: (url: string, signal?: AbortSignal) =>
-              step("asset.fetch", { ...tags, url }, () => asset(url, signal)),
+              trace.traced(
+                "asset.fetch",
+                { url },
+                () => asset(url, signal),
+                (result) =>
+                  result.ok
+                    ? { kind: result.asset.kind, bytes: result.asset.size }
+                    : { fallback: result.fallback, reason: result.reason },
+              ),
           }
         : {}),
     };
@@ -238,10 +214,8 @@ async function execute(run: Run, node: Node) {
         };
         await broadcast(run, { nodeId: node.id, type: "node.meta", ...meta });
       } else if (chunk.type === "progress") {
-        log("run.progress", { ...tags, line: chunk.line });
+        trace.event("run.progress", { line: chunk.line });
         await broadcast(run, { nodeId: node.id, type: "node.progress", line: chunk.line });
-      } else if (chunk.type === "log") {
-        log(chunk.event, { ...tags, ...chunk.fields });
       } else {
         answer += chunk.text;
         await emitPaced({ nodeId: node.id, type: "node.token", text: chunk.text });
@@ -274,34 +248,39 @@ async function execute(run: Run, node: Node) {
     }
 
     finish();
-    notify("completion");
+    announce("completion");
   } catch (cause) {
     finish(cause);
-    if (outcome.status === "failed") notify("failure");
+    if (outcome.status === "failed") announce("failure");
   } finally {
     clearTimeout(timer);
     if (activeRuns.get(node.id) === run) activeRuns.delete(node.id);
-    log("run.done", {
-      ...tags,
-      status: outcome.status,
-      ms: Date.now() - started,
+    const reason = signal.reason;
+    const status =
+      outcome.status === "answered"
+        ? "ok"
+        : outcome.status === "stopped"
+          ? "cancelled"
+          : reason === "timeout"
+            ? "timeout"
+            : "error";
+    run.trace.set({
       calls,
-      ctx: ctxTokens,
+      ctx: ctxTokens ?? null,
       chars: answer.length,
       sources: meta.sources.length,
       followups: meta.followups.length,
-      reason:
-        typeof signal.reason === "string"
-          ? signal.reason
-          : signal.reason instanceof Error
-            ? signal.reason.message
-            : undefined,
-      error: outcome.error,
     });
+    run.trace.finish(status, outcome.error || undefined);
   }
 }
 
-export function startRun(userId: string, email: string, node: Node): Run {
+export function startRun(
+  userId: string,
+  email: string,
+  node: Node,
+  trigger: "ask" | "retry" = "ask",
+): Run {
   const run: Run = {
     userId,
     email,
@@ -310,10 +289,30 @@ export function startRun(userId: string, email: string, node: Node): Run {
     abort: new AbortController(),
     subscribers: new Set(),
     done: Promise.resolve(),
+    trace: trace.current(),
   };
   activeRuns.set(node.id, run);
-  // Let the starter subscribe before the first event is emitted.
-  run.done = Promise.resolve().then(() => execute(run, node));
+  run.done = trace.run(
+    {
+      name: "answer",
+      trigger,
+      email,
+      burrowId: node.burrowId,
+      nodeId: node.id,
+      attrs: {
+        parentId: node.parentId ?? "root",
+        origin: originKind(node.origin),
+        prediction: Boolean(node.prediction),
+        attachments: node.attachments.length,
+      },
+    },
+    async (runTrace) => {
+      run.trace = runTrace;
+      // Let the starter subscribe before the first event is emitted.
+      await Promise.resolve();
+      await execute(run, node);
+    },
+  );
   return run;
 }
 

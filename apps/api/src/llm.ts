@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { CircuitOpenError } from "./circuit-breaker.ts";
+import { trace } from "./trace.ts";
 
 export type ProviderConfig = { baseUrl: string; model: string; apiKey: string };
 export type ToolSpec = {
@@ -276,40 +277,48 @@ export async function postToProvider(
       ? AbortSignal.any([options.signal, AbortSignal.timeout(timeout)])
       : AbortSignal.timeout(timeout);
 
-    let response: Response;
     try {
-      response = await fetch(target, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${config.apiKey}`,
-          "user-agent": PROVIDER_APP_NAME,
-          "x-title": PROVIDER_APP_NAME,
-          ...(referer ? { "http-referer": referer } : {}),
-          ...(options.sessionId ? { "x-session-id": options.sessionId } : {}),
+      const result = await trace.traced(
+        "model.attempt",
+        { attempt: attempt + 1 },
+        async () => {
+          const response = await fetch(target, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${config.apiKey}`,
+              "user-agent": PROVIDER_APP_NAME,
+              "x-title": PROVIDER_APP_NAME,
+              ...(referer ? { "http-referer": referer } : {}),
+              ...(options.sessionId ? { "x-session-id": options.sessionId } : {}),
+            },
+            body: requestBody,
+            signal,
+            redirect: "error",
+          });
+          const responseText = await response.text();
+          if (!response.ok) throw new ProviderHttpError(response.status, responseText);
+          return { responseText, status: response.status };
         },
-        body: requestBody,
-        signal,
-        redirect: "error",
-      });
+        ({ responseText, status }) => ({ httpStatus: status, chars: responseText.length }),
+      );
+      return result.responseText;
     } catch (error) {
       // A caller cancellation is not evidence that the provider is unhealthy.
       // Preserve AbortError so the circuit breaker can ignore it.
       if (options.signal?.aborted) {
         throw new DOMException("The operation was aborted", "AbortError");
       }
-      if (canRetry && !isAbortError(error)) continue;
-      throw isAbortError(error)
-        ? new ProviderTimeoutError(options.timeoutMessage)
-        : error;
+      const status = error instanceof ProviderHttpError ? error.status : undefined;
+      if (canRetry && (status ? RETRYABLE_STATUSES.has(status) : !isAbortError(error))) {
+        trace.event("model.retry", {
+          attempt: attempt + 1,
+          reason: status ? `HTTP ${status}` : error instanceof Error ? error.message : String(error),
+        });
+        continue;
+      }
+      throw isAbortError(error) ? new ProviderTimeoutError(options.timeoutMessage) : error;
     }
-
-    const responseText = await response.text();
-    if (!response.ok) {
-      if (canRetry && RETRYABLE_STATUSES.has(response.status)) continue;
-      throw new ProviderHttpError(response.status, responseText);
-    }
-    return responseText;
   }
 }
 

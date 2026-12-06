@@ -6,8 +6,8 @@ import {
 import { readProviderConfigs } from "./db.ts";
 import type { AgentProviders } from "./graph.ts";
 import { chatCompletion, isProviderFailure, type ProviderConfig } from "./llm.ts";
-import { errorFields, log } from "./log.ts";
 import { searchWeb } from "./search.ts";
+import { trace } from "./trace.ts";
 
 export type ProviderSummary = {
   model: { host: string; name: string };
@@ -29,15 +29,17 @@ const breakerKey = (kind: "model" | "search", config: ProviderConfig) =>
   `${kind}:${safeHost(config.baseUrl)}:${config.model}`;
 
 const logCircuitChange = (change: CircuitStateChange) => {
-  log("circuit.state", {
-    circuit: change.name,
-    from: change.from,
-    to: change.to,
-    failures: change.failures,
-    cooldownMs: change.cooldownMs,
-    retryAt: change.openUntil,
-    ...(change.error ? errorFields(change.error) : {}),
-  });
+  trace
+    .span("circuit.state", {
+      circuit: change.name,
+      from: change.from,
+      to: change.to,
+      failures: change.failures,
+      cooldownMs: change.cooldownMs,
+      retryAt: change.openUntil ?? null,
+      error: change.error instanceof Error ? change.error.message : null,
+    })
+    .end();
 };
 
 const breakerOptions = (label: "Model" | "Search") => ({

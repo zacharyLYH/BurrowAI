@@ -49,7 +49,14 @@ export const streamNode = (c: AuthContext) => {
   const nodeId = c.req.param("id") ?? "";
   const run = getRun(userId, nodeId);
 
-  if (run) return relay(c, userId, run, nodeId);
+  if (run) {
+    const lastEventId = c.req.header("last-event-id") ?? null;
+    return run.trace.traced(
+      "stream.attach",
+      { lastEventId, reconnect: Boolean(lastEventId) },
+      async () => relay(c, userId, run, nodeId),
+    );
+  }
 
   const stored = getNode(userId, nodeId);
   if (!stored) return c.json({ error: "node not found" }, 404);

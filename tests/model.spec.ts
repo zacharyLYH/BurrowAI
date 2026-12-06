@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { parseEvents, type Node as BurrowNode } from "@burrowai/types";
 import { contentText } from "../apps/api/src/llm.ts";
 import { SYSTEM_PROMPT } from "../apps/api/src/prompts.ts";
-import { clearProviders, readProviderRow, resetDemoBurrow } from "./db.ts";
+import { clearProviders, readProviderRow, readTraces, resetDemoBurrow } from "./db.ts";
 import { burrowNodes, open, signIn } from "./helpers.ts";
 import {
   pastDeadline,
@@ -397,6 +397,10 @@ test("stop settles a running node stopped", async ({ page }) => {
   const done = events.at(-1);
   if (done?.type !== "node.error") throw new Error("expected a terminal event");
   expect(done.node.status).toBe("stopped");
+
+  // A stop is a cancelled trace, not an error.
+  const stoppedId = pending.id;
+  await expect.poll(() => readTraces(stoppedId)[0]?.status).toBe("cancelled");
 });
 
 test("a long branch keeps every root-to-leaf ancestor in the prompt", async ({ page }) => {

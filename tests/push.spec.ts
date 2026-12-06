@@ -9,7 +9,7 @@ import {
   viewportMatrix,
 } from "./helpers.ts";
 import { clearPushEvents, pushEvents, waitForPush } from "./mock-push.ts";
-import { resetDemoBurrow } from "./db.ts";
+import { readSpans, readTraces, resetDemoBurrow } from "./db.ts";
 
 const device = () => `https://push.test/${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
@@ -147,6 +147,13 @@ test("completion sends one generic push after the answer is stored", async ({ pa
   });
   expect(push.payload.nodeId).toBeTruthy();
   expect(JSON.stringify(push.payload)).not.toContain("What is TCP?");
+
+  // The push is a traced operation on the run, not a silent side effect.
+  const notify = () =>
+    readSpans(readTraces(push.payload.nodeId as string)[0]?.trace_id ?? "").find(
+      (span) => span.name === "push.notify",
+    );
+  await expect.poll(async () => JSON.parse(notify()?.attrs_json ?? "{}").kind).toBe("completion");
 });
 
 test("failure sends one generic push after the card is stored", async ({ page }) => {

@@ -94,8 +94,12 @@ test("a real long-press selection opens the ask step, not the popover", async ({
     gestureSourceType: "touch",
   });
 
-  const passage = await page.evaluate(() => window.getSelection()?.toString().trim() ?? "");
-  expect(passage.length).toBeGreaterThan(0);
+  // Blink commits the native word selection asynchronously after the gesture,
+  // so read it once it exists instead of racing the gesture dispatch.
+  const readPassage = () =>
+    page.evaluate(() => window.getSelection()?.toString().trim() ?? "");
+  await expect.poll(readPassage).not.toBe("");
+  const passage = await readPassage();
 
   const pill = page.getByTestId("selection-ask");
   await expect(pill).toBeVisible();
