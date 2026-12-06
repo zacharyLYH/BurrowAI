@@ -128,7 +128,10 @@ const isRootCall = (call: MockCall) =>
   );
 
 const answerFor = (ask: string, isRoot = false) => {
-  const title = titleFromAsk(ask) || "Untitled";
+  // zztitle proves the burrow follows the model's title, not the question.
+  const title = ask.includes("zztitle")
+    ? "Congestion signals"
+    : titleFromAsk(ask) || "Untitled";
   if (ask.includes("zzempty")) return [...header(title), ""].join("\n");
   if (ask.includes("zzmd") || ask.includes("diagram and math")) {
     return [...header(title), "FOLLOWUPS: Why probe? | When back off?", "", RICH_BODY].join("\n");

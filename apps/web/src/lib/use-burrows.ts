@@ -54,6 +54,14 @@ export function useBurrows() {
     return createOutcome;
   };
 
+  // The server renamed the burrow after its root title streamed in.
+  const retitle = (id: string, title: string) =>
+    setBurrows((previousBurrows) =>
+      previousBurrows.map((listedBurrow) =>
+        listedBurrow.id === id ? { ...listedBurrow, title } : listedBurrow,
+      ),
+    );
+
   // A rejected rename keeps the stored title, so the sidebar never lies.
   const rename = async (id: string, title: string): Promise<string | null> => {
     const renameOutcome = await writeBurrow(`/burrows/${id}`, "PATCH", { title });
@@ -80,5 +88,5 @@ export function useBurrows() {
     void loadBurrows();
   }, [loadBurrows]);
 
-  return { burrows, loading, loadError, reload: loadBurrows, create, rename, remove };
+  return { burrows, loading, loadError, reload: loadBurrows, create, rename, retitle, remove };
 }

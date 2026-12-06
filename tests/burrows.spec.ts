@@ -111,6 +111,18 @@ test("reopening the new burrow dialog starts without the last error", async ({ p
   await expect(page.getByTestId("new-burrow-error")).toHaveCount(0);
 });
 
+test("a new burrow wears its root's generated title", async ({ page }) => {
+  await open(page);
+  await startBurrow(page, "zztitle: how do congestion signals work?");
+  await expect(cards(page).first()).toHaveAttribute("data-status", "answered", { timeout: 15000 });
+
+  // The title streams in with the root's meta and names the sidebar row.
+  await expect(row(page, "Congestion signals")).toHaveAttribute("aria-current", "page");
+  // It is stored, not just rendered locally.
+  await page.reload();
+  await expect(row(page, "Congestion signals")).toBeVisible();
+});
+
 test("the first message is a root card in the new burrow", async ({ page }) => {
   await open(page);
   await startBurrow(page, "What is a signal?");

@@ -12,9 +12,14 @@ import { validateAnswer } from "../apps/api/src/validate.ts";
 
 const traceDir = mkdtempSync(join(tmpdir(), "burrowai-graph-"));
 const tracePath = join(traceDir, "burrowai.db");
-process.env.TRACE_DB_PATH = tracePath;
-process.env.TRACE_STDOUT = "0";
-resetTraceStore();
+
+// Selected per file, not at import: a worker spawned for another spec must not
+// inherit this temp database path.
+test.beforeAll(() => {
+  process.env.TRACE_DB_PATH = tracePath;
+  process.env.TRACE_STDOUT = "0";
+  resetTraceStore();
+});
 
 test.afterAll(() => {
   resetTraceStore();

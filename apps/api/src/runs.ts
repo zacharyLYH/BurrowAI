@@ -1,5 +1,5 @@
 import { originKind, type Event, type Meta, type Node } from "@burrowai/types";
-import { getNode, lineageWithAssets, listStoredAssets, putNode } from "./db.ts";
+import { getNode, lineageWithAssets, listStoredAssets, patchBurrow, putNode } from "./db.ts";
 import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
 import { buildRequest, type PromptContext } from "./prompt.ts";
 import { PROMPT_HASH, PROMPT_VERSION } from "./prompts.ts";
@@ -37,6 +37,15 @@ const saveCardPatch = (userId: string, node: Node, cardPatch: Partial<Node>) => 
     // A burrow deleted mid-run is the expected case; anything else would lose
     // the whole answer, so it must not vanish without a trace event.
     trace.event("run.save.failed", { error: failureReason(saveError) });
+  }
+};
+
+// A burrow takes its root's generated title; a collision leaves the old name.
+const renameBurrowToRoot = (userId: string, burrowId: string, title: string) => {
+  try {
+    patchBurrow(userId, burrowId, { title });
+  } catch {
+    // Titles are unique per owner; an automatic rename never fails a run.
   }
 };
 
@@ -212,6 +221,10 @@ async function execute(run: Run, node: Node) {
           attachments: chunk.attachments,
           ...(ctxTokens !== undefined ? { ctxTokens } : {}),
         };
+        // The root names its burrow; later card renames never rename it.
+        if (!node.parentId && meta.title.trim()) {
+          renameBurrowToRoot(run.userId, node.burrowId, meta.title.trim());
+        }
         await broadcast(run, { nodeId: node.id, type: "node.meta", ...meta });
       } else if (chunk.type === "progress") {
         trace.event("run.progress", { line: chunk.line });

@@ -25,6 +25,7 @@ export function useBurrow(
   burrowId: string,
   initialFocusId?: string | null,
   onError?: (message: string) => void,
+  onRootTitle?: (burrowId: string, title: string) => void,
 ) {
   const [nodes, setNodes] = useState<BurrowNode[]>([]);
   const [viewport, setViewport] = useState<Viewport>(DEFAULT_VIEWPORT);
@@ -36,6 +37,8 @@ export function useBurrow(
   const clearFocus = useCallback(() => setFocusId(null), []);
 
   const streamControllers = useRef(new Map<string, AbortController>());
+  // Root cards seen pending this session; the run renames the burrow at meta.
+  const rootCardIds = useRef(new Set<string>());
   const cameraSaveTimer = useRef<number | undefined>(undefined);
   const pendingCamera = useRef<Viewport | null>(null);
 
@@ -55,6 +58,7 @@ export function useBurrow(
     switch (streamEvent.type) {
       // The server sends the row it wrote, so placement and defaults live once.
       case "node.pending":
+        if (streamEvent.node.parentId === null) rootCardIds.current.add(streamEvent.node.id);
         upsertCard(streamEvent.node);
         break;
       case "node.meta":
@@ -65,6 +69,13 @@ export function useBurrow(
           attachments: streamEvent.attachments,
           ctxTokens: streamEvent.ctxTokens,
         });
+        // The root's generated title is the burrow's name in the sidebar.
+        if (
+          rootCardIds.current.has(id) ||
+          nodes.find((card) => card.id === id)?.parentId === null
+        ) {
+          onRootTitle?.(burrowId, streamEvent.title);
+        }
         break;
       case "node.progress":
         liveContent.progress(id, streamEvent.line);

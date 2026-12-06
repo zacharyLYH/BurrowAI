@@ -19,7 +19,13 @@ let cookie = "";
 
 test.beforeAll(async () => {
   seedDemo(DATA_DIR);
-  api = await startApi({ dataDir: DATA_DIR, port: PORT, env: { RUN_TIMEOUT_MS: "100" } });
+  api = await startApi({
+    dataDir: DATA_DIR,
+    port: PORT,
+    // Pin the trace database: the spec reads exactly this file, so an inherited
+    // TRACE_DB_PATH must not redirect the child's writes.
+    env: { RUN_TIMEOUT_MS: "100", TRACE_DB_PATH: join(DATA_DIR, "burrowai.db") },
+  });
 });
 
 const start = async () => {

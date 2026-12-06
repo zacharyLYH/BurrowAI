@@ -196,6 +196,7 @@ export function App({
     reload: reloadBurrowList,
     create: createBurrow,
     rename: renameBurrow,
+    retitle: retitleBurrow,
     remove: deleteBurrow,
   } = useBurrows();
   // A completion notification links its burrow and card; the link is spent
@@ -332,6 +333,7 @@ export function App({
             session={session}
             openBurrowId={selectedBurrow.id}
             burrowTitle={selectedBurrow.title}
+            onRootTitle={retitleBurrow}
             onNewBurrow={() => setNewBurrowDialogOpen(true)}
             onSignOut={onSignOut}
             shouldPromptForModel={isModelConfigured === false && !modelPromptDismissed}
@@ -357,6 +359,7 @@ function Workspace({
   session,
   openBurrowId,
   burrowTitle,
+  onRootTitle,
   onNewBurrow,
   onSignOut,
   shouldPromptForModel,
@@ -367,6 +370,7 @@ function Workspace({
   session: Session;
   openBurrowId: string;
   burrowTitle: string;
+  onRootTitle: (burrowId: string, title: string) => void;
   onNewBurrow: () => void;
   onSignOut: (noticeMessage?: string) => void;
   shouldPromptForModel: boolean;
@@ -374,8 +378,11 @@ function Workspace({
   onModelSaved: () => void;
   initialFocusCardId: string | null;
 }) {
-  const burrowState = useBurrow(openBurrowId, initialFocusCardId, (failureMessage) =>
-    toast.error(failureMessage),
+  const burrowState = useBurrow(
+    openBurrowId,
+    initialFocusCardId,
+    (failureMessage) => toast.error(failureMessage),
+    onRootTitle,
   );
   const userSettings = useSettings();
   const pushController = usePush();
