@@ -1,6 +1,8 @@
 import type { NodeAsset, Origin } from "@burrowai/types";
 import type { ChatContentPart, ChatMessage, ToolSpec } from "./llm.ts";
 import {
+  ALIGN_PROMPT,
+  ALIGN_SYSTEM_PROMPT,
   GAP_PROMPT,
   GAP_SYSTEM_PROMPT,
   PASSAGE_DIRECTIVE,
@@ -31,7 +33,8 @@ export type PromptContext = {
 export type PromptRequest =
   | ({ kind?: "answer"; tools?: ToolSpec[] } & PromptContext)
   | { kind: "repair"; context: PromptContext; answer: string; errors: string[] }
-  | { kind: "gap"; question: string; answer: string; prediction: string };
+  | { kind: "gap"; question: string; answer: string; prediction: string }
+  | { kind: "align"; context: PromptContext; body: string };
 
 export type LlmRequest = { messages: ChatMessage[]; tools?: ToolSpec[] };
 
@@ -86,9 +89,9 @@ const systemFor = (context: PromptContext) => {
   const preset = origin.preset;
   return [
     SYSTEM_PROMPT,
+    preset ? `<preset>\nApply this preset to the answer: ${preset.label} — ${preset.instruction}\n</preset>` : "",
     passage ? `<passage>\n${PASSAGE_DIRECTIVE}\n</passage>` : "",
     context.isRoot ? `<root>\n${ROOT_DIRECTIVE}\n</root>` : "",
-    preset ? `<preset>\nApply this preset to the answer: ${preset.label} — ${preset.instruction}\n</preset>` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -99,12 +102,30 @@ export function buildRequest(request: PromptRequest): LlmRequest {
   if (request.kind === "repair") {
     return {
       messages: [
-        { role: "system", content: systemFor(request.context) },
+        { role: "system", content: SYSTEM_PROMPT },
         {
           role: "user",
           content: REPAIR_PROMPT.replace("{{response}}", request.answer).replace(
             "{{errors}}",
             request.errors.join("\n"),
+          ),
+        },
+      ],
+    };
+  }
+
+  if (request.kind === "align") {
+    const { origin } = request.context.current;
+    const question =
+      origin.question.trim() || origin.selectedText?.trim() || origin.preset?.label || "";
+    return {
+      messages: [
+        { role: "system", content: ALIGN_SYSTEM_PROMPT },
+        {
+          role: "user",
+          content: ALIGN_PROMPT.replaceAll("{{question}}", () => question).replaceAll(
+            "{{body}}",
+            () => request.body,
           ),
         },
       ],

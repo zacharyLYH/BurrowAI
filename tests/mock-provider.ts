@@ -37,6 +37,8 @@ export const pastDeadline = () => Number(process.env.LLM_TIMEOUT_MS ?? 10_000) +
 export type MockProvider = {
   url: string;
   calls: MockCall[];
+  // Alignment calls are delivery pauses, not reasoning turns.
+  alignCalls: MockCall[];
   assetHits: string[];
   reset: () => void;
   setReply: (reply?: MockReply) => void;
@@ -111,6 +113,14 @@ const header = (title: string) => [
 const lastUserText = (messages: MockMessage[]) =>
   contentText(messages.filter((message) => message.role === "user").at(-1)?.content);
 
+const alignBody = (text: string) => {
+  const start = text.indexOf("<answer>\n");
+  const end = text.indexOf("\n</answer>", start + "<answer>\n".length);
+  return start === -1 || end === -1
+    ? ""
+    : text.slice(start + "<answer>\n".length, end);
+};
+
 const isRootCall = (call: MockCall) =>
   contentText(call.messages.find((message) => message.role === "system")?.content).includes(
     ROOT_DIRECTIVE,
@@ -158,7 +168,7 @@ const defaultReply = (latencyMs: number): MockReply => {
 
     const latency = ask.includes("zzslow") || ask.includes("double per RTT") ? 1500 : latencyMs;
     // The dedicated gap call is one extra model turn after the answer.
-    if (ask.includes("Compare the user's prediction")) {
+    if (ask.includes("## Gap")) {
       if (ask.includes("zzgapfail") && !failedOnce.has(key)) {
         failedOnce.add(key);
         return { status: 400, raw: "Gap model failed", delay: latency };
@@ -194,6 +204,7 @@ export async function startMockProvider(
 ): Promise<MockProvider> {
   const latency = options.latencyMs ?? Number(process.env.MOCK_LATENCY_MS ?? 500);
   const calls: MockCall[] = [];
+  const alignCalls: MockCall[] = [];
   const assetHits: string[] = [];
   const sockets = new Set<Socket>();
   let reply = defaultReply(latency);
@@ -237,6 +248,23 @@ export async function startMockProvider(
       tools: body.tools,
       maxResults: body.max_results,
     };
+    const ask = lastUserText(body.messages);
+    if (ask.includes("## Alignment")) {
+      alignCalls.push(call);
+      // Identity rewrite; graph specs exercise a real rewrite and its guard.
+      if (!response.destroyed && !response.writableEnded) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            choices: [{ message: { content: alignBody(ask) } }],
+            ...(ask.includes("zznotokens")
+              ? {}
+              : { usage: { prompt_tokens: 1200, completion_tokens: 300, total_tokens: 1500 } }),
+          }),
+        );
+      }
+      return;
+    }
     calls.push(call);
 
     const result = reply(call);
@@ -283,9 +311,11 @@ export async function startMockProvider(
   return {
     url: `http://127.0.0.1:${port}/v1`,
     calls,
+    alignCalls,
     assetHits,
     reset: () => {
       calls.length = 0;
+      alignCalls.length = 0;
       assetHits.length = 0;
     },
     setReply: (next) => {

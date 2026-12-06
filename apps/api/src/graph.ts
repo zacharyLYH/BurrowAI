@@ -1,5 +1,5 @@
 import { Annotation, END, START, StateGraph, type LangGraphRunnableConfig } from "@langchain/langgraph";
-import { assetKindFromUrl, type Meta, type Source } from "@burrowai/types";
+import { assetKindFromUrl, parseHeader, type Meta, type Source } from "@burrowai/types";
 import type { AssetResult } from "./assets.ts";
 import { type ChatMessage, type ChatReply, type Model, type ToolCall } from "./llm.ts";
 import { buildRequest, type LlmRequest, type PromptContext } from "./prompt.ts";
@@ -75,6 +75,25 @@ const requestCompletion = (
 const requirePromptContext = (state: GraphState): PromptContext => {
   if (!state.context) throw new Error("Missing prompt context");
   return state.context;
+};
+
+const URL_PATTERN = /https?:\/\/[^\s<>"'`)]+/g;
+
+const urlsOf = (text: string) =>
+  new Set((text.match(URL_PATTERN) ?? []).map((url) => url.replace(/[.,;:!?]+$/, "")));
+
+const sameUrls = (first: string, second: string) => {
+  const left = urlsOf(first);
+  const right = urlsOf(second);
+  return left.size === right.size && [...left].every((url) => right.has(url));
+};
+
+const wordCount = (text: string) => (text.match(/\S+/g) ?? []).length;
+
+// The header is delivery-neutral; only the body is rewritten.
+const splitAnswer = (answer: string) => {
+  const { body } = parseHeader(answer);
+  return { body, prefix: answer.slice(0, answer.length - body.length) };
 };
 
 // A tool request is the last assistant turn, not a second copy in state.
@@ -252,6 +271,60 @@ const validateStep = async (state: GraphState, runnableConfig: LangGraphRunnable
   };
 };
 
+const alignStep = (providers: AgentProviders) => async (
+  state: GraphState,
+  runnableConfig: LangGraphRunnableConfig,
+) => {
+  const { body, prefix } = splitAnswer(state.answer);
+  // A failed or empty draft has nothing worth a delivery pass; stream decides.
+  if (!body.trim()) return {};
+
+  let reply: ChatReply;
+  try {
+    const llmRequest = buildRequest({
+      kind: "align",
+      context: requirePromptContext(state),
+      body,
+    });
+    reply = await requestCompletion(providers, llmRequest, state, runnableConfig);
+  } catch (error) {
+    if (runnableConfig.signal?.aborted) throw error;
+    emitChunk(runnableConfig, {
+      type: "log",
+      event: "align.failed",
+      fields: { error: error instanceof Error ? error.message : String(error) },
+    });
+    return {};
+  }
+
+  const aligned = reply.content.trim();
+  if (!aligned) {
+    emitChunk(runnableConfig, { type: "log", event: "align.failed", fields: { error: "empty reply" } });
+    return {};
+  }
+
+  const candidate = `${prefix}${aligned}`;
+  const validationResult = await validateAnswer(
+    candidate,
+    new Set(state.sources.map((source) => source.url)),
+    requirePromptContext(state).isRoot,
+  );
+  const errors = [...validationResult.errors];
+  // Delivery must not drop or invent a link.
+  if (!sameUrls(body, aligned)) errors.push("Alignment changed the URLs");
+  if (errors.length) {
+    emitChunk(runnableConfig, { type: "log", event: "align.rejected", fields: { errors } });
+    return {};
+  }
+
+  emitChunk(runnableConfig, {
+    type: "log",
+    event: "align.ok",
+    fields: { before: wordCount(body), after: wordCount(aligned) },
+  });
+  return { answer: candidate, body: aligned };
+};
+
 const repairStep = (providers: AgentProviders) => async (
   state: GraphState,
   runnableConfig: LangGraphRunnableConfig,
@@ -295,19 +368,21 @@ export function buildGraph(providers: AgentProviders) {
       ? "search"
       : "validate";
   const afterValidate = (state: GraphState) =>
-    state.errors.length === 0 || state.repairs >= MAX_REPAIRS ? "stream" : "repair";
+    state.errors.length === 0 || state.repairs >= MAX_REPAIRS ? "align" : "repair";
 
   return new StateGraph(State)
     .addNode("generate", answerStep(providers))
     .addNode("search", researchStep(providers))
     .addNode("validate", validateStep)
     .addNode("repair", repairStep(providers))
+    .addNode("align", alignStep(providers))
     .addNode("stream", streamStep)
     .addEdge(START, "generate")
     .addConditionalEdges("generate", afterGenerate, { search: "search", validate: "validate" })
     .addEdge("search", "generate")
-    .addConditionalEdges("validate", afterValidate, { repair: "repair", stream: "stream" })
+    .addConditionalEdges("validate", afterValidate, { repair: "repair", align: "align" })
     .addEdge("repair", "validate")
+    .addEdge("align", "stream")
     .addEdge("stream", END)
     .compile();
 }

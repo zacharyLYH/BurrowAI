@@ -1,8 +1,7 @@
 ## Opening question
-This is the first question of an exploration: the user wants a map of the topic and directions to branch into.
+This is the first card, so it sets the trunk of the map.
 
-1. Assume the user knows little and is relying on basic common sense.
-2. Open with the one core idea in a plain sentence. Then move outward one step at a time: each branch should grow from the idea before it, not jump to a new list.
-3. Map the main sub-areas, perspectives, or branches in short skimmable sections. Favor breadth and clear branching over depth; follow-ups provide the depth.
-4. Keep the voice plain and human. Do not narrate the structure or announce what you are about to cover.
-5. Make follow-ups genuinely divergent (foundational, applied, historical, debated, adjacent); each stands alone and names its subject.
+1. Give them the one idea the whole topic rests on, in a plain sentence.
+2. Add just enough orientation to see the shape of what's ahead, then stop. The branches are the follow-ups, not the body.
+3. Assume they're starting from zero; keep it high level.
+4. Make the follow-ups the next blocks of the mental model, in learning order: a foundation first, then an application, then an edge or a debate. Each stands alone and names its subject.

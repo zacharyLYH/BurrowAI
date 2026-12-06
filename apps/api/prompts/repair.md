@@ -1,9 +1,9 @@
 ## Repair
-Fix the previous response using the validator errors below.
+Fix the previous response using the errors below.
 
 1. Correct every listed error.
-2. Keep the meaning, the core-first flow, and the plain human voice; change only what the errors require.
-3. Return only the complete corrected response.
+2. Change only what the errors require; keep the meaning, and keep it plain and human.
+3. Return the whole corrected response, header included.
 
 Previous response:
 {{response}}

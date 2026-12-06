@@ -25,17 +25,30 @@ const searchCall = (query: string, id = "call_1"): ChatReply => ({
   ],
 });
 
+const between = (text: string, start: string, end: string) => {
+  const from = text.indexOf(start);
+  const to = text.indexOf(end, from + start.length);
+  return from === -1 || to === -1 ? "" : text.slice(from + start.length, to);
+};
+
 function script(options: {
   replies?: ChatReply[];
   fixes?: string[];
   search?: AgentProviders["search"];
+  align?: (body: string) => ChatReply;
 }) {
   const turns: Turn[] = [];
   const replies = [...(options.replies ?? [])];
   const fixes = [...(options.fixes ?? [])];
   const model: Model = async (messages, setup = {}) => {
+    const last = contentText(messages.at(-1)?.content ?? "");
+    // Alignment is a delivery pass: it never counts as a reasoning turn.
+    if (last.includes("## Alignment")) {
+      const body = between(last, "<answer>\n", "\n</answer>");
+      return options.align ? options.align(body) : reply(body);
+    }
     turns.push({ messages, tools: setup.tools, sessionId: setup.sessionId });
-    if (contentText(messages.at(-1)?.content ?? "").includes("Fix the previous response")) {
+    if (last.includes("Fix the previous response")) {
       return reply(fixes.shift() ?? "");
     }
     return replies.shift() ?? reply("");
@@ -339,6 +352,49 @@ test("repair exhaustion keeps a usable body", async () => {
   expect(turns).toHaveLength(3);
   expect(tokens(chunks)).toBe("Draft body.");
   expect(metaOf(chunks).followups).toEqual([]);
+});
+
+test("alignment rewrites the body and leaves the header alone", async () => {
+  const { turns, providers } = script({
+    replies: [reply(ANSWER)],
+    align: (body) => reply(body.replace("Grow by", "Growth happens")),
+  });
+  const chunks = await run(providers);
+
+  expect(turns).toHaveLength(1);
+  expect(tokens(chunks)).toBe("Growth happens one segment per RTT, halve on loss.");
+  expect(metaOf(chunks)).toMatchObject({
+    title: "Additive increase",
+    followups: ["How does loss cut the window?", "Why probe every RTT?"],
+  });
+});
+
+test("a failed alignment keeps the pre-align draft", async () => {
+  const { turns, providers } = script({ replies: [reply(ANSWER)], align: () => reply("") });
+  const chunks = await run(providers);
+
+  expect(turns).toHaveLength(1);
+  expect(tokens(chunks)).toBe(BODY);
+  expect(chunks).toContainEqual({
+    type: "log",
+    event: "align.failed",
+    fields: { error: "empty reply" },
+  });
+});
+
+test("alignment that changes the links is ignored", async () => {
+  const { providers } = script({
+    replies: [reply(ANSWER)],
+    align: (body) => reply(`${body} [x](https://evil.example)`),
+  });
+  const chunks = await run(providers);
+
+  expect(tokens(chunks)).toBe(BODY);
+  expect(chunks).toContainEqual({
+    type: "log",
+    event: "align.rejected",
+    fields: { errors: ["Alignment changed the URLs"] },
+  });
 });
 
 test("an answer with no body fails after repairs", async () => {

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { parseEvents, type Node as BurrowNode } from "@burrowai/types";
 import { contentText } from "../apps/api/src/llm.ts";
+import { SYSTEM_PROMPT } from "../apps/api/src/prompts.ts";
 import { clearProviders, readProviderRow, resetDemoBurrow } from "./db.ts";
 import { burrowNodes, open, signIn } from "./helpers.ts";
 import {
@@ -202,7 +203,7 @@ test("the model calls web_search and answers from the raw results verbatim", asy
     "assistant",
     "user",
   ]);
-  expect(firstTurn[0].content).toContain("wise, human-sounding teacher");
+  expect(firstTurn[0].content.startsWith(SYSTEM_PROMPT)).toBe(true);
   expect(firstTurn[0].content).toContain("web_search");
   expect(firstTurn[1].content).toContain("How does TCP congestion control work?");
   expect(firstTurn[2].content).toContain("TCP avoids collapse");

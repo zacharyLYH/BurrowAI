@@ -133,7 +133,7 @@ test("a passage turn adds the directive and a blockquote", () => {
   expect(system).toContain(PASSAGE_DIRECTIVE);
   expect(system).not.toContain(ROOT_DIRECTIVE);
   expect(system.indexOf(PASSAGE_DIRECTIVE)).toBeGreaterThan(system.indexOf(SYSTEM_PROMPT));
-  expect(system.indexOf(preset.instruction)).toBeGreaterThan(system.indexOf(PASSAGE_DIRECTIVE));
+  expect(system.indexOf(preset.instruction)).toBeLessThan(system.indexOf(PASSAGE_DIRECTIVE));
   expect(prompt.at(-1)!.content).toContain(`> ${passage}`);
   expect(prompt.at(-1)!.content).toContain("Why this part?");
 });
@@ -178,6 +178,8 @@ test("one request builder owns answer tools, repair and gap shapes", () => {
     errors: ["FOLLOWUPS is missing"],
   });
   expect(repair.messages.map((message) => message.role)).toEqual(["system", "user"]);
+  // Repair fixes the reply; generation directives would only confuse it.
+  expect(contentText(repair.messages[0].content)).toBe(SYSTEM_PROMPT);
   expect(contentText(repair.messages[1].content)).toContain("Draft");
   expect(contentText(repair.messages[1].content)).toContain("FOLLOWUPS is missing");
 
@@ -193,4 +195,10 @@ test("one request builder owns answer tools, repair and gap shapes", () => {
   expect(contentText(gap.messages[1].content)).toContain("Q");
   expect(contentText(gap.messages[1].content)).toContain("A");
   expect(contentText(gap.messages[1].content)).toContain("P");
+
+  const align = buildRequest({ kind: "align", context, body: "Draft body." });
+  expect(align.messages.map((message) => message.role)).toEqual(["system", "user"]);
+  // The delivery pass never asks for a header or follow-ups.
+  expect(contentText(align.messages[0].content)).not.toContain("TITLE");
+  expect(contentText(align.messages[1].content)).toContain("Draft body.");
 });
