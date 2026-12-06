@@ -431,6 +431,19 @@ export function SettingsSheet({
             <AccordionItem value="asking">
               <AccordionTrigger data-testid="settings-section-asking">Asking</AccordionTrigger>
               <AccordionContent>
+                <p
+                  data-testid="presets-help"
+                  className="mb-2 text-xs leading-snug text-muted-foreground"
+                >
+                  A preset is a saved prompt. On the canvas, it gets added to the instructions to
+                  steer the AI. Add or edit them to steer it your way.
+                  <br />
+                  <strong className="font-medium text-foreground">Selection</strong> presets appear
+                  when you highlight text.{" "}
+                  <strong className="font-medium text-foreground">Follow-up</strong> presets appear
+                  under an answer. With an empty ask box, press a preset's number. Link sets keeps
+                  both lists the same.
+                </p>
                 <PresetEditor />
               </AccordionContent>
             </AccordionItem>
