@@ -1,6 +1,6 @@
 # BurrowAI
 
-Cloud-synced, BYOK, web-first rabbitholing. Deep dives branch; chat bubbles can't.
+Cloud-synced, BYOK, web-first. Deep dives branch; chat bubbles can't.
 
 A burrow is an infinite canvas of cards. Each card starts from a question or a selected passage, and answers branch into new cards. The agent, its tools and every provider key stay server-side; answers stream to the browser as Markdown.
 
@@ -48,7 +48,7 @@ Out of scope: MCP, share links, `.rabbithole`/PNG/SVG export, notes and reaction
 
 The answer header arrives before the body so it can be parsed while streaming:
 
-```
+```markdown
 TITLE: TCP congestion control
 FOLLOWUPS: Why does slow start double per RTT? | When does CUBIC beat Reno?
 ```
