@@ -283,6 +283,18 @@ export function useBurrow(
     persistLayout(`/nodes/${id}`, { size, position });
   };
 
+  // Pinning is optimistic; a rejected write flips it back.
+  const togglePin = (id: string) => {
+    const storedPinned = nodes.find((card) => card.id === id)?.pinned ?? false;
+    patchCard(id, { pinned: !storedPinned });
+    void apiJson(`/nodes/${id}`, "PATCH", { pinned: !storedPinned }).then((pinResponse) => {
+      if (!pinResponse.ok) {
+        patchCard(id, { pinned: storedPinned });
+        onError?.("Could not update the pin.");
+      }
+    });
+  };
+
   // One shared camera per burrow, so pan and zoom survive a reload.
   // onMove keeps the latest camera without re-rendering the workspace; if the
   // user leaves before onMoveEnd, the unmount flush still has the last frame.
@@ -358,6 +370,7 @@ export function useBurrow(
     restore,
     moveNode,
     resizeNode,
+    togglePin,
     trackViewport,
     saveViewport,
   };

@@ -457,6 +457,7 @@ function Workspace({
         });
     },
     onResize: burrowState.resizeNode,
+    onTogglePin: burrowState.togglePin,
   };
 
   const downloadBurrowHtml = () => exportBurrowHtml(burrowTitle);

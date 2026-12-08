@@ -212,6 +212,11 @@ test("prediction gap", async ({ page }) => {
   await jump(page, "predicting an answer", { touch: false });
   await page.waitForTimeout(400);
   await shot(page, "prediction-gap.png");
+
+  await page.getByTestId(`pin-${id}`).click();
+  await expect(created).toHaveAttribute("data-pinned", "true");
+  await page.waitForTimeout(400);
+  await shot(page, "pinned-prediction.png");
 });
 
 test("prediction gap failure", async ({ page }) => {
@@ -429,6 +434,11 @@ test.describe("mobile", () => {
     await jump(page, "predicting an answer");
     await page.waitForTimeout(500);
     await shot(page, "prediction-gap-mobile.png");
+
+    await page.getByTestId(`pin-${id}`).tap();
+    await expect(created).toHaveAttribute("data-pinned", "true");
+    await page.waitForTimeout(500);
+    await shot(page, "pinned-prediction-mobile.png");
   });
 
   test("prediction gap failure", async ({ page }) => {

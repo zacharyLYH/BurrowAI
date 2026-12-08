@@ -102,6 +102,31 @@
   min-height: 140px;
 }
 
+/* A pinned card gets a soft emerald wash and a quiet outer glow. */
+.db-card[data-pinned="true"] .db-card-surface {
+  background: color-mix(in oklab, oklch(0.85 0.07 155) 16%, var(--card));
+  border-color: color-mix(in oklab, oklch(0.7 0.1 155) 42%, var(--border));
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, oklch(0.7 0.1 155) 26%, transparent),
+    0 0 30px 6px color-mix(in oklab, oklch(0.75 0.11 155) 20%, transparent);
+  transition: background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+.db-card[data-pinned="true"] .db-card-head {
+  background: color-mix(in oklab, oklch(0.85 0.07 155) 20%, var(--muted));
+  border-bottom-color: color-mix(in oklab, oklch(0.7 0.1 155) 32%, var(--border));
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+.db-pin-button {
+  color: var(--muted-foreground);
+}
+.db-pin-button:hover {
+  color: var(--foreground);
+}
+.db-pin-button-active {
+  color: oklch(0.6 0.13 155);
+  background: color-mix(in oklab, oklch(0.8 0.1 155) 24%, transparent);
+}
+
 .react-flow__node.db-auto .db-card {
   max-width: calc(100vw - 24px);
   max-height: min(620px, calc(100dvh - 120px));
@@ -368,6 +393,12 @@
   background: color-mix(in oklab, oklch(0.85 0.07 155) 14%, var(--card));
   border: 1px solid color-mix(in oklab, oklch(0.7 0.1 155) 30%, var(--border));
   border-radius: var(--radius-lg);
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+/* Pinning its card deepens the prediction into a fuller emerald. */
+.db-card[data-pinned="true"] .db-prediction {
+  background: color-mix(in oklab, oklch(0.75 0.12 155) 32%, var(--card));
+  border-color: color-mix(in oklab, oklch(0.62 0.13 155) 55%, var(--border));
 }
 .db-prediction-label {
   margin-bottom: 2px;

@@ -46,6 +46,7 @@ export type CardActions = {
   onDelete: (cardId: string) => void;
   onCopyCard: (cardId: string) => void;
   onResize: (cardId: string, resizedSize: Size, resizedPosition: Coords) => void;
+  onTogglePin: (cardId: string) => void;
 };
 
 export type CardNodeData = {
@@ -61,6 +62,24 @@ const STATUS_DOT: Record<NodeStatus, string> = {
   stopped: "bg-zinc-400",
   failed: "bg-red-500",
 };
+
+function PinIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="size-3.5"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M9 4h6l-1 6 3 3v2H7v-2l3-3-1-6Z" />
+      <path d="M12 15v5" />
+    </svg>
+  );
+}
 
 function DragGrip() {
   return (
@@ -360,6 +379,7 @@ export const NodeCard = memo(function NodeCard({ data: cardPayload }: NodeProps<
       data-testid={`card-${cardNode.id}`}
       data-card-id={cardNode.id}
       data-status={cardStatus}
+      data-pinned={cardNode.pinned ? "true" : "false"}
       data-root={cardNode.parentId === null ? "true" : "false"}
       className="db-card relative flex h-full w-full flex-col rounded-xl"
       initial={isNewlyCreated ? { scale: 0.9 } : false}
@@ -407,7 +427,7 @@ export const NodeCard = memo(function NodeCard({ data: cardPayload }: NodeProps<
         isConnectable={false}
         style={INVISIBLE_HANDLE_STYLE}
       />
-      <Card className="min-h-0 flex-1 gap-0 overflow-hidden py-0">
+      <Card className="db-card-surface min-h-0 flex-1 gap-0 overflow-hidden py-0">
         <div className="db-card-head" title="Drag to move">
           <DragGrip />
           <span className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[cardStatus])} />
@@ -449,6 +469,17 @@ export const NodeCard = memo(function NodeCard({ data: cardPayload }: NodeProps<
                 Retry
               </Button>
             )}
+            <Button
+              data-testid={`pin-${cardNode.id}`}
+              size="xs"
+              variant="ghost"
+              aria-label={cardNode.pinned ? "Unpin card" : "Pin card"}
+              aria-pressed={Boolean(cardNode.pinned)}
+              className={cn("db-pin-button", cardNode.pinned && "db-pin-button-active")}
+              onClick={() => cardPayload.onTogglePin(cardNode.id)}
+            >
+              <PinIcon filled={Boolean(cardNode.pinned)} />
+            </Button>
             <CardMenu
               cardNode={cardNode}
               readingScale={readingScale}

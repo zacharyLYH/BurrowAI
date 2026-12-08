@@ -74,6 +74,7 @@ export type Node = {
   ctxTokens?: number;
   status: NodeStatus;
   error: string;
+  pinned?: boolean;
   position: Coords;
   size?: Size;
   createdAt: number;

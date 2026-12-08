@@ -62,6 +62,7 @@ type NodeRow = {
   ctx_tokens: number | null;
   status: NodeStatus;
   error: string;
+  pinned: number;
   position_x: number;
   position_y: number;
   width: number | null;
@@ -75,7 +76,7 @@ type NodeRow = {
 const USER_COLUMNS = "id, email, created_at";
 const BURROW_COLUMNS = "id, user_id, title, viewport, created_at, updated_at";
 const NODE_COLUMNS =
-  "id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, ctx_tokens, status, error, position_x, position_y, width, height, deleted_at, created_at, updated_at";
+  "id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, ctx_tokens, status, error, pinned, position_x, position_y, width, height, deleted_at, created_at, updated_at";
 // One field list: reads that only need metadata drop the inline bytes.
 const ASSET_META_FIELDS = ["id", "node_id", "url", "kind", "mime", "name", "size", "created_at"];
 const ASSET_COLUMNS = [...ASSET_META_FIELDS, "data_base64", "thumb_base64"].join(", ");
@@ -135,6 +136,7 @@ const toNode = (row: NodeRow): Node => ({
   ...(row.ctx_tokens !== null ? { ctxTokens: row.ctx_tokens } : {}),
   status: row.status,
   error: row.error,
+  pinned: row.pinned === 1,
   position: { x: row.position_x, y: row.position_y },
   ...(row.width !== null && row.height !== null
     ? { size: { width: row.width, height: row.height } }
@@ -186,14 +188,14 @@ export const primaryBurrow = (userId: string): Burrow | null =>
   maybe(primaryBurrowRow, toBurrow, userId);
 
 const upsertNode = db.prepare(
-  `INSERT INTO nodes (id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, ctx_tokens, status, error, position_x, position_y, width, height, created_at, updated_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `INSERT INTO nodes (id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments, prediction, gap, ctx_tokens, status, error, pinned, position_x, position_y, width, height, created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
    ON CONFLICT(id) DO UPDATE SET
      parent_id = excluded.parent_id, title = excluded.title, markdown = excluded.markdown,
      origin = excluded.origin, sources = excluded.sources, followups = excluded.followups,
      attachments = excluded.attachments, prediction = excluded.prediction, gap = excluded.gap,
      ctx_tokens = excluded.ctx_tokens,
-     status = excluded.status, error = excluded.error,
+     status = excluded.status, error = excluded.error, pinned = excluded.pinned,
      position_x = excluded.position_x, position_y = excluded.position_y,
      width = excluded.width, height = excluded.height,
      updated_at = excluded.updated_at`,
@@ -218,6 +220,7 @@ export function putNode(userId: string, node: Node) {
     node.ctxTokens ?? null,
     node.status,
     node.error,
+    node.pinned ? 1 : 0,
     node.position.x,
     node.position.y,
     node.size?.width ?? null,
@@ -499,7 +502,7 @@ export function writeSearchConfig(userId: string, config: ProviderConfig) {
 export function patchNode(
   userId: string,
   id: string,
-  patch: { title?: string; position?: Coords; size?: Size },
+  patch: { title?: string; position?: Coords; size?: Size; pinned?: boolean },
 ): Node | null {
   const node = getNode(userId, id);
   if (!node) return null;
@@ -508,6 +511,7 @@ export function patchNode(
     title: patch.title ?? node.title,
     position: patch.position ?? node.position,
     ...(patch.size ? { size: patch.size } : {}),
+    ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
     updatedAt: Date.now(),
   };
   putNode(userId, next);

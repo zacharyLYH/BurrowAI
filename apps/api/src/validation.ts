@@ -138,7 +138,7 @@ export const parseBurrowPatch = (value: unknown): { body: BurrowPatch } | { erro
   return { body };
 };
 
-export type NodePatch = { title?: string; position?: Coords; size?: Size };
+export type NodePatch = { title?: string; position?: Coords; size?: Size; pinned?: boolean };
 
 export const parseNodePatch = (value: unknown): { body: NodePatch } | { error: string } => {
   if (!isRecord(value)) return { error: "invalid patch" };
@@ -158,6 +158,10 @@ export const parseNodePatch = (value: unknown): { body: NodePatch } | { error: s
     const height = Math.round(value.size.height);
     if (width < 1 || height < 1) return { error: "bad size" };
     body.size = { width, height };
+  }
+  if (value.pinned !== undefined) {
+    if (typeof value.pinned !== "boolean") return { error: "bad pinned" };
+    body.pinned = value.pinned;
   }
   if (Object.keys(body).length === 0) return { error: "nothing to patch" };
   return { body };

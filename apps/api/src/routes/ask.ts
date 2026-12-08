@@ -137,6 +137,7 @@ export async function ask(c: Context<AuthEnv>) {
     followups: [],
     attachments: existingCard?.attachments ?? [],
     ...(prediction ? { prediction } : {}),
+    ...(existingCard?.pinned ? { pinned: true } : {}),
     status: "pending",
     error: "",
     position:
