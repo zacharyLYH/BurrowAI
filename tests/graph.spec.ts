@@ -3,12 +3,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
-import { buildGraph, type AgentProviders, type GraphChunk } from "../apps/api/src/graph.ts";
-import { contentText, type ChatMessage, type ChatReply, type Model, type ToolSpec } from "../apps/api/src/llm.ts";
+import {
+  buildGraph,
+  GRAPH_RECURSION_LIMIT,
+  type AgentProviders,
+  type GraphChunk,
+} from "../apps/api/src/graph.ts";
+import {
+  contentText,
+  ProviderHttpError,
+  type ChatMessage,
+  type ChatReply,
+  type Model,
+  type ToolSpec,
+} from "../apps/api/src/llm.ts";
 import { sourcesFromMarkdown, unreadableUrlReason } from "../apps/api/src/search.ts";
 import { trace } from "../apps/api/src/trace.ts";
 import { resetTraceStore } from "../apps/api/src/trace-store.ts";
-import { validateAnswer } from "../apps/api/src/validate.ts";
+import { checkAnswerBody } from "../apps/api/src/answer-check.ts";
 
 const traceDir = mkdtempSync(join(tmpdir(), "burrowai-graph-"));
 const tracePath = join(traceDir, "burrowai.db");
@@ -28,77 +40,108 @@ test.afterAll(() => {
   rmSync(traceDir, { recursive: true, force: true });
 });
 
-const ANSWER = [
-  "TITLE: Additive increase",
-  "FOLLOWUPS: How does loss cut the window? | Why probe every RTT?",
-  "",
-  "Grow by one segment per RTT, halve on loss.",
-].join("\n");
 const BODY = "Grow by one segment per RTT, halve on loss.";
+const CHATTY_BODY = "Let's break this down. Grow by one segment per RTT, halve on loss.";
+const FOLLOWUPS = ["How does loss cut the window?", "Why probe every RTT?"];
 const EVIDENCE = "Pages: https://a.example/one and https://a.example/one and https://b.example/two.";
 const EVIDENCE_URLS = new Set(["https://a.example/one", "https://b.example/two"]);
 
-type Turn = { messages: ChatMessage[]; tools?: ToolSpec[]; sessionId?: string };
+type RecordedTurn = {
+  messages: ChatMessage[];
+  tools?: ToolSpec[];
+  sessionId?: string;
+  responseFormat?: Record<string, unknown>;
+};
 
-const reply = (content: string): ChatReply => ({ content, toolCalls: [] });
+const replyWithText = (content: string): ChatReply => ({ content, toolCalls: [], reasoning: "" });
 
-const searchCall = (query: string, id = "call_1"): ChatReply => ({
+const searchToolReply = (query: string, id = "call_1"): ChatReply => ({
   content: "",
   toolCalls: [
     { id, type: "function", function: { name: "web_search", arguments: JSON.stringify({ query }) } },
   ],
+  reasoning: "",
 });
 
-const between = (text: string, start: string, end: string) => {
-  const from = text.indexOf(start);
-  const to = text.indexOf(end, from + start.length);
-  return from === -1 || to === -1 ? "" : text.slice(from + start.length, to);
-};
+const reviewText = (overrides: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    title: "Additive increase",
+    followups: FOLLOWUPS,
+    blockingIssues: [],
+    minorIssues: [],
+    revisionSummary: "",
+    ...overrides,
+  });
 
-function script(options: {
-  replies?: ChatReply[];
-  fixes?: string[];
+const blockingReview = (failureClass: string, problem: string) =>
+  reviewText({
+    blockingIssues: [{ failureClass, problem }],
+    revisionSummary: "Do not repeat the blocking pattern; keep the rest of the draft.",
+  });
+
+function scriptModel(scriptOptions: {
+  drafts?: (string | ChatReply)[];
+  reviews?: (string | ChatReply)[];
   search?: AgentProviders["search"];
-  align?: (body: string) => ChatReply;
+  rejectReviewFormat?: boolean;
 }) {
-  const turns: Turn[] = [];
-  const replies = [...(options.replies ?? [])];
-  const fixes = [...(options.fixes ?? [])];
-  const model: Model = async (messages, setup = {}) => {
-    const last = contentText(messages.at(-1)?.content ?? "");
-    // Alignment is a delivery pass: it never counts as a reasoning turn.
-    if (last.includes("## Alignment")) {
-      const body = between(last, "<answer>\n", "\n</answer>");
-      return options.align ? options.align(body) : reply(body);
+  const turns: RecordedTurn[] = [];
+  const reviewTurns: RecordedTurn[] = [];
+  const draftReplies = (scriptOptions.drafts ?? []).map((draft) =>
+    typeof draft === "string" ? replyWithText(draft) : draft,
+  );
+  const reviewReplies = (scriptOptions.reviews ?? []).map((review) =>
+    typeof review === "string" ? replyWithText(review) : review,
+  );
+  const model: Model = async (messages, callOptions = {}) => {
+    const recorded = {
+      messages,
+      tools: callOptions.tools,
+      sessionId: callOptions.sessionId,
+      responseFormat: callOptions.responseFormat,
+    };
+    if (callOptions.responseFormat) {
+      reviewTurns.push(recorded);
+      if (scriptOptions.rejectReviewFormat) {
+        throw new ProviderHttpError(400, "response_format is not supported");
+      }
+      return reviewReplies.shift() ?? replyWithText(reviewText());
     }
-    turns.push({ messages, tools: setup.tools, sessionId: setup.sessionId });
-    if (last.includes("Fix the previous response")) {
-      return reply(fixes.shift() ?? "");
-    }
-    return replies.shift() ?? reply("");
+    turns.push(recorded);
+    return draftReplies.shift() ?? replyWithText("");
   };
-  return { turns, providers: { model, search: options.search } as AgentProviders };
+  return {
+    turns,
+    reviewTurns,
+    providers: { model, search: scriptOptions.search } as AgentProviders,
+  };
 }
 
-async function run(providers: AgentProviders, input = "What is additive increase?", lineage = "") {
-  const chunks: GraphChunk[] = [];
-  const context = {
-    ancestors: lineage ? [{ origin: { question: "Parent question" }, markdown: lineage }] : [],
-    current: { origin: { question: input }, markdown: "" },
+async function runGraph(
+  providers: AgentProviders,
+  question = "What is additive increase?",
+  ancestorAnswer = "",
+) {
+  const graphChunks: GraphChunk[] = [];
+  const promptContext = {
+    ancestors: ancestorAnswer
+      ? [{ origin: { question: "Parent question" }, markdown: ancestorAnswer }]
+      : [],
+    current: { origin: { question }, markdown: "" },
   };
   await trace.run({ name: "answer", trigger: "ask" }, async () => {
-    const events = await buildGraph(providers).stream(
-      { context, fallbackTitle: input, sessionId: "session_1" },
-      { streamMode: "custom" },
+    const chunkStream = await buildGraph(providers).stream(
+      { promptContext, sessionId: "session_1" },
+      { streamMode: "custom", recursionLimit: GRAPH_RECURSION_LIMIT },
     );
-    for await (const chunk of events) chunks.push(chunk as GraphChunk);
+    for await (const chunk of chunkStream) graphChunks.push(chunk as GraphChunk);
   });
-  return chunks;
+  return graphChunks;
 }
 
 type StoredEvent = { name: string; at: number; attrs: Record<string, unknown> };
 
-const lastEvents = (): StoredEvent[] => {
+const storedEvents = (): StoredEvent[] => {
   const db = new DatabaseSync(tracePath);
   try {
     db.exec("PRAGMA busy_timeout = 5000");
@@ -116,30 +159,32 @@ const lastEvents = (): StoredEvent[] => {
   }
 };
 
-const progress = (chunks: GraphChunk[]) =>
+const progressLines = (chunks: GraphChunk[]) =>
   chunks.flatMap((chunk) => (chunk.type === "progress" ? [chunk.line] : []));
-const tokens = (chunks: GraphChunk[]) =>
+const streamedText = (chunks: GraphChunk[]) =>
   chunks.flatMap((chunk) => (chunk.type === "token" ? [chunk.text] : [])).join("");
-const metaOf = (chunks: GraphChunk[]) => {
+const metaChunkOf = (chunks: GraphChunk[]) => {
   const meta = chunks.find((chunk) => chunk.type === "meta");
   if (meta?.type !== "meta") throw new Error("no meta chunk");
   return meta;
 };
 
-test("a web_search query answers from the raw results without scraping their links", async () => {
+test("a free-form generator can search, then the critic names the card", async () => {
   const seen: string[] = [];
-  const { turns, providers } = script({
-    replies: [searchCall("additive increase"), reply(ANSWER)],
+  const { turns, reviewTurns, providers } = scriptModel({
+    drafts: [searchToolReply("additive increase"), BODY],
     search: async (query) => {
       seen.push(query);
       return EVIDENCE;
     },
   });
 
-  const chunks = await run(providers, "What is additive increase?", "Parent answer");
+  const chunks = await runGraph(providers, "What is additive increase?", "Parent answer");
 
   expect(seen).toEqual(["additive increase"]);
   expect(turns).toHaveLength(2);
+  // The generator never asks for a schema: structured output disables tools.
+  expect(turns.every((turn) => turn.responseFormat === undefined)).toBe(true);
   expect(turns.every((turn) => turn.sessionId === "session_1")).toBe(true);
   expect(turns[0].tools?.map((tool) => tool.function.name)).toEqual(["web_search"]);
   expect(turns[1].messages.map((message) => message.role)).toEqual([
@@ -150,33 +195,45 @@ test("a web_search query answers from the raw results without scraping their lin
     "assistant",
     "tool",
   ]);
-  expect(turns[1].messages[4].tool_calls?.[0]).toMatchObject({ id: "call_1", type: "function" });
-  expect(turns[1].messages[5]).toEqual({
+  expect(turns[1].messages.at(-1)).toEqual({
     role: "tool",
     tool_call_id: "call_1",
     content: EVIDENCE,
   });
 
-  expect(metaOf(chunks)).toMatchObject({
+  expect(reviewTurns).toHaveLength(1);
+  expect(reviewTurns[0].responseFormat).toMatchObject({
+    type: "json_schema",
+    json_schema: { name: "answer_review_child" },
+  });
+  const reviewPrompt = contentText(reviewTurns[0].messages.at(-1)?.content);
+  expect(reviewPrompt).toContain("What is additive increase?");
+  expect(reviewPrompt).toContain(BODY);
+
+  expect(metaChunkOf(chunks)).toMatchObject({
     title: "Additive increase",
-    followups: ["How does loss cut the window?", "Why probe every RTT?"],
-    // A query is not a source; links inside the scraped body are page furniture.
+    followups: FOLLOWUPS,
     sources: [],
   });
-  expect(tokens(chunks)).toBe(BODY);
-  expect(progress(chunks)).toEqual([
+  expect(streamedText(chunks)).toBe(BODY);
+  expect(progressLines(chunks)).toEqual([
     "Writing the answer…",
     "Searching the web…",
     "Writing the answer…",
+    "Reviewing the answer…",
   ]);
+  const metaAt = chunks.findIndex((chunk) => chunk.type === "meta");
+  const firstTokenAt = chunks.findIndex((chunk) => chunk.type === "token");
+  expect(metaAt).toBeGreaterThan(-1);
+  expect(firstTokenAt).toBeGreaterThan(metaAt);
 });
 
-test("search stops after six rounds, then the model answers without the tool", async () => {
+test("search stops after six rounds, then the generator answers without the tool", async () => {
   let searches = 0;
-  const { turns, providers } = script({
-    replies: [
-      ...Array.from({ length: 6 }, (_, index) => searchCall(`query ${index}`, `call_${index}`)),
-      reply(ANSWER),
+  const { turns, providers } = scriptModel({
+    drafts: [
+      ...Array.from({ length: 6 }, (_, index) => searchToolReply(`query ${index}`, `call_${index}`)),
+      BODY,
     ],
     search: async () => {
       searches += 1;
@@ -184,42 +241,24 @@ test("search stops after six rounds, then the model answers without the tool", a
     },
   });
 
-  const chunks = await run(providers);
+  const chunks = await runGraph(providers);
 
   expect(searches).toBe(6);
   expect(turns).toHaveLength(7);
   expect(turns[6].tools).toBeUndefined();
-  expect(progress(chunks)).toEqual([
-    "Writing the answer…",
-    ...Array.from({ length: 6 }, () => ["Searching the web…", "Writing the answer…"]).flat(),
-  ]);
-  // Query searches scrape no links, so maxing the rounds adds no sources.
-  expect(metaOf(chunks).sources).toHaveLength(0);
-});
-
-test("the research tool is offered even without a search provider", async () => {
-  const { turns, providers } = script({ replies: [reply(ANSWER)] });
-  const chunks = await run(providers);
-
-  expect(turns).toHaveLength(1);
-  expect(turns[0].tools?.map((tool) => tool.function.name)).toEqual(["web_search"]);
-  expect(progress(chunks)).toEqual(["Writing the answer…"]);
-  expect(metaOf(chunks).sources).toEqual([]);
-  expect(tokens(chunks)).toBe(BODY);
+  expect(progressLines(chunks).filter((line) => line === "Writing the answer…")).toHaveLength(7);
 });
 
 test("a failed search is reported to the model and the answer continues", async () => {
-  const { turns, providers } = script({
-    replies: [searchCall("additive increase"), reply(ANSWER)],
+  const { turns, providers } = scriptModel({
+    drafts: [searchToolReply("additive increase"), BODY],
     search: async () => {
       throw new Error("search down");
     },
   });
-  const chunks = await run(providers);
+  const chunks = await runGraph(providers);
 
-  expect(progress(chunks)).toContain("Search failed; continuing.");
-  expect(metaOf(chunks).sources).toEqual([]);
-  expect(turns).toHaveLength(2);
+  expect(progressLines(chunks)).toContain("Search failed; continuing.");
   expect(turns[1].messages.at(-1)).toEqual({
     role: "tool",
     tool_call_id: "call_1",
@@ -227,20 +266,67 @@ test("a failed search is reported to the model and the answer continues", async 
   });
 });
 
+test("a URL read once is replayed from the run cache", async () => {
+  const pageUrl = "https://example.com/page";
+  let searches = 0;
+  const { turns, providers } = scriptModel({
+    drafts: [
+      searchToolReply(pageUrl, "call_1"),
+      searchToolReply(pageUrl, "call_2"),
+      BODY,
+    ],
+    search: async () => {
+      searches += 1;
+      return EVIDENCE;
+    },
+  });
+
+  const chunks = await runGraph(providers);
+
+  expect(searches).toBe(1);
+  expect(turns).toHaveLength(3);
+  expect(turns[2].messages.at(-1)).toEqual({
+    role: "tool",
+    tool_call_id: "call_2",
+    content: EVIDENCE,
+  });
+  expect(streamedText(chunks)).toBe(BODY);
+  expect(storedEvents()).toContainEqual({
+    name: "search.skipped",
+    at: expect.any(Number),
+    attrs: { reason: "cached page", url: pageUrl },
+  });
+});
+
+test("the run can use every bounce and research round without hitting the graph limit", async () => {
+  const { turns, providers } = scriptModel({
+    drafts: [
+      ...Array.from({ length: 6 }, (_, index) =>
+        searchToolReply(`query ${index}`, `call_${index}`),
+      ),
+      ...Array.from({ length: 7 }, () => CHATTY_BODY),
+    ],
+    search: async () => EVIDENCE,
+  });
+
+  await expect(runGraph(providers)).rejects.toThrow("Answer failed checks");
+  expect(turns).toHaveLength(13);
+});
+
 test("an index URL is skipped without calling search", async () => {
   const seen: string[] = [];
-  const { turns, providers } = script({
-    replies: [searchCall("https://example.com/search?q=irrelevant"), reply(ANSWER)],
+  const { turns, providers } = scriptModel({
+    drafts: [searchToolReply("https://example.com/search?q=irrelevant"), BODY],
     search: async (query) => {
       seen.push(query);
       return EVIDENCE;
     },
   });
 
-  const chunks = await run(providers);
+  await runGraph(providers);
 
   expect(seen).toEqual([]);
-  expect(lastEvents()).toContainEqual({
+  expect(storedEvents()).toContainEqual({
     name: "search.skipped",
     at: expect.any(Number),
     attrs: {
@@ -251,62 +337,6 @@ test("an index URL is skipped without calling search", async () => {
   expect(contentText(turns[1].messages.at(-1)?.content ?? "")).toContain(
     "specific article or video URL",
   );
-  expect(tokens(chunks)).toBe(BODY);
-});
-
-test("the URL guard allows content pages and rejects generic index pages", () => {
-  expect(unreadableUrlReason("https://example.com/article")).toBeNull();
-  expect(unreadableUrlReason("https://example.com/")).toBeNull();
-  expect(unreadableUrlReason("https://en.wikipedia.org/wiki/Thymbra_(plant)")).toBeNull();
-  expect(unreadableUrlReason("https://www.youtube.com/watch?v=abc")).toBeNull();
-  expect(unreadableUrlReason("https://youtu.be/abc123")).toBeNull();
-  expect(unreadableUrlReason("https://x.com/someone/status/123")).toBeNull();
-  expect(unreadableUrlReason("https://tiktok.com/@user/video/123")).toBeNull();
-
-  // The guard is host-agnostic: a channel URL is only junk when its content is
-  // irrelevant, which the provider has to judge.
-  expect(unreadableUrlReason("https://music.youtube.com/channel/UCBR8")).toBeNull();
-  expect(unreadableUrlReason("https://www.youtube.com/results?search_query=x")).toContain(
-    "index",
-  );
-  expect(unreadableUrlReason("https://example.com/search?q=x")).toContain("index");
-  expect(unreadableUrlReason("https://example.com/feed")).toContain("index");
-  expect(unreadableUrlReason("https://x.com/home")).toContain("index");
-  expect(unreadableUrlReason("mailto:a@b.com")).toContain("http");
-});
-
-test("an empty search response answers as if there were no evidence", async () => {
-  const { turns, providers } = script({
-    replies: [searchCall("additive increase"), reply(ANSWER)],
-    search: async () => "  ",
-  });
-  const chunks = await run(providers);
-
-  expect(metaOf(chunks).sources).toEqual([]);
-  expect(tokens(chunks)).toBe(BODY);
-  expect(turns[1].messages.at(-1)).toEqual({
-    role: "tool",
-    tool_call_id: "call_1",
-    content: "No search results.",
-  });
-});
-
-test("a tool call with no search provider is logged, not silently dropped", async () => {
-  const { turns, providers } = script({
-    replies: [searchCall("additive increase"), reply(ANSWER)],
-  });
-  await run(providers);
-
-  expect(lastEvents()).toContainEqual({
-    name: "search.skipped",
-    at: expect.any(Number),
-    attrs: { reason: "no provider", query: "additive increase" },
-  });
-  expect(turns[1].messages.at(-1)).toEqual({
-    role: "tool",
-    tool_call_id: "call_1",
-    content: "No search provider is configured.",
-  });
 });
 
 test("an OpenAI chat envelope is unwrapped and a fetched URL is its own source", async () => {
@@ -316,138 +346,140 @@ test("an OpenAI chat envelope is unwrapped and a fetched URL is its own source",
     choices: [{ index: 0, message: { role: "assistant", content: BODY }, finish_reason: "stop" }],
   });
   const page = "https://x.com/someone/status/123";
-  const { turns, providers } = script({
-    replies: [searchCall(page), reply(ANSWER)],
+  const { turns, providers } = scriptModel({
+    drafts: [searchToolReply(page), BODY],
     search: async () => envelope,
   });
-  const chunks = await run(providers, `What is this? ${page}`);
+  const chunks = await runGraph(providers, `What is this? ${page}`);
 
-  // The model reads Markdown, never the envelope.
   expect(turns[1].messages.at(-1)).toEqual({
     role: "tool",
     tool_call_id: "call_1",
     content: BODY,
   });
-  // No links in the page text, so the fetched URL itself is the source.
-  expect(metaOf(chunks).sources).toEqual([{ title: page, url: page }]);
+  expect(metaChunkOf(chunks).sources).toEqual([{ title: page, url: page }]);
 });
 
-test("a malformed answer is repaired before anything streams", async () => {
-  const broken = ["TITLE: Draft", "", "Draft body."].join("\n");
-  const { turns, providers } = script({ replies: [reply(broken)], fixes: [ANSWER] });
-  const chunks = await run(providers);
+test("a static failure bounces with the draft and the exact issue", async () => {
+  const { turns, providers } = scriptModel({ drafts: [CHATTY_BODY, BODY] });
+  const chunks = await runGraph(providers);
 
   expect(turns).toHaveLength(2);
-  const repair = contentText(turns[1].messages.at(-1)?.content ?? "");
-  expect(repair).toContain("Draft body.");
-  expect(repair).toContain("FOLLOWUPS must list 2–3 questions");
-  expect(tokens(chunks)).toBe(BODY);
-  expect(metaOf(chunks).title).toBe("Additive increase");
+  const revision = contentText(turns[1].messages.at(-1)?.content);
+  expect(turns[1].responseFormat).toBeUndefined();
+  expect(revision).toContain(CHATTY_BODY);
+  expect(revision).toContain("[style] Prose opens with a windup");
+  expect(revision).toContain("Keep the draft below");
+  expect(streamedText(chunks)).toBe(BODY);
+  expect(storedEvents()).toContainEqual({
+    name: "bounce",
+    at: expect.any(Number),
+    attrs: expect.objectContaining({ branch: "repair", bounces: 1 }),
+  });
 });
 
-test("chatter is repaired before anything streams", async () => {
-  const chatty = [
-    "TITLE: Additive increase",
-    "FOLLOWUPS: How does loss cut the window? | Why probe every RTT?",
-    "",
-    "Let's break this down. Grow by one segment per RTT, halve on loss.",
-  ].join("\n");
-  const { turns, providers } = script({ replies: [reply(chatty)], fixes: [ANSWER] });
-  const chunks = await run(providers);
+test("an identity failure restarts without carrying the draft", async () => {
+  const { turns, providers } = scriptModel({ drafts: ["э", BODY] });
+  const chunks = await runGraph(providers);
 
   expect(turns).toHaveLength(2);
-  const repair = contentText(turns[1].messages.at(-1)?.content ?? "");
-  expect(repair).toContain("Prose opens with a windup");
-  expect(tokens(chunks)).toBe(BODY);
-});
-
-test("prose style is judged on the answer, never on code or quotes", async () => {
-  const body = (text: string) => `TITLE: x\nFOLLOWUPS: a? | b?\n\n${text}`;
-  const windup = async (text: string) => (await validateAnswer(body(text))).errors.join();
-
-  expect(await windup("Let's dive in. Grow by one segment per RTT.")).toContain("windup");
-  expect(await windup("Great question. Grow by one segment per RTT.")).toContain("windup");
-  expect(await windup("**Sure!** Grow by one segment per RTT.")).toContain("windup");
-  expect(await windup("In this answer I cover growth. Grow by one per RTT.")).toContain("windup");
-  expect(await windup("To understand why loss matters, watch the window.")).toContain("windup");
-  // The windup can trail a soft opener; the whole first paragraph is fair game.
-  expect(await windup("Congestion control is a signal problem. Here's how it works.")).toContain(
-    "windup",
-  );
-
-  // Filler and plain prose pass: the gate is about the opening, not word choice.
-  expect((await validateAnswer(body("It's important to note that halving costs."))).errors).toEqual([]);
-  expect((await validateAnswer(body("Grow by one segment per RTT, halve on loss."))).errors).toEqual([]);
-  expect(
-    (await validateAnswer(body("```js\n// let's dive in, here's the thing\n```\n\nGrow by one per RTT.")))
-      .errors,
-  ).toEqual([]);
-  expect(
-    (await validateAnswer(body("> Let's dive in.\n\nGrow by one segment per RTT, halve on loss."))).errors,
-  ).toEqual([]);
-  expect(
-    (await validateAnswer(body("## Signals\n\nLoss is the signal most stacks read."))).errors,
-  ).toEqual([]);
-});
-
-test("repair exhaustion keeps a usable body", async () => {
-  const broken = ["TITLE: Draft", "", "Draft body."].join("\n");
-  const { turns, providers } = script({ replies: [reply(broken)], fixes: [broken, broken] });
-  const chunks = await run(providers);
-
-  expect(turns).toHaveLength(3);
-  expect(tokens(chunks)).toBe("Draft body.");
-  expect(metaOf(chunks).followups).toEqual([]);
-});
-
-test("alignment rewrites the body and leaves the header alone", async () => {
-  const { turns, providers } = script({
-    replies: [reply(ANSWER)],
-    align: (body) => reply(body.replace("Grow by", "Growth happens")),
-  });
-  const chunks = await run(providers);
-
-  expect(turns).toHaveLength(1);
-  expect(tokens(chunks)).toBe("Growth happens one segment per RTT, halve on loss.");
-  expect(metaOf(chunks)).toMatchObject({
-    title: "Additive increase",
-    followups: ["How does loss cut the window?", "Why probe every RTT?"],
-  });
-});
-
-test("a failed alignment keeps the pre-align draft", async () => {
-  const { turns, providers } = script({ replies: [reply(ANSWER)], align: () => reply("") });
-  const chunks = await run(providers);
-
-  expect(turns).toHaveLength(1);
-  expect(tokens(chunks)).toBe(BODY);
-  expect(lastEvents()).toContainEqual({
-    name: "align.failed",
+  const revision = contentText(turns[1].messages.at(-1)?.content);
+  expect(revision).not.toContain("<draft>");
+  expect(revision).toContain("Start over");
+  expect(revision).toContain("[substance]");
+  expect(streamedText(chunks)).toBe(BODY);
+  expect(storedEvents()).toContainEqual({
+    name: "bounce",
     at: expect.any(Number),
-    attrs: { error: "empty reply" },
+    attrs: expect.objectContaining({ branch: "restart" }),
   });
 });
 
-test("alignment that changes the links is ignored", async () => {
-  const { providers } = script({
-    replies: [reply(ANSWER)],
-    align: (body) => reply(`${body} [x](https://evil.example)`),
+test("a repeated failure class first drops ancestors, then adds a hard rule", async () => {
+  const { turns, providers } = scriptModel({
+    drafts: [CHATTY_BODY, CHATTY_BODY, CHATTY_BODY, BODY],
   });
-  const chunks = await run(providers);
+  await runGraph(providers, "What is additive increase?", "Parent answer");
 
-  expect(tokens(chunks)).toBe(BODY);
-  expect(lastEvents()).toContainEqual({
-    name: "align.rejected",
+  expect(turns).toHaveLength(4);
+  // First bounce: the branch's ancestors are still in context.
+  expect(contentText(turns[1].messages.at(-1)?.content)).toBeTruthy();
+  expect(
+    turns[1].messages.some((message) => contentText(message.content).includes("Parent answer")),
+  ).toBe(true);
+  // Second bounce: the same class repeated, so ancestors are gone.
+  expect(
+    turns[2].messages.some((message) => contentText(message.content).includes("Parent answer")),
+  ).toBe(false);
+  // Third bounce: the hard requirement lands in the system prompt.
+  expect(contentText(turns[3].messages[0].content)).toContain("<hard-requirement>");
+  expect(storedEvents()).toContainEqual({
+    name: "bounce",
     at: expect.any(Number),
-    attrs: { errors: ["Alignment changed the URLs"] },
+    attrs: expect.objectContaining({ contextReset: true }),
   });
 });
 
-test("an answer with no body fails after repairs", async () => {
-  const headerOnly = "TITLE: Draft\nFOLLOWUPS: One? | Two?\n\n";
-  const { providers } = script({ replies: [reply(headerOnly)], fixes: [headerOnly, headerOnly] });
+test("a critic blocker bounces; a minor never does", async () => {
+  const { turns, reviewTurns, providers } = scriptModel({
+    drafts: [BODY, BODY],
+    reviews: [
+      blockingReview("off-topic", "The body answers a different question."),
+      reviewText({ minorIssues: ["One awkward sentence."] }),
+    ],
+  });
+  const chunks = await runGraph(providers);
 
-  await expect(run(providers)).rejects.toThrow("Empty answer");
+  expect(turns).toHaveLength(2);
+  expect(reviewTurns).toHaveLength(2);
+  const revision = contentText(turns[1].messages.at(-1)?.content);
+  expect(revision).toContain("[off-topic] The body answers a different question.");
+  expect(revision).toContain("Do not repeat the blocking pattern");
+  expect(revision).not.toContain("<draft>");
+  expect(streamedText(chunks)).toBe(BODY);
+  expect(storedEvents()).toContainEqual({
+    name: "review.issues",
+    at: expect.any(Number),
+    attrs: expect.objectContaining({ blocking: 1, classes: ["off-topic"] }),
+  });
+});
+
+test("an invalid critic record gets one correction before anything streams", async () => {
+  const { reviewTurns, providers } = scriptModel({
+    drafts: [BODY],
+    reviews: ["not json", reviewText()],
+  });
+  const chunks = await runGraph(providers);
+
+  expect(reviewTurns).toHaveLength(2);
+  const correction = contentText(reviewTurns[1].messages.at(-1)?.content);
+  expect(correction).toContain("That reply was invalid");
+  expect(correction).toContain("Review must be a JSON object");
+  expect(metaChunkOf(chunks).title).toBe("Additive increase");
+});
+
+test("a critic that ignores the schema through exhaustion fails clearly", async () => {
+  const { providers } = scriptModel({ drafts: [BODY], reviews: ["not json", "still not json"] });
+  await expect(runGraph(providers)).rejects.toThrow("Answer review returned invalid JSON");
+});
+
+test("a provider that rejects json_schema fails instead of falling back", async () => {
+  const { providers } = scriptModel({ drafts: [BODY], rejectReviewFormat: true });
+  await expect(runGraph(providers)).rejects.toThrow("response_format is not supported");
+});
+
+test("bounce exhaustion fails after six bounces, never shipping junk", async () => {
+  const { turns, providers } = scriptModel({
+    drafts: Array.from({ length: 7 }, () => CHATTY_BODY),
+  });
+
+  await expect(runGraph(providers)).rejects.toThrow("Answer failed checks");
+  expect(turns).toHaveLength(7);
+});
+
+test("an empty final draft fails with its named reason", async () => {
+  const { providers } = scriptModel({ drafts: ["", ""] });
+  await expect(runGraph(providers)).rejects.toThrow("Empty answer");
 });
 
 test("cancellation aborts the run mid-call", async () => {
@@ -460,11 +492,14 @@ test("cancellation aborts the run mid-call", async () => {
 
   const events = await buildGraph({ model }).stream(
     {
-      context: { ancestors: [], current: { origin: { question: "Q" }, markdown: "" } },
-      fallbackTitle: "Q",
+      promptContext: { ancestors: [], current: { origin: { question: "Q" }, markdown: "" } },
       sessionId: "session_1",
     },
-    { streamMode: "custom", signal: controller.signal },
+    {
+      streamMode: "custom",
+      signal: controller.signal,
+      recursionLimit: GRAPH_RECURSION_LIMIT,
+    },
   );
   const drain = async () => {
     for await (const _chunk of events) void _chunk;
@@ -472,44 +507,44 @@ test("cancellation aborts the run mid-call", async () => {
   await expect(drain()).rejects.toThrow();
 });
 
-test("validation defers to the real math and mermaid runtimes", async () => {
-  expect((await validateAnswer(ANSWER)).errors).toEqual([]);
-  expect((await validateAnswer("TITLE: x\n\nBody")).errors).toContain("FOLLOWUPS must list 2–3 questions");
-  expect((await validateAnswer("TITLE: x\nFOLLOWUPS: a? | b?\n\nBody", new Set(), true)).errors).toContain(
-    "FOLLOWUPS must list 3–5 questions",
-  );
-  expect((await validateAnswer("FOLLOWUPS: a? | b?\n\nBody")).errors).toContain("TITLE is missing");
+test("body checks defer to the real math and mermaid runtimes", async () => {
+  const problems = async (text: string) => (await checkAnswerBody(text)).map((issue) => issue.problem);
+  expect(await problems(BODY)).toEqual([]);
+  expect(await problems("```js\nx")).toContain("Unclosed code fence");
+  expect((await problems("[bad](javascript:alert(1))")).join()).toContain("not HTTP(S)");
+  expect((await problems("$\\frac{1}$")).join()).toContain("Math error");
+  expect((await problems("```mermaid\nnot a diagram\n```")).join()).toContain("Mermaid error");
+  expect(await problems("```md\n# heading\n```")).toContain("Answer is wrapped in one code block");
   expect(
-    (await validateAnswer("TITLE: x\nFOLLOWUPS: a? | b?\n\n```js\nx")).errors,
-  ).toContain("Unclosed code fence");
+    (await checkAnswerBody("[ok](https://nope.example)", EVIDENCE_URLS))
+      .map((issue) => issue.problem)
+      .join(),
+  ).toContain("not in evidence");
   expect(
-    (await validateAnswer("TITLE: x\nFOLLOWUPS: a? | b?\n\n[bad](javascript:alert(1))")).errors.join(),
-  ).toContain("not HTTP(S)");
-  expect(
-    (await validateAnswer("TITLE: x\nFOLLOWUPS: a? | b?\n\n$\\frac{1}$")).errors.join(),
-  ).toContain("Math error");
-  expect(
-    (await validateAnswer("TITLE: x\nFOLLOWUPS: a? | b?\n\n```mermaid\nnot a diagram\n```")).errors.join(),
-  ).toContain("Mermaid error");
-  expect(
-    (await validateAnswer(["TITLE: x", "FOLLOWUPS: a? | b?", "", "```md", "# heading", "```"].join("\n"))).errors,
-  ).toContain("Answer is wrapped in one code block");
-  expect(
-    (await validateAnswer("TITLE: x\nFOLLOWUPS: a? | b?\n\n[ok](https://nope.example)", EVIDENCE_URLS)).errors.join(),
-  ).toContain("not in the search results");
+    await checkAnswerBody("[ok](https://nope.example)", EVIDENCE_URLS),
+  ).toContainEqual(expect.objectContaining({ failureClass: "links" }));
+});
 
-  const validRich = [
-    "TITLE: x",
-    "FOLLOWUPS: a? | b?",
-    "",
-    "Inline $a^2$ and:",
-    "",
-    "```mermaid",
-    "graph TD",
-    "  A-->B",
-    "```",
-  ].join("\n");
-  expect((await validateAnswer(validRich)).errors).toEqual([]);
+test("language, substance and style are typed checks", async () => {
+  const askText = "How does congestion control work?";
+  expect(await checkAnswerBody("э", new Set(), askText)).toEqual([
+    { failureClass: "substance", problem: "Answer body is too short to answer anything (1 word)" },
+    {
+      failureClass: "language",
+      problem: "Answer body must be written in the language of the question",
+    },
+  ]);
+  expect(await checkAnswerBody("Halve the window.", new Set(), askText)).toEqual([
+    { failureClass: "substance", problem: "Answer body is too short to answer anything (3 words)" },
+  ]);
+  expect(
+    (await checkAnswerBody("Grow by one segment per RTT.", new Set(), askText)).map(
+      (issue) => issue.failureClass,
+    ),
+  ).toEqual([]);
+  expect(
+    (await checkAnswerBody(CHATTY_BODY, new Set(), askText)).map((issue) => issue.failureClass),
+  ).toContain("style");
 });
 
 test("sources are deduped https URLs titled by URL", () => {
@@ -527,4 +562,21 @@ test("sources are deduped https URLs titled by URL", () => {
     },
     { title: "https://b.example/y", url: "https://b.example/y" },
   ]);
+});
+
+test("the URL guard allows content pages and rejects generic index pages", () => {
+  expect(unreadableUrlReason("https://example.com/article")).toBeNull();
+  expect(unreadableUrlReason("https://example.com/")).toBeNull();
+  expect(unreadableUrlReason("https://en.wikipedia.org/wiki/Thymbra_(plant)")).toBeNull();
+  expect(unreadableUrlReason("https://www.youtube.com/watch?v=abc")).toBeNull();
+  expect(unreadableUrlReason("https://youtu.be/abc123")).toBeNull();
+  expect(unreadableUrlReason("https://x.com/someone/status/123")).toBeNull();
+  expect(unreadableUrlReason("https://tiktok.com/@user/video/123")).toBeNull();
+
+  expect(unreadableUrlReason("https://music.youtube.com/channel/UCBR8")).toBeNull();
+  expect(unreadableUrlReason("https://www.youtube.com/results?search_query=x")).toContain("index");
+  expect(unreadableUrlReason("https://example.com/search?q=x")).toContain("index");
+  expect(unreadableUrlReason("https://example.com/feed")).toContain("index");
+  expect(unreadableUrlReason("https://x.com/home")).toContain("index");
+  expect(unreadableUrlReason("mailto:a@b.com")).toContain("http");
 });

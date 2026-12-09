@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { titleFromAsk } from "@burrowai/types";
 import { useReactFlow } from "@xyflow/react";
-import { apiFetch, onAuthExpired, type Session } from "@/lib/api";
+import { apiFetch, errorText, onAuthExpired, type Session } from "@/lib/api";
 import { AuthScreen } from "@/components/auth-screen";
 import { BurrowSidebar } from "@/components/burrow-sidebar";
 import { CatchUpDialog, type CatchUpStage } from "@/components/catch-up-dialog";
@@ -266,7 +266,8 @@ export function App({
       return null;
     }
     const createResult = await createBurrow("New burrow");
-    if ("burrow" in createResult) selectBurrow(createResult.burrow.id);
+    if ("error" in createResult) return createResult.error;
+    selectBurrow(createResult.burrow.id);
     return null;
   };
 
@@ -281,6 +282,7 @@ export function App({
     if ("error" in createResult) return createResult.error;
     const newBurrowId = createResult.burrow.id;
     const firstAskController = new AbortController();
+    let firstAskFailure = "";
     const firstCardId = await new Promise<string>((resolveFirstCardId) => {
       void askApi(
         {
@@ -297,11 +299,18 @@ export function App({
           resolveFirstCardId(streamEvent.nodeId);
         },
       )
-        .catch(() => undefined)
+        .catch((askCause) => {
+          firstAskFailure = errorText(askCause);
+        })
         .finally(() => resolveFirstCardId(""));
     });
     if (!firstCardId) {
-      toast.error("The burrow was created, but its first answer could not start.");
+      // The burrow exists but is empty; say why the first answer never started.
+      toast.error(
+        firstAskFailure
+          ? `The burrow was created, but its first answer could not start (${firstAskFailure})`
+          : "The burrow was created, but its first answer could not start.",
+      );
       return null;
     }
     // Select first, so the new card's focus is the latest intent.

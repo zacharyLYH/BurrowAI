@@ -77,7 +77,9 @@ const statusOf = (error: unknown): Status => {
 
 const kindOf = (name: string) => {
   const [head, tail] = name.split(".");
-  return head === "graph" && ["validate", "repair", "align"].includes(tail) ? tail : head;
+  return head === "graph" && ["check", "review", "bounce", "deliver", "fail"].includes(tail)
+    ? tail
+    : head;
 };
 
 const close = (span: Span, status: Status, error?: unknown) => {
@@ -263,7 +265,7 @@ export function startTraceMaintenance() {
   const failureDays = Number(process.env.TRACE_FAILURE_RETENTION_DAYS ?? 30);
   const interval = Number(process.env.TRACE_PURGE_INTERVAL_MS ?? 21_600_000);
   const grace = Number(
-    process.env.TRACE_GRACE_MS ?? Number(process.env.RUN_TIMEOUT_MS ?? 480_000) + 3_600_000,
+    process.env.TRACE_GRACE_MS ?? Number(process.env.RUN_TIMEOUT_MS ?? 1_800_000) + 3_600_000,
   );
   const sweep = () => {
     const now = Date.now();

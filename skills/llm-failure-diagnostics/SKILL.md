@@ -9,9 +9,9 @@ description: Investigate BurrowAI model/provider failures from Docker JSON logs 
 
 `EmptyReplyError` means `message.content` was not a non-empty string and there were no tool calls. It does **not** prove the provider generated nothing.
 
-Check `model.call.failed` first:
+Check `model.call` first. When `TRACE_CONVERSATIONS` is on, its `model.request` and `model.response` events carry the exact messages, reply, and reasoning:
 
-- `purpose`: `answer`, `repair`, `align`, or `gap`
+- `purpose`: `answer`, `review`, or `gap`
 - `errorName`, `finish`
 - `contentType`, `textChars`, `contentParts`, `partTypes`, `contentKeys`
 - `messageKeys`, `reasoningChars`, `refusalChars`
@@ -25,11 +25,11 @@ A reply with `finish=stop`, output tokens > 0, and `textChars=0` is usually reas
 1. Get node id, burrow id, and rough time from the report. Switch to node id immediately; do not keep using the email.
 2. Pull non-HTTP logs for the node.
 3. Reconstruct calls in order. Note `purpose`, `finish`, `toolCalls`, `prompt`/`completion`.
-4. Follow `validate.errors` -> `purpose=repair` -> `align.ok`/`align.rejected`.
-5. Read `run.done` for final status, call count, ctx, chars, error.
+4. Follow `body.check` -> `review.issues` -> `bounce`, then the next `purpose=answer` round.
+5. Read the terminal `node.done`/`node.error` row or root trace attrs for status, calls, ctx, chars, error.
 6. Check `push.notify.failed` and the push subscription if a notification was expected.
 7. Confirm the stored row with the DB query below.
-8. If the fields still do not answer the question, add shape logging (never content) and reproduce. Do not guess.
+8. Read the captured conversation before adding anything. Only add shape attrs if the conversation still does not answer the question.
 
 ## Useful queries
 
@@ -52,7 +52,7 @@ Only the interesting events:
 
 ```sh
 docker logs burrowai-api-1 --since 6h 2>&1 \
-  | grep -E '"event":"(model.call|model.call.failed|validate.errors|align.ok|align.rejected|align.failed|run.progress|run.done|push.notify.failed)"'
+  | grep -E '"event":"(model.call|model.retry|graph.check|graph.review|graph.bounce|run.progress|push.notify)"'
 ```
 
 Recent failures:
@@ -64,17 +64,17 @@ docker logs burrowai-api-1 --since 24h 2>&1 \
   | tail -20
 ```
 
-Empty replies and repair calls:
+Empty replies and review calls:
 
 ```sh
 docker logs burrowai-api-1 --since 24h 2>&1 | grep '"errorName":"EmptyReplyError"'
-docker logs burrowai-api-1 --since 24h 2>&1 | grep '"purpose":"repair"'
+docker logs burrowai-api-1 --since 24h 2>&1 | grep '"purpose":"review"'
 ```
 
 Pretty-print JSON logs when `jq` exists:
 
 ```sh
-docker logs burrowai-api-1 --since 6h 2>&1 | jq -c 'select(.event=="model.call.failed")'
+docker logs burrowai-api-1 --since 6h 2>&1 | jq -c 'select(.event=="model.call")'
 ```
 
 Stored node row (read-only; do not select markdown or user data unless needed):
@@ -94,10 +94,11 @@ console.log(db.prepare(
 ## Log glossary
 
 - `model.call`: successful call. `purpose`, model/host, latency, tools, usage, finish.
-- `model.call.failed`: same fields plus error fields and response-shape diagnostics.
-- `validate.errors`: why repair fired.
-- `align.ok` / `align.rejected` / `align.failed`: post-validation delivery pass.
-- `run.done`: terminal status, calls, ctx, chars, sources, followups, error.
+- `model.request` / `model.response`: temporary full conversation capture, including reasoning.
+- `body.check`: static check errors and word count.
+- `review.issues`: critic blocking and minor findings.
+- `bounce`: repair/restart branch, classes, ancestry reset, hard rule.
+- Root trace attrs: terminal status, calls, ctx, chars, sources, followups, error.
 - `push.notify.failed`: push delivery failure. Successes are not logged.
 - `circuit.state`: breaker opened/closed; can mask the original provider error.
 
@@ -112,10 +113,10 @@ console.log(db.prepare(
 7. **A retry is not a controlled experiment.** It re-runs search, so the answer and repair prompt differ. One success does not prove a fix.
 8. **Same session and model.** Retry reuses `sessionId=node.id`; deterministic failures repeat.
 9. **The circuit breaker hides the root cause.** Repeated empty replies open the model circuit; check `circuit.state`.
-10. **PII and secrets.** Redact emails in docs; never print API keys, provider rows, or full user content.
+10. **PII and secrets.** Conversation events contain user content and reasoning. Keep them local, redact emails in docs, and never print API keys or provider rows.
 11. **Older builds lack diagnostics.** Confirm the deployed build includes the `contentType`/`reasoningChars` fields.
 12. **Push silence is not proof of no run.** Failure push is best-effort; check `push.notify.failed` and the subscription.
-13. **Mock-provider markers.** `## Alignment`, `## Gap`, `zzfail`, `zzempty`, `zztimeout`; align calls live in `alignCalls`, not `calls`.
+13. **Mock-provider markers.** `## Gap`, `zzfail`, `zzempty`, `zztimeout`; critic calls are the only structured `response_format` calls.
 
 ## Case study
 
@@ -130,7 +131,7 @@ console.log(db.prepare(
 
 - `apps/api/src/llm.ts`: parsing, `EmptyReplyError`, diagnostics, retry.
 - `apps/api/src/runs.ts`: run trace attrs, terminal notify, gap.
-- `apps/api/src/graph.ts`: `purpose`, validate/repair/align flow.
+- `apps/api/src/graph.ts`: `purpose`, generate/check/review/bounce flow.
 - `apps/api/src/trace.ts`, `trace-store.ts`: span capture and storage; read them
   with the `trace-query` skill.
 - `apps/api/src/push.ts`: completion/failure payloads.
@@ -138,4 +139,4 @@ console.log(db.prepare(
 
 ## Rule
 
-If the trace does not answer the question, add shape attrs or events (never content) and reproduce. Never write a postmortem that says "provider anomaly" without `contentType`, `reasoningChars`, and usage evidence.
+Read the captured conversation first. If it cannot explain the failure, add shape attrs and reproduce. Never write a postmortem that says "provider anomaly" without `contentType`, reasoning, and usage evidence.

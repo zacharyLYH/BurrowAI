@@ -7,18 +7,28 @@ import {
   patchBurrow,
   putNode,
 } from "./db.ts";
-import { buildGraph, type AgentProviders, type GraphChunk } from "./graph.ts";
-import { buildRequest, type PromptContext } from "./prompt.ts";
+import {
+  buildGraph,
+  GRAPH_RECURSION_LIMIT,
+  type AgentProviders,
+  type GraphChunk,
+} from "./graph.ts";
+import { askTextOf, buildGapRequest, type PromptContext } from "./prompt-builder.ts";
 import { PROMPT_HASH, PROMPT_VERSION } from "./prompts.ts";
 import { providersForCard } from "./provider.ts";
 import { notify } from "./push.ts";
+import { failureReason, streamTokensOf } from "./text.ts";
 import { trace, type Trace } from "./trace.ts";
 
 // View-layer pacing so tokens land one at a time like a real stream.
 const TOKEN_PACE_MS = Number(process.env.TOKEN_PACE_MS ?? 18);
-// Eight minutes per run, search included; the graph enforces its own call limits.
-const RUN_TIMEOUT_MS = Number(process.env.RUN_TIMEOUT_MS ?? 480_000);
+// Thirty minutes per run, six bounces included; the graph enforces its own limits.
+const RUN_TIMEOUT_MS = Number(process.env.RUN_TIMEOUT_MS ?? 1_800_000);
 type Subscriber = (event: Event) => Promise<void>;
+
+// A settled card's status, as the trace records it.
+const TRACE_STATUS_BY_CARD = { answered: "ok", stopped: "cancelled", failed: "error" } as const;
+type SettledCardStatus = keyof typeof TRACE_STATUS_BY_CARD;
 
 export type Run = {
   userId: string;
@@ -32,10 +42,7 @@ export type Run = {
 };
 
 // A run lives here, not in the request, so a refresh can reattach to it.
-const activeRuns = new Map<string, Run>();
-
-const failureReason = (error: unknown) =>
-  error instanceof Error ? error.message : "Failed";
+const activeAnswerRuns = new Map<string, Run>();
 
 const saveCardPatch = (userId: string, node: Node, cardPatch: Partial<Node>) => {
   try {
@@ -49,153 +56,172 @@ const saveCardPatch = (userId: string, node: Node, cardPatch: Partial<Node>) => 
 
 // A new burrow wears its root's generated title. A manual rename (the stored
 // title no longer matches the card) or a collision keeps the name it has.
-const renameBurrowToRoot = (userId: string, node: Node, title: string) => {
-  const trimmed = title.trim();
-  if (!trimmed || getBurrow(userId, node.burrowId)?.burrow.title !== node.title) return null;
+const renameBurrowToRoot = (userId: string, node: Node, generatedTitle: string) => {
+  const trimmedTitle = generatedTitle.trim();
+  if (!trimmedTitle || getBurrow(userId, node.burrowId)?.burrow.title !== node.title) return null;
   try {
-    return patchBurrow(userId, node.burrowId, { title: trimmed })?.title ?? null;
+    return patchBurrow(userId, node.burrowId, { title: trimmedTitle })?.title ?? null;
   } catch {
     // Titles are unique per owner; an automatic rename never fails a run.
     return null;
   }
 };
 
-async function broadcast(run: Run, event: Event) {
+async function broadcastToSubscribers(run: Run, event: Event) {
   for (const subscriber of run.subscribers) await subscriber(event);
 }
 
-async function execute(run: Run, node: Node) {
+async function executeAnswerRun(run: Run, node: Node) {
   const { signal } = run.abort;
-  const timer = setTimeout(() => run.abort.abort("timeout"), RUN_TIMEOUT_MS);
-  let meta: Meta = {
+  const runTimeoutTimer = setTimeout(() => run.abort.abort("timeout"), RUN_TIMEOUT_MS);
+  let answerMeta: Meta = {
     title: node.title,
     sources: [],
     followups: [],
     attachments: node.attachments,
   };
-  let answer = "";
-  let gap = "";
-  // The first prompt and the last answer's completion define lineage size.
-  let promptTokens: number | undefined;
-  let completionTokens: number | undefined;
-  let calls = 0;
-  let ctxTokens: number | undefined;
-  let outcome: { status: Node["status"]; error: string } = { status: "failed", error: "" };
+  let answerMarkdown = "";
+  let gapMarkdown = "";
+  // The first prompt and the last answer call's completion define lineage size.
+  let firstPromptTokens: number | undefined;
+  let lastCompletionTokens: number | undefined;
+  let modelCallCount = 0;
+  let runOutcome: { status: SettledCardStatus; error: string } = { status: "failed", error: "" };
 
-  const emitPaced = async (event: Event) => {
-    await broadcast(run, event);
+  // Lineage size: the first prompt plus the last answer call's completion.
+  const lineageTokenCount = () =>
+    firstPromptTokens !== undefined && lastCompletionTokens !== undefined
+      ? firstPromptTokens + lastCompletionTokens
+      : undefined;
+
+  const emitPacedEvent = async (event: Event) => {
+    await broadcastToSubscribers(run, event);
     await new Promise((resolve) => setTimeout(resolve, TOKEN_PACE_MS));
   };
 
   // A generated title belongs to the card only while the row still carries the
   // title the run started with; a rename typed mid-run wins.
-  const settledTitle = (liveCard: Node, generatedTitle: string) =>
+  const resolveCardTitle = (liveCard: Node, generatedTitle: string) =>
     liveCard.title !== node.title ? liveCard.title : generatedTitle;
 
   // One exit for both outcomes. Base the write on the live row, not the
   // run-start node: a card may have been dragged or resized while it streamed,
   // and the run owns only its own fields.
-  const finish = (cause?: unknown) => {
-    const why = signal.reason;
-    const status = !cause ? "answered" : why === "cancel" ? "stopped" : "failed";
-    const error =
-      !cause || why === "cancel" ? "" : why === "timeout" ? "Timed out" : failureReason(cause);
-    outcome = { status, error };
-    const storedGap = gap.trim();
+  const settleCard = (cause?: unknown) => {
+    const abortReason = signal.reason;
+    const cardStatus = !cause ? "answered" : abortReason === "cancel" ? "stopped" : "failed";
+    const cardError =
+      !cause || abortReason === "cancel"
+        ? ""
+        : abortReason === "timeout"
+          ? "Timed out"
+          : failureReason(cause);
+    runOutcome = { status: cardStatus, error: cardError };
+    const storedGapMarkdown = gapMarkdown.trim();
     const liveCard = getNode(run.userId, node.id) ?? node;
     saveCardPatch(run.userId, liveCard, {
-      ...meta,
-      title: settledTitle(liveCard, meta.title),
-      markdown: answer,
-      ...(storedGap ? { gap: storedGap } : {}),
-      ctxTokens,
-      status,
-      error,
+      ...answerMeta,
+      title: resolveCardTitle(liveCard, answerMeta.title),
+      markdown: answerMarkdown,
+      ...(storedGapMarkdown ? { gap: storedGapMarkdown } : {}),
+      ctxTokens: lineageTokenCount(),
+      status: cardStatus,
+      error: cardError,
     });
   };
 
   // One terminal notification per run. A success never becomes a failure push
   // even if something throws after the card is saved.
-  let notified = false;
-  const announce = (kind: "completion" | "failure") => {
-    if (notified) return;
-    notified = true;
+  let noticeSent = false;
+  const sendTerminalNotice = (kind: "completion" | "failure") => {
+    if (noticeSent) return;
+    noticeSent = true;
     void notify(kind, run.userId, node.burrowId, node.id).catch(() => undefined);
   };
 
   try {
     // The first event carries the stored row, so the client never guesses at
     // placement, title or defaults.
-    await broadcast(run, { nodeId: node.id, type: "node.pending", node });
+    await broadcastToSubscribers(run, { nodeId: node.id, type: "node.pending", node });
 
-    const { model: complete, search, asset, summary } = providersForCard(run.userId, node.id);
+    const {
+      model: callModel,
+      search: runSearch,
+      asset: fetchAsset,
+      summary: providerSummary,
+    } = providersForCard(run.userId, node.id);
     run.trace.set({
-      model: summary.model.name,
-      modelHost: summary.model.host,
+      model: providerSummary.model.name,
+      modelHost: providerSummary.model.host,
       promptVersion: PROMPT_VERSION,
       promptHash: PROMPT_HASH,
-      searchHost: summary.search?.host ?? null,
-      searchName: summary.search?.name ?? null,
+      searchHost: providerSummary.search?.host ?? null,
+      searchName: providerSummary.search?.name ?? null,
     });
-    const providers: AgentProviders = {
+    const agentProviders: AgentProviders = {
       model: async (messages, options) => {
-        const call = ++calls;
-        const reply = await trace.traced(
+        const callNumber = ++modelCallCount;
+        const purpose = options?.purpose ?? "answer";
+        const modelReply = await trace.traced(
           "model.call",
           {
-            purpose: options?.purpose ?? "answer",
-            model: summary.model.name,
-            host: summary.model.host,
+            purpose,
+            model: providerSummary.model.name,
+            host: providerSummary.model.host,
             tools: options?.tools?.length ?? 0,
           },
-          () => complete(messages, options),
-          (value) => ({
-            finish: value.finishReason ?? null,
-            prompt: value.usage?.promptTokens ?? null,
-            completion: value.usage?.completionTokens ?? null,
-            toolCalls: value.toolCalls.length,
+          () => callModel(messages, options),
+          (replyValue) => ({
+            finish: replyValue.finishReason ?? null,
+            reasoning: replyValue.reasoning.length,
+            prompt: replyValue.usage?.promptTokens ?? null,
+            completion: replyValue.usage?.completionTokens ?? null,
+            toolCalls: replyValue.toolCalls.length,
           }),
         );
-        // First prompt is the full lineage; the last call before meta is the answer.
-        if (call === 1) promptTokens = reply.usage?.promptTokens;
-        completionTokens = reply.usage?.completionTokens;
-        return reply;
+        // The first prompt is the full lineage; the last answer call completes it.
+        // Review and gap calls are not part of the answer's size.
+        if (callNumber === 1) firstPromptTokens = modelReply.usage?.promptTokens;
+        if (purpose === "answer") {
+          lastCompletionTokens = modelReply.usage?.completionTokens;
+        }
+        return modelReply;
       },
-      ...(search
+      ...(runSearch
         ? {
             search: (query: string, signal?: AbortSignal) => {
-              const kind = URL.canParse(query) ? "url" : "query";
-              const host = kind === "url" ? new URL(query).hostname : undefined;
+              const queryKind = URL.canParse(query) ? "url" : "query";
+              const queryHost = queryKind === "url" ? new URL(query).hostname : undefined;
               return trace.traced(
                 "search.call",
-                { query, kind, host: host ?? null },
-                () => search(query, signal),
-                (text) => ({ chars: text.length }),
+                { query, kind: queryKind, host: queryHost ?? null },
+                () => runSearch(query, signal),
+                (searchResultText) => ({ chars: searchResultText.length }),
               );
             },
           }
         : {}),
-      ...(asset
+      ...(fetchAsset
         ? {
             asset: (url: string, signal?: AbortSignal) =>
               trace.traced(
                 "asset.fetch",
                 { url },
-                () => asset(url, signal),
-                (result) =>
-                  result.ok
-                    ? { kind: result.asset.kind, bytes: result.asset.size }
-                    : { fallback: result.fallback, reason: result.reason },
+                () => fetchAsset(url, signal),
+                (assetResult) =>
+                  assetResult.ok
+                    ? { kind: assetResult.asset.kind, bytes: assetResult.asset.size }
+                    : { fallback: assetResult.fallback, reason: assetResult.reason },
               ),
           }
         : {}),
     };
-    const graph = buildGraph(providers);
+    const answerGraph = buildGraph(agentProviders);
     // One stable session per turn: retries and the gap step reuse its cache.
     const sessionId = node.id;
     // Ancestors carry metadata only; the current node carries image bytes, which
     // live in this request and are never written back to markdown.
-    const context: PromptContext = {
+    const promptContext: PromptContext = {
       ancestors: node.parentId ? lineageWithAssets(run.userId, node.parentId) : [],
       current: {
         origin: node.origin,
@@ -204,103 +230,98 @@ async function execute(run: Run, node: Node) {
       },
       isRoot: node.parentId === null,
     };
-    const events = await graph.stream(
+    const graphChunks = await answerGraph.stream(
       {
-        context,
-        fallbackTitle: node.title,
+        promptContext,
         sessionId,
-        attachments: node.attachments,
+        attachedAssetUrls: node.attachments,
       },
-      { streamMode: "custom", signal: run.abort.signal },
+      { streamMode: "custom", signal: run.abort.signal, recursionLimit: GRAPH_RECURSION_LIMIT },
     );
 
-    for await (const chunk of events as AsyncIterable<GraphChunk>) {
+    for await (const chunk of graphChunks as AsyncIterable<GraphChunk>) {
       // The graph can finish producing before we finish pacing tokens; abort here
       // too, so stop and timeout still cut the visible stream.
       signal.throwIfAborted();
       if (chunk.type === "meta") {
-        // Answer calls are done; ctx freezes here so the later gap call cannot shift it.
-        ctxTokens =
-          promptTokens !== undefined && completionTokens !== undefined
-            ? promptTokens + completionTokens
-            : undefined;
+        // The header precedes the body tokens and carries no ctxTokens: the
+        // run still has to finish, so lineage size belongs to node.done.
         const liveCard = getNode(run.userId, node.id);
-        meta = {
-          title: liveCard ? settledTitle(liveCard, chunk.title) : chunk.title,
+        answerMeta = {
+          title: liveCard ? resolveCardTitle(liveCard, chunk.title) : chunk.title,
           sources: chunk.sources,
           followups: chunk.followups,
           attachments: chunk.attachments,
-          ...(ctxTokens !== undefined ? { ctxTokens } : {}),
         };
         // The root names its burrow; the client hears only about a name that stuck.
-        const burrowTitle = !node.parentId
-          ? renameBurrowToRoot(run.userId, node, meta.title)
+        const renamedBurrowTitle = !node.parentId
+          ? renameBurrowToRoot(run.userId, node, answerMeta.title)
           : null;
-        await broadcast(run, {
+        await broadcastToSubscribers(run, {
           nodeId: node.id,
           type: "node.meta",
-          ...meta,
-          ...(burrowTitle ? { burrowTitle } : {}),
+          ...answerMeta,
+          ...(renamedBurrowTitle ? { burrowTitle: renamedBurrowTitle } : {}),
         });
       } else if (chunk.type === "progress") {
         trace.event("run.progress", { line: chunk.line });
-        await broadcast(run, { nodeId: node.id, type: "node.progress", line: chunk.line });
+        await broadcastToSubscribers(run, {
+          nodeId: node.id,
+          type: "node.progress",
+          line: chunk.line,
+        });
       } else {
-        answer += chunk.text;
-        await emitPaced({ nodeId: node.id, type: "node.token", text: chunk.text });
+        answerMarkdown += chunk.text;
+        await emitPacedEvent({ nodeId: node.id, type: "node.token", text: chunk.text });
       }
     }
 
     // An answer with no text is a failed run, not an empty card: retry is the
     // only way forward, and the stored meta (title, sources) is kept.
-    if (!answer.trim()) throw new Error("Empty answer");
+    if (!answerMarkdown.trim()) throw new Error("Empty answer");
 
     if (node.prediction) {
-      const request = buildRequest({
-        kind: "gap",
-        question: node.origin.question || node.title,
-        answer,
+      const gapRequest = buildGapRequest({
+        question: askTextOf(node.origin) || node.title,
+        answer: answerMarkdown,
         prediction: node.prediction,
       });
-      const reply = await providers.model(request.messages, {
+      const gapReply = await agentProviders.model(gapRequest.messages, {
         sessionId,
         signal: run.abort.signal,
         purpose: "gap",
       });
-      const gapText = reply.content.trim();
-      if (!gapText) throw new Error("Empty gap explanation");
-      for (const token of gapText.match(/\S+\s*/g) ?? []) {
+      const gapReplyText = gapReply.content.trim();
+      if (!gapReplyText) throw new Error("Empty gap explanation");
+      for (const gapToken of streamTokensOf(gapReplyText)) {
         signal.throwIfAborted();
-        gap += token;
-        await emitPaced({ nodeId: node.id, type: "node.gap.token", text: token });
+        gapMarkdown += gapToken;
+        await emitPacedEvent({ nodeId: node.id, type: "node.gap.token", text: gapToken });
       }
     }
 
-    finish();
-    announce("completion");
+    settleCard();
+    sendTerminalNotice("completion");
   } catch (cause) {
-    finish(cause);
-    if (outcome.status === "failed") announce("failure");
+    settleCard(cause);
+    if (runOutcome.status === "failed") sendTerminalNotice("failure");
   } finally {
-    clearTimeout(timer);
-    if (activeRuns.get(node.id) === run) activeRuns.delete(node.id);
-    const reason = signal.reason;
-    const status =
-      outcome.status === "answered"
-        ? "ok"
-        : outcome.status === "stopped"
-          ? "cancelled"
-          : reason === "timeout"
-            ? "timeout"
-            : "error";
+    clearTimeout(runTimeoutTimer);
+    if (activeAnswerRuns.get(node.id) === run) activeAnswerRuns.delete(node.id);
+    // One mapping from the card's outcome to the trace's terminal status; a
+    // timeout is the only failure that gets its own name.
+    const traceStatus =
+      runOutcome.status === "failed" && signal.reason === "timeout"
+        ? "timeout"
+        : TRACE_STATUS_BY_CARD[runOutcome.status];
     run.trace.set({
-      calls,
-      ctx: ctxTokens ?? null,
-      chars: answer.length,
-      sources: meta.sources.length,
-      followups: meta.followups.length,
+      calls: modelCallCount,
+      ctx: lineageTokenCount() ?? null,
+      chars: answerMarkdown.length,
+      sources: answerMeta.sources.length,
+      followups: answerMeta.followups.length,
     });
-    run.trace.finish(status, outcome.error || undefined);
+    run.trace.finish(traceStatus, runOutcome.error || undefined);
   }
 }
 
@@ -320,7 +341,7 @@ export function startRun(
     done: Promise.resolve(),
     trace: trace.current(),
   };
-  activeRuns.set(node.id, run);
+  activeAnswerRuns.set(node.id, run);
   run.done = trace.run(
     {
       name: "answer",
@@ -339,14 +360,14 @@ export function startRun(
       run.trace = runTrace;
       // Let the starter subscribe before the first event is emitted.
       await Promise.resolve();
-      await execute(run, node);
+      await executeAnswerRun(run, node);
     },
   );
   return run;
 }
 
 export const getRun = (userId: string, nodeId: string) => {
-  const run = activeRuns.get(nodeId);
+  const run = activeAnswerRuns.get(nodeId);
   return run?.userId === userId ? run : undefined;
 };
 
@@ -364,7 +385,7 @@ export function cancelRun(userId: string, nodeId: string) {
 
 // A deleted burrow must not keep spending model calls on cards nobody can see.
 export function cancelBurrow(userId: string, burrowId: string) {
-  for (const run of activeRuns.values()) {
+  for (const run of activeAnswerRuns.values()) {
     if (run.userId === userId && run.burrowId === burrowId) run.abort.abort("cancel");
   }
 }

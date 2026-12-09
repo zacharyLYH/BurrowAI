@@ -67,4 +67,8 @@ test("a crashed run is settled when a client reattaches", async () => {
 
   const after = (await (await fetch(`${URL}/burrows/${fixtureBurrow.id}`, { headers: { cookie } })).json()) as { nodes: BurrowNode[] };
   expect(after.nodes.find((node) => node.id === nodeId)?.status).toBe("stopped");
+  // A restart is not a user stop: the row keeps the reason it never finished.
+  expect(after.nodes.find((node) => node.id === nodeId)?.error).toBe(
+    "The server restarted before this answer finished.",
+  );
 });

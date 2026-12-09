@@ -12,7 +12,14 @@ import {
   setRecapError,
   setRecapScript,
 } from "./db.ts";
-import { chatCompletion, type ChatMessage, type ProviderConfig } from "./llm.ts";
+import {
+  askStructured,
+  chatCompletion,
+  parseJsonReply,
+  type ChatMessage,
+  type Checked,
+  type ProviderConfig,
+} from "./llm.ts";
 import { notify } from "./push.ts";
 import {
   checkCritique,
@@ -22,11 +29,10 @@ import {
   recapSnapshot,
   recapWords,
   SCRIPT_FORMAT,
-  words,
   writerMessages,
-  type Checked,
   type Issue,
 } from "./recap-script.ts";
+import { failureReason, wordCount } from "./text.ts";
 import { trace, type Trace } from "./trace.ts";
 
 type Job = {
@@ -42,6 +48,8 @@ type Job = {
 };
 
 type StartedRecap = { job: Job } | { error: string; status: 400 | 404 | 409 };
+
+const MAX_REVIEW_ROUNDS = 3;
 
 // One live job per burrow, in memory only. A ready job is removed; a failed one
 // stays so the UI can show the error and offer a fresh attempt.
@@ -65,7 +73,6 @@ export function cancelRecap(burrowId: string, recapId: string) {
   if (job?.recapId === recapId) job.abort.abort("cancel");
 }
 
-const failureReason = (error: unknown) => (error instanceof Error ? error.message : "Failed");
 const blocking = (issues: Issue[]) => issues.filter((issue) => issue.severity !== "minor");
 
 const advance = (job: Job, state: RecapJobState, detail: string) => {
@@ -74,57 +81,29 @@ const advance = (job: Job, state: RecapJobState, detail: string) => {
   trace.event("run.progress", { line: detail });
 };
 
-const jsonOf = (content: string): unknown => {
-  try {
-    return JSON.parse(content);
-  } catch {
-    const start = content.indexOf("{");
-    const end = content.lastIndexOf("}");
-    if (start < 0 || end <= start) return null;
-    try {
-      return JSON.parse(content.slice(start, end + 1));
-    } catch {
-      return null;
-    }
-  }
-};
-
 // Provider output is untrusted even with a schema request: validate, then give
 // one repair attempt with the concrete errors, then fail.
-async function askJson<T>(
+const askJson = <T>(
   model: ProviderConfig,
   messages: ChatMessage[],
   format: Record<string, unknown>,
   check: (value: unknown) => Checked<T>,
   signal: AbortSignal,
-): Promise<T> {
-  const attempt = async (conversation: ChatMessage[]) => {
-    const reply = await chatCompletion(model, conversation, {
-      signal,
-      responseFormat: format,
-      timeoutMessage: "Recap model timed out",
-    });
-    return { content: reply.content, checked: check(jsonOf(reply.content)) };
-  };
-
-  const first = await attempt(messages);
-  if (first.checked.errors === undefined) return first.checked.value;
-  trace.event("validate.errors", { errors: first.checked.errors });
-  const repaired = await attempt([
-    ...messages,
-    { role: "assistant", content: first.content },
-    {
-      role: "user",
-      content: `That reply was invalid: ${first.checked.errors.join("; ")}. Return the corrected JSON only.`,
-    },
-  ]);
-  if (repaired.checked.errors !== undefined) {
-    throw new Error(
-      `Recap model returned invalid JSON: ${repaired.checked.errors.slice(0, 3).join("; ")}`,
-    );
-  }
-  return repaired.checked.value;
-}
+): Promise<T> =>
+  askStructured({
+    label: "Recap model",
+    messages,
+    request: async (conversation) =>
+      (
+        await chatCompletion(model, conversation, {
+          signal,
+          responseFormat: format,
+          timeoutMessage: "Recap model timed out",
+        })
+      ).content,
+    check: (replyContent) => check(parseJsonReply(replyContent)),
+    onInvalid: (errors) => trace.event("validate.errors", { errors }),
+  });
 
 async function produce(job: Job, runTrace: Trace): Promise<void> {
   const { userId, recapId, burrowId } = job;
@@ -147,7 +126,7 @@ async function produce(job: Job, runTrace: Trace): Promise<void> {
     const snapshot = recapSnapshot(started.nodes);
     runTrace.set({
       snapshotCards: snapshot.cards,
-      snapshotWords: words(snapshot.text),
+      snapshotWords: wordCount(snapshot.text),
       ...(snapshot.omitted ? { omittedCards: snapshot.omitted } : {}),
     });
     advance(
@@ -182,7 +161,7 @@ async function produce(job: Job, runTrace: Trace): Promise<void> {
     // The writer always goes first; the critic only reacts to a script.
     script = await write(1);
     let rounds = 1;
-    for (; rounds <= 3; rounds++) {
+    for (; rounds <= MAX_REVIEW_ROUNDS; rounds++) {
       advance(job, "reviewing", `Review round ${rounds}`);
       const issues = await runTrace.traced(
         "recap.critic",
@@ -206,7 +185,7 @@ async function produce(job: Job, runTrace: Trace): Promise<void> {
       );
       const majors = blocking(issues);
       if (majors.length === 0) break;
-      if (rounds === 3) {
+      if (rounds === MAX_REVIEW_ROUNDS) {
         throw new Error(`Recap failed review: ${majors[0].problem}`);
       }
       advance(job, "drafting", `Revising, round ${rounds}`);

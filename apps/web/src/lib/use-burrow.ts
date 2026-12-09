@@ -10,12 +10,9 @@ import {
   type Size,
   type Viewport,
 } from "@burrowai/types";
-import { apiFetch, apiJson } from "./api";
+import { apiFetch, apiJson, errorText } from "./api";
 import { liveContent } from "./live-content";
 import { ask as askApi, attach as attachApi, cancel } from "./stream";
-
-const failureMessage = (cause: unknown) =>
-  cause instanceof Error ? cause.message : "Failed";
 
 // A run outlives its HTTP stream, so a dropped connection is a reconnect, not a
 // failure. Give the network these chances before surfacing an error.
@@ -64,7 +61,6 @@ export function useBurrow(
           sources: streamEvent.sources,
           followups: streamEvent.followups,
           attachments: streamEvent.attachments,
-          ctxTokens: streamEvent.ctxTokens,
         });
         // The server renamed the burrow when the root's title streamed in.
         if (streamEvent.burrowTitle) onRootTitle?.(burrowId, streamEvent.burrowTitle);
@@ -94,6 +90,19 @@ export function useBurrow(
     id
       ? patchCard(id, { status: "failed", error: streamError })
       : onError?.(`Could not start this answer (${streamError})`);
+
+  // Optimistic or fire-and-forget writes still surface transport and status
+  // failures; otherwise the local change looks saved forever.
+  const writeOrReport = async (request: Promise<Response>, failureMessage: string) => {
+    try {
+      const response = await request;
+      if (!response.ok) onError?.(failureMessage);
+      return response;
+    } catch {
+      onError?.(failureMessage);
+      return null;
+    }
+  };
 
   // One owner for a node's controller. The first settled event wins; a stream
   // that ends without one reattaches to the server-side run before it fails.
@@ -140,7 +149,7 @@ export function useBurrow(
       if (!hasSettled && !signal.aborted) {
         failCard(
           currentNodeId(),
-          reconnectAttempted ? "Connection lost" : failureMessage(streamCause),
+          reconnectAttempted ? "Connection lost" : errorText(streamCause),
         );
       }
     })().finally(() => {
@@ -211,25 +220,26 @@ export function useBurrow(
     );
   };
 
-  const stop = (id: string) => void cancel(id);
+  const stop = (id: string) =>
+    void writeOrReport(cancel(id), "Could not stop this answer.");
 
   // Rename is optimistic; a rejected write falls back to the stored title.
   const rename = async (id: string, renamedTitle: string) => {
     const storedTitle = nodes.find((card) => card.id === id)?.title;
     patchCard(id, { title: renamedTitle });
-    const renameResponse = await apiJson(`/nodes/${id}`, "PATCH", { title: renamedTitle });
-    if (!renameResponse.ok) {
-      if (storedTitle) patchCard(id, { title: storedTitle });
-      onError?.("Could not rename the card.");
-    }
+    const renameResponse = await writeOrReport(
+      apiJson(`/nodes/${id}`, "PATCH", { title: renamedTitle }),
+      "Could not rename the card.",
+    );
+    if (!renameResponse?.ok && storedTitle) patchCard(id, { title: storedTitle });
   };
 
   const remove = async (id: string) => {
-    const deleteResponse = await apiJson(`/nodes/${id}`, "DELETE");
-    if (!deleteResponse.ok) {
-      onError?.("Could not delete the card.");
-      return null;
-    }
+    const deleteResponse = await writeOrReport(
+      apiJson(`/nodes/${id}`, "DELETE"),
+      "Could not delete the card.",
+    );
+    if (!deleteResponse?.ok) return null;
     const { ids: deletedCardIds } = (await deleteResponse.json()) as { ids: string[] };
     for (const deletedCardId of deletedCardIds) {
       streamControllers.current.get(deletedCardId)?.abort();
@@ -253,23 +263,23 @@ export function useBurrow(
       setViewport(burrowPayload.burrow.viewport);
       setNodes(burrowPayload.nodes);
     } catch (loadCause) {
-      setLoadError(failureMessage(loadCause));
+      setLoadError(errorText(loadCause));
     } finally {
       setLoading(false);
     }
   }, [burrowId]);
 
   const restore = async (id: string) => {
-    const restoreResponse = await apiJson(`/nodes/${id}/restore`, "POST");
-    if (!restoreResponse.ok) return onError?.("Could not restore the card.");
-    await loadBurrow();
+    const restoreResponse = await writeOrReport(
+      apiJson(`/nodes/${id}/restore`, "POST"),
+      "Could not restore the card.",
+    );
+    if (restoreResponse?.ok) await loadBurrow();
   };
 
   // Layout writes are invisible when they fail; report once instead.
   const persistLayout = (path: string, layoutBody: unknown) =>
-    void apiJson(path, "PATCH", layoutBody).then((layoutResponse) => {
-      if (!layoutResponse.ok) onError?.("Could not save the layout.");
-    });
+    void writeOrReport(apiJson(path, "PATCH", layoutBody), "Could not save the layout.");
 
   // Drag stop writes one position; the server is the only source of layout.
   const moveNode = (id: string, position: Coords) => {
@@ -287,11 +297,11 @@ export function useBurrow(
   const togglePin = (id: string) => {
     const storedPinned = nodes.find((card) => card.id === id)?.pinned ?? false;
     patchCard(id, { pinned: !storedPinned });
-    void apiJson(`/nodes/${id}`, "PATCH", { pinned: !storedPinned }).then((pinResponse) => {
-      if (!pinResponse.ok) {
-        patchCard(id, { pinned: storedPinned });
-        onError?.("Could not update the pin.");
-      }
+    void writeOrReport(
+      apiJson(`/nodes/${id}`, "PATCH", { pinned: !storedPinned }),
+      "Could not update the pin.",
+    ).then((pinResponse) => {
+      if (!pinResponse?.ok) patchCard(id, { pinned: storedPinned });
     });
   };
 
@@ -348,7 +358,12 @@ export function useBurrow(
       // Leaving before the debounce must not lose the last pan.
       const lastCamera = pendingCamera.current;
       pendingCamera.current = null;
-      if (lastCamera) void apiJson(`/burrows/${burrowId}`, "PATCH", { viewport: lastCamera });
+      if (lastCamera) {
+        void writeOrReport(
+          apiJson(`/burrows/${burrowId}`, "PATCH", { viewport: lastCamera }),
+          "Could not save the layout.",
+        );
+      }
       liveContent.clear();
     };
   }, [burrowId]);

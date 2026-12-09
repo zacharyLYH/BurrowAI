@@ -2,12 +2,15 @@ import { expect, test, type Page } from "@playwright/test";
 import { parseEvents, type Node as BurrowNode } from "@burrowai/types";
 import { contentText } from "../apps/api/src/llm.ts";
 import { SYSTEM_PROMPT } from "../apps/api/src/prompts.ts";
-import { clearProviders, readProviderRow, readTraces, resetDemoBurrow } from "./db.ts";
+import { clearProviders, readProviderRow, readSpans, readTraces, resetDemoBurrow } from "./db.ts";
 import { burrowNodes, open, signIn } from "./helpers.ts";
 import {
+  isAnswerReviewCall,
+  isProviderVerifyCall,
   pastDeadline,
   startMockProvider,
   toolCallReply,
+  PROVIDER_VERIFY_REPLY,
   type MockCall,
   type MockProvider,
   type MockReply,
@@ -18,13 +21,14 @@ const CHAT_MODEL = "mock/chat";
 const SEARCH_MODEL = "mock/search";
 const KEY = "sk-test-secret";
 const QUESTION = "How does additive increase work?";
-const ANSWER = [
-  "TITLE: Additive increase and loss",
-  "FOLLOWUPS: Why halve on loss? | When does CUBIC win?",
-  "",
-  "Additive increase adds one segment per RTT, then halves on loss.",
-].join("\n");
 const BODY = "Additive increase adds one segment per RTT, then halves on loss.";
+const REVIEW = JSON.stringify({
+  title: "Additive increase and loss",
+  followups: ["Why halve on loss?", "When does CUBIC win?"],
+  blockingIssues: [],
+  minorIssues: [],
+  revisionSummary: "",
+});
 const EVIDENCE = [
   "# Search results",
   "",
@@ -52,8 +56,10 @@ const wantsTool = (call: MockCall) =>
 // Search calls are identified by the extractor fields, LLM turns by their absence.
 const defaultReply = (): MockReply => (call) => {
   if (call.maxResults !== undefined) return { content: EVIDENCE };
+  if (isProviderVerifyCall(call)) return PROVIDER_VERIFY_REPLY;
+  if (isAnswerReviewCall(call)) return { content: REVIEW };
   if (wantsTool(call)) return toolCallReply("additive increase");
-  return { content: ANSWER };
+  return { content: BODY };
 };
 
 test.beforeAll(async () => {
@@ -97,6 +103,21 @@ test("model setup verifies before save and never returns the key", async ({ page
   });
   expect(rejected.status()).toBe(400);
   expect(((await rejected.json()) as { error: string }).error).toBe(invalid);
+  // Verification asks for a small JSON object, not free text.
+  expect(provider.calls.at(-1)?.responseFormat).toMatchObject({
+    type: "json_schema",
+    json_schema: { name: "provider_check" },
+  });
+
+  // Reachable but text-only is refused: structured output is an invariant.
+  useReply(() => ({ content: "ready" }));
+  const unstructured = await page.request.post("/api/settings/model", {
+    data: { baseUrl, model: "mock/text", apiKey: "sk-text" },
+  });
+  expect(unstructured.status()).toBe(400);
+  expect(((await unstructured.json()) as { error: string }).error).toBe(
+    "Provider did not return structured output",
+  );
 
   // A failed verification never overwrites the stored provider.
   const unchanged = readProviderRow();
@@ -191,21 +212,83 @@ test("an empty provider reply names the shape on the failed node", async ({ page
   }
 });
 
+test("a truncated reply is named as truncation, not invalid JSON", async ({ page }) => {
+  await signIn(page);
+  await connect(page, "model");
+  useReply((call) =>
+    isAnswerReviewCall(call) ? { content: REVIEW } : { content: BODY, finishReason: "length" },
+  );
+
+  const events = await ask(page);
+  const done = events.at(-1);
+  if (done?.type !== "node.error") throw new Error("expected an error event");
+  expect(done.node.status).toBe("failed");
+  expect(done.node.error).toBe("Model reply was truncated");
+
+  // Restore a healthy provider before the next test.
+  useReply(defaultReply());
+  await ask(page, "healthy turn");
+});
+
+test("an answer in another language fails instead of shipping", async ({ page }) => {
+  await signIn(page);
+  await connect(page, "model");
+  // The provider ignores the language rule. The body is substantial but Russian.
+  const russianBody =
+    "Окно растёт на один сегмент за RTT и уменьшается вдвое при потере пакета.";
+  useReply((call) =>
+    isProviderVerifyCall(call) ? PROVIDER_VERIFY_REPLY : { content: russianBody },
+  );
+
+  const events = await ask(page, "What is a deadlock?");
+  const done = events.at(-1);
+  if (done?.type !== "node.error") throw new Error("expected an error event");
+  expect(done.node.status).toBe("failed");
+  expect(done.node.error).toContain("must be written in the language of the question");
+  // Nothing junk was ever answered, so no settled card carries it.
+  expect(events.some((event) => event.type === "node.done")).toBe(false);
+});
+
 test("array content is read as the answer", async ({ page }) => {
   await signIn(page);
   await connect(page, "model");
-  useReply((call) => {
-    if (call.messages.some((message) => contentText(message.content).includes("## Alignment"))) {
-      return { content: BODY };
-    }
-    return { message: { content: [{ type: "text", text: ANSWER }] } };
-  });
+  useReply((call) =>
+    isAnswerReviewCall(call)
+      ? { content: REVIEW }
+      : { message: { content: [{ type: "text", text: BODY }] } },
+  );
 
   const events = await ask(page);
   const done = events.at(-1);
   if (done?.type !== "node.done") throw new Error("expected a done event");
   expect(done.node.status).toBe("answered");
   expect(done.node.markdown).toContain(BODY);
+});
+
+test("the critic owns the header while the generator stays free-form", async ({ page }) => {
+  await signIn(page);
+  await connect(page, "model");
+  useReply((call) => (isAnswerReviewCall(call) ? { content: REVIEW } : { content: BODY }));
+
+  const events = await ask(page);
+  const done = events.at(-1);
+  if (done?.type !== "node.done") throw new Error("expected a done event");
+  const meta = events.find((event) => event.type === "node.meta");
+  if (meta?.type !== "node.meta") throw new Error("no meta");
+  expect(meta.title).toBe("Additive increase and loss");
+  expect(meta.followups).toEqual(["Why halve on loss?", "When does CUBIC win?"]);
+  expect(done.node.markdown).toBe(BODY);
+  expect(done.node.status).toBe("answered");
+
+  const generator = provider.calls.find(
+    (call) => call.maxResults === undefined && !isAnswerReviewCall(call),
+  );
+  const review = provider.calls.find(isAnswerReviewCall);
+  expect(generator?.responseFormat).toBeUndefined();
+  expect(review?.responseFormat).toMatchObject({
+    type: "json_schema",
+    json_schema: { name: "answer_review_child" },
+  });
 });
 
 test("the model calls web_search and answers from the raw results verbatim", async ({ page }) => {
@@ -231,6 +314,7 @@ test("the model calls web_search and answers from the raw results verbatim", asy
     "Writing the answer…",
     "Searching the web…",
     "Writing the answer…",
+    "Reviewing the answer…",
   ]);
 
   const search = provider.calls.find((call) => call.maxResults !== undefined);
@@ -243,12 +327,20 @@ test("the model calls web_search and answers from the raw results verbatim", asy
   expect(search?.messages).toEqual([{ role: "user", content: "additive increase" }]);
   expect(search?.messages[0].content).not.toContain("TCP avoids collapse");
 
-  // One session id for every LLM call in the run, header and body.
-  expect(chat).toHaveLength(2);
+  // One session id for every LLM call in the run: two drafts and the review.
+  expect(chat).toHaveLength(3);
   expect(chat[0].session).toBeTruthy();
   expect(chat[1].session).toBe(chat[0].session);
+  expect(chat[2].session).toBe(chat[0].session);
   expect(chat[0].bodySession).toBe(chat[0].session);
   expect(chat[1].bodySession).toBe(chat[0].session);
+  // The generator is free-form; only the critic asks for a schema.
+  expect(chat[0].responseFormat).toBeUndefined();
+  expect(chat[1].responseFormat).toBeUndefined();
+  expect(chat[2].responseFormat).toMatchObject({
+    type: "json_schema",
+    json_schema: { name: "answer_review_child" },
+  });
 
   // First turn: system, one user/assistant pair per ancestor, then the ask.
   const firstTurn = chat[0].messages;
@@ -299,8 +391,9 @@ test("a failed search still answers", async ({ page }) => {
   await connect(page, "search");
   useReply((call) => {
     if (call.maxResults !== undefined) return { status: 500, raw: "search down" };
+    if (isAnswerReviewCall(call)) return { content: REVIEW };
     if (wantsTool(call)) return toolCallReply("additive increase");
-    return { content: ANSWER };
+    return { content: BODY };
   });
 
   const events = await ask(page);
@@ -313,13 +406,15 @@ test("a failed search still answers", async ({ page }) => {
   expect(events.at(-1)?.type).toBe("node.done");
 });
 
-test("a malformed answer is repaired using validator errors", async ({ page }) => {
+test("a static failure bounces with the draft and the exact issue", async ({ page }) => {
   await signIn(page);
   await connect(page, "model");
-  const broken = ["TITLE: Draft answer", "", "Draft body."].join("\n");
+  const chattyBody = `Let's break this down. ${BODY}`;
+  let draftCount = 0;
   useReply((call) => {
-    const last = call.messages.at(-1)?.content ?? "";
-    return { content: last.includes("Fix the previous response") ? ANSWER : broken };
+    if (isAnswerReviewCall(call)) return { content: REVIEW };
+    draftCount += 1;
+    return { content: draftCount === 1 ? chattyBody : BODY };
   });
 
   const events = await ask(page);
@@ -327,13 +422,49 @@ test("a malformed answer is repaired using validator errors", async ({ page }) =
   if (meta?.type !== "node.meta") throw new Error("no meta");
   expect(meta.title).toBe("Additive increase and loss");
 
-  expect(provider.calls[0].tools?.map((tool) => tool.function?.name)).toEqual(["web_search"]);
-  const repair = provider.calls.at(-1);
-  expect(repair?.messages.at(-1)?.content).toContain("Draft body.");
-  expect(repair?.messages.at(-1)?.content).toContain("FOLLOWUPS must list 2–3 questions");
+  const drafts = provider.calls.filter(
+    (call) => call.maxResults === undefined && !isAnswerReviewCall(call),
+  );
+  expect(drafts).toHaveLength(2);
+  const revision = drafts[1].messages.at(-1)?.content ?? "";
+  expect(revision).toContain(chattyBody);
+  expect(revision).toContain("windup");
   expect(
     events.flatMap((event) => (event.type === "node.token" ? [event.text] : [])).join(""),
   ).toBe(BODY);
+});
+
+test("the trace stores the full conversation, reply, and reasoning", async ({ page }) => {
+  await signIn(page);
+  await connect(page, "model");
+  const reasoning = "Weighing the wording before answering.";
+  useReply((call) =>
+    isAnswerReviewCall(call)
+      ? { content: REVIEW }
+      : { message: { content: BODY, reasoning } },
+  );
+
+  const events = await ask(page);
+  const done = events.at(-1);
+  if (done?.type !== "node.done") throw new Error("expected a done event");
+  const [run] = readTraces(done.node.id);
+  const modelSpan = readSpans(run.trace_id).find((span) => span.name === "model.call");
+  if (!modelSpan) throw new Error("no model.call span");
+  const spanEvents = JSON.parse(modelSpan.events_json) as {
+    name: string;
+    attrs: Record<string, string>;
+  }[];
+  const requestEvent = spanEvents.find((event) => event.name === "model.request");
+  const responseEvent = spanEvents.find((event) => event.name === "model.response");
+  if (!requestEvent || !responseEvent) throw new Error("no conversation trace");
+
+  const tracedMessages = JSON.parse(requestEvent.attrs.messages) as {
+    role: string;
+    content: unknown;
+  }[];
+  expect(tracedMessages.at(-1)).toMatchObject({ role: "user", content: QUESTION });
+  expect(JSON.parse(responseEvent.attrs.reply)).toMatchObject({ content: BODY });
+  expect(responseEvent.attrs.reasoning).toBe(reasoning);
 });
 
 test("bad credentials surface verbatim without a retry", async ({ page }) => {
@@ -353,20 +484,22 @@ test("bad credentials surface verbatim without a retry", async ({ page }) => {
 test("a transient provider error is retried once", async ({ page }) => {
   await signIn(page);
   await connect(page, "model");
-  useReply(() => {
+  useReply((call) => {
+    if (isAnswerReviewCall(call)) return { content: REVIEW };
     chatCount += 1;
-    return chatCount === 1 ? { status: 500, raw: "upstream" } : { content: ANSWER };
+    return chatCount === 1 ? { status: 500, raw: "upstream" } : { content: BODY };
   });
 
   const events = await ask(page);
   expect(events.at(-1)?.type).toBe("node.done");
-  expect(provider.calls).toHaveLength(2);
+  // One failed attempt, its retry, then the critic.
+  expect(provider.calls).toHaveLength(3);
 });
 
 test("a model call that outlives its deadline fails the node", async ({ page }) => {
   await signIn(page);
   await connect(page, "model");
-  useReply(() => ({ content: ANSWER, delay: pastDeadline() }));
+  useReply(() => ({ content: BODY, delay: pastDeadline() }));
 
   const events = await ask(page);
   const done = events.at(-1);
@@ -378,7 +511,7 @@ test("a model call that outlives its deadline fails the node", async ({ page }) 
 test("stop settles a running node stopped", async ({ page }) => {
   await signIn(page);
   await connect(page, "model");
-  useReply(() => ({ content: ANSWER, delay: 800 }));
+  useReply(() => ({ content: BODY, delay: 800 }));
 
   const started = page.request.post("/api/ask", {
     data: { parentId: "node_root", origin: { question: "Stop me" } },
@@ -408,10 +541,21 @@ test("a long branch keeps every root-to-leaf ancestor in the prompt", async ({ p
   await connect(page, "model");
   // Each answer names its level, so the transcript is traceable end to end.
   useReply((call) => {
+    if (isAnswerReviewCall(call)) {
+      const reviewPrompt = contentText(call.messages.at(-1)?.content);
+      const question = reviewPrompt.split("What the card answers:\n")[1]?.split("\n\n")[0] ?? "";
+      return {
+        content: JSON.stringify({
+          title: `Answer ${question}`,
+          followups: ["What next?", "Why?"],
+          blockingIssues: [],
+          minorIssues: [],
+          revisionSummary: "",
+        }),
+      };
+    }
     const ask = call.messages.at(-1)?.content ?? "";
-    return {
-      content: [`TITLE: Answer ${ask}`, "FOLLOWUPS: What next? | Why?", "", `Marker ${ask}.`].join("\n"),
-    };
+    return { content: `Marker ${ask}. The window grows one segment per round trip.` };
   });
 
   let parentId = "node_root";
@@ -426,7 +570,10 @@ test("a long branch keeps every root-to-leaf ancestor in the prompt", async ({ p
   resetTurns();
   await ask(page, "level four", parentId);
 
-  const transcript = (provider.calls.at(-1)?.messages ?? [])
+  const lastDraftCall = provider.calls
+    .filter((call) => call.maxResults === undefined && !isAnswerReviewCall(call))
+    .at(-1);
+  const transcript = (lastDraftCall?.messages ?? [])
     .map((message) => contentText(message.content))
     .join("\n");
   const needles = ["TCP avoids collapse", ...levels.map((level) => `Marker ${level}.`)];

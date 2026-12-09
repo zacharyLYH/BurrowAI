@@ -1,17 +1,34 @@
 import { Annotation, END, START, StateGraph, type LangGraphRunnableConfig } from "@langchain/langgraph";
-import { assetKindFromUrl, parseHeader, type Meta, type Source } from "@burrowai/types";
+import { assetKindFromUrl, type Meta, type Source } from "@burrowai/types";
+import {
+  bounceBranchOf,
+  parseAnswerReview,
+  type AnswerIssue,
+  type AnswerReview,
+  type FailureClass,
+} from "./compose.ts";
 import type { AssetResult } from "./assets.ts";
 import {
+  askStructured,
   type ChatMessage,
   type ChatPurpose,
   type ChatReply,
   type Model,
   type ToolCall,
 } from "./llm.ts";
-import { buildRequest, type LlmRequest, type PromptContext } from "./prompt.ts";
+import {
+  askTextOf,
+  buildAnswerRequest,
+  buildBounceRequest,
+  buildReviewRequest,
+  hardRequirementFor,
+  type LlmRequest,
+  type PromptContext,
+} from "./prompt-builder.ts";
 import { SEARCH_TOOL, searchText, unreadableUrlReason } from "./search.ts";
+import { checkAnswerBody } from "./answer-check.ts";
+import { streamTokensOf, wordCount } from "./text.ts";
 import { trace } from "./trace.ts";
-import { validateAnswer } from "./validate.ts";
 
 export type GraphChunk =
   | ({ type: "meta" } & Meta)
@@ -26,49 +43,54 @@ export type AgentProviders = {
   asset?: (url: string, signal?: AbortSignal) => Promise<AssetResult>;
 };
 
-const MAX_REPAIRS = 2;
+// Six bounces after the first draft, all inside the run's wall clock.
+const MAX_BOUNCES = 6;
 const MAX_RESEARCH_ROUNDS = 6;
+// LangGraph counts graph supersteps, not model calls. Worst case is 40:
+// 6 searches, 7 drafts, 7 checks, 7 reviews, 6 bounces, 1 delivery.
+export const GRAPH_RECURSION_LIMIT = 64;
 
 // Every channel replaces its value; defaults make extra state optional.
 const replaceChannel = <T>(defaultValue: () => T) => ({
-  reducer: (_prev: T, value: T) => value,
+  reducer: (_previousValue: T, nextValue: T) => nextValue,
   default: defaultValue,
 });
 
-const State = Annotation.Root({
-  // The inputs a prompt request needs; buildRequest turns them into messages.
-  context: Annotation<PromptContext | null>(replaceChannel<PromptContext | null>(() => null)),
-  fallbackTitle: Annotation<string>(replaceChannel<string>(() => "")),
+const AnswerStateChannels = Annotation.Root({
+  // The inputs a prompt request needs; the builders turn them into messages.
+  promptContext: Annotation<PromptContext | null>(replaceChannel<PromptContext | null>(() => null)),
   sessionId: Annotation<string>,
-  // Conversation nodes return only their new turns; the reducer appends.
-  messages: Annotation<ChatMessage[]>({
-    reducer: (previous, next) => [...previous, ...next],
-    default: () => [],
-  }),
-  rounds: Annotation<number>(replaceChannel<number>(() => 0)),
-  sources: Annotation<Source[]>(replaceChannel<Source[]>(() => [])),
-  attachments: Annotation<string[]>(replaceChannel<string[]>(() => [])),
-  answer: Annotation<string>(replaceChannel<string>(() => "")),
-  meta: Annotation<Meta>(
-    replaceChannel<Meta>(() => ({ title: "", sources: [], followups: [], attachments: [] })),
+  // The current tool loop. Empty means a new draft or revision starts next.
+  currentConversation: Annotation<ChatMessage[]>(replaceChannel<ChatMessage[]>(() => [])),
+  researchRounds: Annotation<number>(replaceChannel<number>(() => 0)),
+  researchSources: Annotation<Source[]>(replaceChannel<Source[]>(() => [])),
+  attachedAssetUrls: Annotation<string[]>(replaceChannel<string[]>(() => [])),
+  draftBody: Annotation<string>(replaceChannel<string>(() => "")),
+  blockingIssues: Annotation<AnswerIssue[]>(replaceChannel<AnswerIssue[]>(() => [])),
+  answerReview: Annotation<AnswerReview | null>(replaceChannel<AnswerReview | null>(() => null)),
+  bounces: Annotation<number>(replaceChannel<number>(() => 0)),
+  failureCounts: Annotation<Partial<Record<FailureClass, number>>>(
+    replaceChannel<Partial<Record<FailureClass, number>>>(() => ({})),
   ),
-  body: Annotation<string>(replaceChannel<string>(() => "")),
-  errors: Annotation<string[]>(replaceChannel<string[]>(() => [])),
-  repairs: Annotation<number>(replaceChannel<number>(() => 0)),
+  // The critic's reason for the current bounce, and every page read by URL.
+  revisionSummary: Annotation<string>(replaceChannel<string>(() => "")),
+  pageCache: Annotation<Record<string, string>>(
+    replaceChannel<Record<string, string>>(() => ({})),
+  ),
 });
 
-type GraphState = typeof State.State;
+type AnswerGraphState = typeof AnswerStateChannels.State;
 
-const emitChunk = (runnableConfig: LangGraphRunnableConfig, chunk: GraphChunk) =>
+const emitGraphChunk = (runnableConfig: LangGraphRunnableConfig, chunk: GraphChunk) =>
   (runnableConfig.writer as ((chunk: GraphChunk) => void) | undefined)?.(chunk);
 
-const emitProgress = (runnableConfig: LangGraphRunnableConfig, line: string) =>
-  emitChunk(runnableConfig, { type: "progress", line });
+const emitProgressLine = (runnableConfig: LangGraphRunnableConfig, line: string) =>
+  emitGraphChunk(runnableConfig, { type: "progress", line });
 
-const requestCompletion = (
+const requestModelReply = (
   providers: AgentProviders,
   llmRequest: LlmRequest,
-  state: GraphState,
+  state: AnswerGraphState,
   runnableConfig: LangGraphRunnableConfig,
   purpose: ChatPurpose,
 ) =>
@@ -77,36 +99,29 @@ const requestCompletion = (
     signal: runnableConfig.signal,
     purpose,
     ...(llmRequest.tools ? { tools: llmRequest.tools } : {}),
+    ...(llmRequest.responseFormat ? { responseFormat: llmRequest.responseFormat } : {}),
   });
 
-const requirePromptContext = (state: GraphState): PromptContext => {
-  if (!state.context) throw new Error("Missing prompt context");
-  return state.context;
+const requirePromptContext = (state: AnswerGraphState): PromptContext => {
+  if (!state.promptContext) throw new Error("Missing prompt context");
+  return state.promptContext;
 };
 
-const URL_PATTERN = /https?:\/\/[^\s<>"'`)]+/g;
-
-const urlsOf = (text: string) =>
-  new Set((text.match(URL_PATTERN) ?? []).map((url) => url.replace(/[.,;:!?]+$/, "")));
-
-const sameUrls = (first: string, second: string) => {
-  const left = urlsOf(first);
-  const right = urlsOf(second);
-  return left.size === right.size && [...left].every((url) => right.has(url));
-};
-
-const wordCount = (text: string) => (text.match(/\S+/g) ?? []).length;
-
-// The header is delivery-neutral; only the body is rewritten.
-const splitAnswer = (answer: string) => {
-  const { body } = parseHeader(answer);
-  return { body, prefix: answer.slice(0, answer.length - body.length) };
-};
+// The URLs a body may cite; empty means the answer did no research.
+const allowedSourceUrlsOf = (state: AnswerGraphState) =>
+  new Set(state.researchSources.map((source) => source.url));
 
 // A tool request is the last assistant turn, not a second copy in state.
-const lastTurnToolCalls = (state: GraphState) => state.messages.at(-1)?.tool_calls ?? [];
+const lastTurnToolCalls = (state: AnswerGraphState) =>
+  state.currentConversation.at(-1)?.tool_calls ?? [];
 
-const searchQueryOf = (toolCall: ToolCall) => {
+const assistantMessageFrom = (reply: ChatReply): ChatMessage => ({
+  role: "assistant",
+  content: reply.content,
+  ...(reply.toolCalls.length ? { tool_calls: reply.toolCalls } : {}),
+});
+
+const searchQueryFrom = (toolCall: ToolCall) => {
   try {
     const { query } = JSON.parse(toolCall.function.arguments) as { query?: unknown };
     return typeof query === "string" ? query.trim() : "";
@@ -115,270 +130,360 @@ const searchQueryOf = (toolCall: ToolCall) => {
   }
 };
 
-const answerStep = (providers: AgentProviders) => async (
-  state: GraphState,
+// A failure class that repeats escalates: first drop the ancestors, then turn
+// the class into a hard rule in the system prompt. Both derive from the counts.
+const failureClassesAtLeast = (
+  failureCounts: Partial<Record<FailureClass, number>>,
+  threshold: number,
+): FailureClass[] =>
+  (Object.entries(failureCounts) as [FailureClass, number][])
+    .filter(([, failCount]) => failCount >= threshold)
+    .map(([failureClass]) => failureClass);
+
+const contextForGeneration = (state: AnswerGraphState): PromptContext => {
+  const promptContext = requirePromptContext(state);
+  return failureClassesAtLeast(state.failureCounts, 2).length
+    ? { ...promptContext, ancestors: [] }
+    : promptContext;
+};
+
+const generateStep = (providers: AgentProviders) => async (
+  state: AnswerGraphState,
   runnableConfig: LangGraphRunnableConfig,
 ) => {
-  emitProgress(runnableConfig, "Writing the answer…");
-  // The first call seeds the conversation; later calls carry the tool history.
-  const isFirstTurn = state.messages.length === 0;
-  // The tool is on the first call and each round until the budget is spent.
-  const canSearch = state.rounds < MAX_RESEARCH_ROUNDS;
-  const llmRequest = buildRequest({
-    ...requirePromptContext(state),
-    tools: canSearch ? [SEARCH_TOOL] : undefined,
-  });
-  const reply: ChatReply = await requestCompletion(
-    providers,
-    { messages: isFirstTurn ? llmRequest.messages : state.messages, tools: llmRequest.tools },
-    state,
-    runnableConfig,
-    "answer",
-  );
-  // Seed the transcript once, then append only this assistant turn. A final
-  // answer still lives in `answer`; only tool calls need to stay in history.
-  return {
-    answer: reply.content,
-    messages: [
-      ...(isFirstTurn ? llmRequest.messages : []),
-      ...(reply.toolCalls.length
-        ? [
-            {
-              role: "assistant" as const,
-              content: reply.content,
-              tool_calls: reply.toolCalls,
-            },
-          ]
-        : []),
-    ],
-  };
+  const continuingToolLoop = state.currentConversation.length > 0;
+  const revising = !continuingToolLoop && state.blockingIssues.length > 0;
+  const researchTools = state.researchRounds < MAX_RESEARCH_ROUNDS ? [SEARCH_TOOL] : undefined;
+  const context = contextForGeneration(state);
+  const hardRequirement = hardRequirementFor(failureClassesAtLeast(state.failureCounts, 3));
+
+  let request: LlmRequest;
+  if (revising) {
+    const branch = bounceBranchOf(state.blockingIssues);
+    emitProgressLine(
+      runnableConfig,
+      branch === "restart"
+        ? `Rethinking the answer… (round ${state.bounces + 1})`
+        : `Revising the answer… (round ${state.bounces + 1})`,
+    );
+    request = buildBounceRequest({
+      context,
+      draftBody: state.draftBody,
+      issues: state.blockingIssues,
+      branch,
+      tools: researchTools,
+      hardRequirement,
+      revisionSummary: state.revisionSummary,
+    });
+  } else {
+    emitProgressLine(runnableConfig, "Writing the answer…");
+    request = continuingToolLoop
+      ? { messages: state.currentConversation, ...(researchTools ? { tools: researchTools } : {}) }
+      : buildAnswerRequest({ context, tools: researchTools, hardRequirement });
+  }
+
+  const modelReply = await requestModelReply(providers, request, state, runnableConfig, "answer");
+
+  // A tool call is research, not a draft: research runs, then this node returns.
+  if (modelReply.toolCalls.length) {
+    return {
+      currentConversation: [...request.messages, assistantMessageFrom(modelReply)],
+      ...(revising ? { blockingIssues: [] } : {}),
+    };
+  }
+
+  return { draftBody: modelReply.content.trim(), currentConversation: [], blockingIssues: [] };
 };
 
 const researchStep = (providers: AgentProviders) => async (
-  state: GraphState,
+  state: AnswerGraphState,
   runnableConfig: LangGraphRunnableConfig,
 ) => {
-  const sources = new Map(state.sources.map((source) => [source.url, source]));
-  const attachments = new Set(state.attachments);
-  const toolResults: ChatMessage[] = [];
-  let failures = 0;
+  const knownSources = new Map(state.researchSources.map((source) => [source.url, source]));
+  const downloadedAssetUrls = new Set(state.attachedAssetUrls);
+  const pageCache = { ...state.pageCache };
+  const toolMessages: ChatMessage[] = [];
+  let searchFailures = 0;
 
-  const runToolCall = async (call: ToolCall) => {
-    const query = searchQueryOf(call);
-    if (!query) {
-      trace.event("search.skipped", { reason: "empty query" });
-      return "Search failed: the query was empty.";
-    }
-
-    const url = URL.canParse(query) ? new URL(query) : null;
-    const asset = url ? assetKindFromUrl(query) : null;
-    // A URL tool call should read a page, not a site index or media channel.
-    if (url && !asset) {
-      const problem = unreadableUrlReason(url.href);
-      if (problem) {
-        trace.event("search.skipped", { reason: problem, url: url.href });
-        return `Cannot read ${url.hostname}: that is ${problem}. Pass a specific article or video URL, or search with keywords.`;
+  // The free download path. A provider verdict of "fall back" returns null so
+  // the same URL still goes to search; anything else is this call's result.
+  const downloadToolAsset = async (targetUrl: URL): Promise<string | null> => {
+    if (!providers.asset) return null;
+    emitProgressLine(runnableConfig, "Downloading asset…");
+    const reportAssetFailure = (reason: string) => {
+      emitProgressLine(runnableConfig, "Asset download failed; continuing.");
+      return reason;
+    };
+    try {
+      const assetResult = await providers.asset(targetUrl.href, runnableConfig.signal);
+      if (assetResult.ok) {
+        const { asset } = assetResult;
+        downloadedAssetUrls.add(asset.url);
+        return `Downloaded ${asset.kind} “${asset.name}” (${asset.size} bytes): ${asset.url}`;
       }
-    }
-    if (url && providers.asset && asset) {
-      emitProgress(runnableConfig, "Downloading asset…");
-      try {
-        const assetResult = await providers.asset(url.href, runnableConfig.signal);
-        if (assetResult.ok) {
-          const { asset } = assetResult;
-          attachments.add(asset.url);
-          return `Downloaded ${asset.kind} “${asset.name}” (${asset.size} bytes): ${asset.url}`;
-        }
-        if (!assetResult.fallback) {
-          emitProgress(runnableConfig, "Asset download failed; continuing.");
-          return `Asset download failed: ${assetResult.reason}`;
-        }
-      } catch (error) {
-        // A cancelled run must still propagate its abort.
-        if (runnableConfig.signal?.aborted) throw error;
-        emitProgress(runnableConfig, "Asset download failed; continuing.");
-        return "Asset download failed.";
+      if (!assetResult.fallback) {
+        return reportAssetFailure(`Asset download failed: ${assetResult.reason}`);
       }
+    } catch (error) {
+      // A cancelled run must still propagate its abort.
+      if (runnableConfig.signal?.aborted) throw error;
+      return reportAssetFailure("Asset download failed.");
     }
+    return null;
+  };
 
+  const searchForToolCall = async (searchQuery: string, targetUrl: URL | null): Promise<string> => {
+    // A page is fetched at most once per run: a revision that asks for the same
+    // URL gets the text it already read instead of paying for it again.
+    if (targetUrl && pageCache[targetUrl.href] !== undefined) {
+      trace.event("search.skipped", { reason: "cached page", url: targetUrl.href });
+      return pageCache[targetUrl.href];
+    }
     // A missing provider is the one silent path: log it, so the run's logs show
     // the tool was requested and why nothing was fetched.
     if (!providers.search) {
-      trace.event("search.skipped", { reason: "no provider", query });
+      trace.event("search.skipped", { reason: "no provider", query: searchQuery });
       return "No search provider is configured.";
     }
-    emitProgress(runnableConfig, "Searching the web…");
+    emitProgressLine(runnableConfig, "Searching the web…");
     try {
-      const searchResultText = searchText(await providers.search(query, runnableConfig.signal));
+      const searchResultText = searchText(
+        await providers.search(searchQuery, runnableConfig.signal),
+      );
       if (!searchResultText.trim()) return "No search results.";
       // Only a page fetched by URL is a known source; the scraped body is full
       // of page furniture (nav, socials, cross-links) that is not evidence.
-      if (url) sources.set(url.href, { title: url.href, url: url.href });
+      if (targetUrl) {
+        pageCache[targetUrl.href] = searchResultText;
+        knownSources.set(targetUrl.href, { title: targetUrl.href, url: targetUrl.href });
+      }
       return searchResultText;
     } catch (error) {
       if (runnableConfig.signal?.aborted) throw error;
-      failures += 1;
-      emitProgress(runnableConfig, "Search failed; continuing.");
+      searchFailures += 1;
+      emitProgressLine(runnableConfig, "Search failed; continuing.");
       return "Search failed.";
     }
   };
 
+  const runResearchToolCall = async (toolCall: ToolCall): Promise<string> => {
+    const searchQuery = searchQueryFrom(toolCall);
+    if (!searchQuery) {
+      trace.event("search.skipped", { reason: "empty query" });
+      return "Search failed: the query was empty.";
+    }
+
+    const targetUrl = URL.canParse(searchQuery) ? new URL(searchQuery) : null;
+    const assetKind = targetUrl ? assetKindFromUrl(searchQuery) : null;
+    // A URL tool call should read a page, not a site index or media channel.
+    if (targetUrl && !assetKind) {
+      const urlProblem = unreadableUrlReason(targetUrl.href);
+      if (urlProblem) {
+        trace.event("search.skipped", { reason: urlProblem, url: targetUrl.href });
+        return `Cannot read ${targetUrl.hostname}: that is ${urlProblem}. Pass a specific article or video URL, or search with keywords.`;
+      }
+    }
+    if (targetUrl && assetKind) {
+      const downloadedAsset = await downloadToolAsset(targetUrl);
+      if (downloadedAsset !== null) return downloadedAsset;
+    }
+    return searchForToolCall(searchQuery, targetUrl);
+  };
+
   // Tool calls from one turn run sequentially, one request each.
   for (const toolCall of lastTurnToolCalls(state)) {
-    toolResults.push({
+    toolMessages.push({
       role: "tool",
       tool_call_id: toolCall.id,
-      content: await runToolCall(toolCall),
+      content: await runResearchToolCall(toolCall),
     });
   }
 
   trace.event("research.round", {
-    round: state.rounds + 1,
-    calls: toolResults.length,
-    failures,
-    sources: sources.size,
+    round: state.researchRounds + 1,
+    calls: toolMessages.length,
+    failures: searchFailures,
+    sources: knownSources.size,
   });
 
   return {
-    messages: toolResults,
-    sources: [...sources.values()],
-    attachments: [...attachments],
-    rounds: state.rounds + 1,
+    currentConversation: [...state.currentConversation, ...toolMessages],
+    researchSources: [...knownSources.values()],
+    attachedAssetUrls: [...downloadedAssetUrls],
+    pageCache,
+    researchRounds: state.researchRounds + 1,
   };
 };
 
-const validateStep = async (state: GraphState) => {
-  const validationResult = await validateAnswer(
-    state.answer,
-    new Set(state.sources.map((source) => source.url)),
-    requirePromptContext(state).isRoot,
-  );
-  // Why a repair fired is the only way to tune the prompt later.
-  if (validationResult.errors.length) {
-    trace.event("validate.errors", { errors: validationResult.errors });
+const bodyCheckStep = async (state: AnswerGraphState) => {
+  const evidenceUrls = allowedSourceUrlsOf(state);
+  const askText = askTextOf(requirePromptContext(state).current.origin);
+  let checkedBody = state.draftBody;
+  let bodyIssues = await checkAnswerBody(checkedBody, evidenceUrls, askText);
+  // An unbalanced fence has exactly one safe mechanical fix; every other issue
+  // needs the model to understand the body.
+  if (bodyIssues.some((issue) => issue.problem === "Unclosed code fence")) {
+    const closedFenceBody = `${checkedBody.replace(/\s*$/, "")}\n\`\`\``;
+    const closedFenceIssues = await checkAnswerBody(closedFenceBody, evidenceUrls, askText);
+    if (closedFenceIssues.length < bodyIssues.length) {
+      checkedBody = closedFenceBody;
+      bodyIssues = closedFenceIssues;
+    }
   }
-  // Repairs may return nothing. Keep the last header and any usable body, so a
-  // failed node still shows what it knew and the original can still answer.
-  return {
-    ...validationResult,
-    meta: {
-      title: validationResult.meta.title || state.meta.title,
-      sources: validationResult.meta.sources.length ? validationResult.meta.sources : state.meta.sources,
-      followups: validationResult.meta.followups.length ? validationResult.meta.followups : state.meta.followups,
-      attachments: state.attachments,
-    },
-    body: validationResult.body.trim() ? validationResult.body : state.body,
+  // Why a bounce fired is the only way to tune the prompt later.
+  trace.event("body.check", {
+    errors: bodyIssues.map((issue) => issue.problem),
+    words: wordCount(checkedBody),
+  });
+  return { draftBody: checkedBody, blockingIssues: bodyIssues };
+};
+
+// The critic writes the card's meta and says whether the body ships. A
+// provider can ignore the schema, so an invalid record gets one correction.
+const requestReview = async (
+  providers: AgentProviders,
+  state: AnswerGraphState,
+  runnableConfig: LangGraphRunnableConfig,
+): Promise<AnswerReview> => {
+  const context = requirePromptContext(state);
+  const askText = askTextOf(context.current.origin);
+  const reviewRequest = buildReviewRequest({
+    context,
+    body: state.draftBody,
+    evidenceUrls: [...allowedSourceUrlsOf(state)],
+  });
+  return askStructured({
+    label: "Answer review",
+    messages: reviewRequest.messages,
+    request: async (messages) =>
+      (
+        await requestModelReply(
+          providers,
+          { ...reviewRequest, messages },
+          state,
+          runnableConfig,
+          "review",
+        )
+      ).content,
+    check: (replyContent) =>
+      parseAnswerReview(replyContent, Boolean(context.isRoot), askText),
+    onInvalid: (errors) => trace.event("review.invalid", { errors }),
+  });
+};
+
+const reviewStep = (providers: AgentProviders) => async (
+  state: AnswerGraphState,
+  runnableConfig: LangGraphRunnableConfig,
+) => {
+  emitProgressLine(runnableConfig, "Reviewing the answer…");
+  const review = await requestReview(providers, state, runnableConfig);
+  trace.event("review.issues", {
+    round: state.bounces + 1,
+    verdict: review.blockingIssues.length ? "bounce" : "accept",
+    blocking: review.blockingIssues.length,
+    minor: review.minorIssues.length,
+    classes: [...new Set(review.blockingIssues.map((issue) => issue.failureClass))],
+    problems: review.blockingIssues.map((issue) => issue.problem),
+  });
+  return { answerReview: review, blockingIssues: review.blockingIssues };
+};
+
+const bounceStep = (state: AnswerGraphState) => {
+  const issues = state.blockingIssues;
+  const failureCounts = { ...state.failureCounts };
+  for (const failureClass of new Set(issues.map((issue) => issue.failureClass))) {
+    failureCounts[failureClass] = (failureCounts[failureClass] ?? 0) + 1;
+  }
+  const bounces = state.bounces + 1;
+  // A critic bounce carries the critic's note; a static bounce has none.
+  const revisionSummary = state.answerReview?.revisionSummary ?? "";
+
+  trace.event("bounce", {
+    branch: bounceBranchOf(issues),
+    bounces,
+    classes: [...new Set(issues.map((issue) => issue.failureClass))],
+    // The next generate derives both escalation rules from the counts; the
+    // event records what that round will do.
+    contextReset: failureClassesAtLeast(failureCounts, 2).length > 0,
+    strict: failureClassesAtLeast(failureCounts, 3).length > 0,
+  });
+  return { bounces, failureCounts, answerReview: null, revisionSummary };
+};
+
+const failStep = (state: AnswerGraphState) => {
+  if (!state.draftBody.trim()) throw new Error("Empty answer");
+  const issue = state.blockingIssues[0];
+  throw new Error(`Answer failed checks: ${issue?.problem ?? "unknown"}`);
+};
+
+const deliverStep = (state: AnswerGraphState, runnableConfig: LangGraphRunnableConfig) => {
+  const review = state.answerReview;
+  if (!review) throw new Error("Missing answer review");
+  const answerHeader: Meta = {
+    title: review.title,
+    // The server owns sources: they come from pages the run actually read.
+    sources: state.researchSources,
+    followups: review.followups,
+    attachments: state.attachedAssetUrls,
   };
-};
-
-const alignStep = (providers: AgentProviders) => async (
-  state: GraphState,
-  runnableConfig: LangGraphRunnableConfig,
-) => {
-  const { body, prefix } = splitAnswer(state.answer);
-  // A failed or empty draft has nothing worth a delivery pass; stream decides.
-  if (!body.trim()) return {};
-
-  let reply: ChatReply;
-  try {
-    const llmRequest = buildRequest({
-      kind: "align",
-      context: requirePromptContext(state),
-      body,
-    });
-    reply = await requestCompletion(providers, llmRequest, state, runnableConfig, "align");
-  } catch (error) {
-    if (runnableConfig.signal?.aborted) throw error;
-    trace.event("align.failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return {};
-  }
-
-  const aligned = reply.content.trim();
-  if (!aligned) {
-    trace.event("align.failed", { error: "empty reply" });
-    return {};
-  }
-
-  const candidate = `${prefix}${aligned}`;
-  const validationResult = await validateAnswer(
-    candidate,
-    new Set(state.sources.map((source) => source.url)),
-    requirePromptContext(state).isRoot,
-  );
-  const errors = [...validationResult.errors];
-  // Delivery must not drop or invent a link.
-  if (!sameUrls(body, aligned)) errors.push("Alignment changed the URLs");
-  if (errors.length) {
-    trace.event("align.rejected", { errors });
-    return {};
-  }
-
-  trace.event("align.ok", { before: wordCount(body), after: wordCount(aligned) });
-  return { answer: candidate, body: aligned };
-};
-
-const repairStep = (providers: AgentProviders) => async (
-  state: GraphState,
-  runnableConfig: LangGraphRunnableConfig,
-) => {
-  emitProgress(runnableConfig, "Fixing the answer…");
-  const llmRequest = buildRequest({
-    kind: "repair",
-    context: requirePromptContext(state),
-    answer: state.answer,
-    errors: state.errors,
+  trace.event("answer.header", {
+    title: answerHeader.title,
+    followups: answerHeader.followups.length,
+    sources: answerHeader.sources.length,
   });
-  const reply = await requestCompletion(providers, llmRequest, state, runnableConfig, "repair");
-  return { answer: reply.content, repairs: state.repairs + 1 };
-};
-
-const streamStep = (state: GraphState, runnableConfig: LangGraphRunnableConfig) => {
-  emitChunk(runnableConfig, {
-    type: "meta",
-    title: state.meta.title.trim() || state.fallbackTitle,
-    sources: state.sources.length ? state.sources : state.meta.sources,
-    followups: state.meta.followups,
-    attachments: state.attachments,
-  });
-  // A body is the only streamable output; headers alone are a failed run.
-  if (!state.body.trim()) throw new Error("Empty answer");
-  for (const text of state.body.match(/\S+\s*/g) ?? []) emitChunk(runnableConfig, { type: "token", text });
+  // Header first: the body lands after the card already has its name and links.
+  emitGraphChunk(runnableConfig, { type: "meta", ...answerHeader });
+  for (const tokenText of streamTokensOf(state.draftBody)) {
+    emitGraphChunk(runnableConfig, { type: "token", text: tokenText });
+  }
   return {};
 };
 
-type NodeFn = (
-  state: GraphState,
-  config: LangGraphRunnableConfig,
-) => Promise<Partial<GraphState>> | Partial<GraphState>;
+type GraphStep = (
+  state: AnswerGraphState,
+  runnableConfig: LangGraphRunnableConfig,
+) => Promise<Partial<AnswerGraphState>> | Partial<AnswerGraphState>;
 
-const tracedNode = (name: string, node: NodeFn): NodeFn => (state, config) =>
-  trace.traced(`graph.${name}`, { round: state.rounds, repairs: state.repairs }, async () =>
-    node(state, config),
+const tracedStep = (stepName: string, step: GraphStep): GraphStep => (state, runnableConfig) =>
+  trace.traced(
+    `graph.${stepName}`,
+    { round: state.bounces + 1 },
+    async () => step(state, runnableConfig),
   );
 
 export function buildGraph(providers: AgentProviders) {
-  const afterGenerate = (state: GraphState) =>
-    lastTurnToolCalls(state).length > 0 && state.rounds < MAX_RESEARCH_ROUNDS
-      ? "search"
-      : "validate";
-  const afterValidate = (state: GraphState) =>
-    state.errors.length === 0 || state.repairs >= MAX_REPAIRS ? "align" : "repair";
+  const routeAfterGenerate = (state: AnswerGraphState) =>
+    lastTurnToolCalls(state).length > 0 ? "search" : "check";
+  const bounceOrFail = (state: AnswerGraphState) =>
+    state.bounces < MAX_BOUNCES ? "bounce" : "fail";
+  const routeAfterCheck = (state: AnswerGraphState) =>
+    state.blockingIssues.length === 0 ? "review" : bounceOrFail(state);
+  const routeAfterReview = (state: AnswerGraphState) =>
+    state.blockingIssues.length === 0 ? "deliver" : bounceOrFail(state);
 
-  return new StateGraph(State)
-    .addNode("generate", tracedNode("generate", answerStep(providers)))
-    .addNode("search", tracedNode("search", researchStep(providers)))
-    .addNode("validate", tracedNode("validate", validateStep))
-    .addNode("repair", tracedNode("repair", repairStep(providers)))
-    .addNode("align", tracedNode("align", alignStep(providers)))
-    .addNode("stream", tracedNode("stream", streamStep))
+  return new StateGraph(AnswerStateChannels)
+    .addNode("generate", tracedStep("generate", generateStep(providers)))
+    .addNode("search", tracedStep("search", researchStep(providers)))
+    .addNode("check", tracedStep("check", bodyCheckStep))
+    .addNode("review", tracedStep("review", reviewStep(providers)))
+    .addNode("bounce", tracedStep("bounce", bounceStep))
+    .addNode("fail", tracedStep("fail", failStep))
+    .addNode("deliver", tracedStep("deliver", deliverStep))
     .addEdge(START, "generate")
-    .addConditionalEdges("generate", afterGenerate, { search: "search", validate: "validate" })
+    .addConditionalEdges("generate", routeAfterGenerate, { search: "search", check: "check" })
     .addEdge("search", "generate")
-    .addConditionalEdges("validate", afterValidate, { repair: "repair", align: "align" })
-    .addEdge("repair", "validate")
-    .addEdge("align", "stream")
-    .addEdge("stream", END)
+    .addConditionalEdges("check", routeAfterCheck, {
+      review: "review",
+      bounce: "bounce",
+      fail: "fail",
+    })
+    .addConditionalEdges("review", routeAfterReview, {
+      deliver: "deliver",
+      bounce: "bounce",
+      fail: "fail",
+    })
+    .addEdge("bounce", "generate")
+    .addEdge("fail", END)
+    .addEdge("deliver", END)
     .compile();
 }

@@ -1,5 +1,5 @@
 import { readEventStream, type Event, type Origin } from "@burrowai/types";
-import { apiFetch } from "./api";
+import { apiFetch, serverErrorMessage } from "./api";
 
 type AskRequest = {
   nodeId?: string;
@@ -14,8 +14,10 @@ async function requireEventStream(
   streamResponse: Response,
   onEvent: (event: Event) => void,
 ): Promise<void> {
-  if (!streamResponse.ok || !streamResponse.body)
-    throw new Error(`HTTP ${streamResponse.status}`);
+  // A refused ask (a rejected upload, a stale parent) names its reason in the
+  // body; reporting only the status would hide it.
+  if (!streamResponse.ok) throw new Error(await serverErrorMessage(streamResponse));
+  if (!streamResponse.body) throw new Error(`HTTP ${streamResponse.status}`);
   await readEventStream(streamResponse.body, onEvent);
 }
 

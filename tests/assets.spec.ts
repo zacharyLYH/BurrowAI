@@ -15,19 +15,25 @@ import { countAssets, readAssets, readNodeRow, resetDemoBurrow } from "./db.ts";
 import { card, signIn } from "./helpers.ts";
 import {
   assetUrl,
+  isAnswerReviewCall,
   PDF_BYTES,
   PNG_BYTES,
   startMockProvider,
   toolCallReply,
+  type MockCall,
   type MockProvider,
 } from "./mock-provider.ts";
 
-const ANSWER = [
-  "TITLE: Attached evidence",
-  "FOLLOWUPS: What does the image show? | Where does the PDF lead?",
-  "",
-  "The asset is attached to this card.",
-].join("\n");
+const BODY = "The asset is attached to this card.";
+const REVIEW = JSON.stringify({
+  title: "Attached evidence",
+  followups: ["What does the image show?", "Where does the PDF lead?", "What is in the PDF?"],
+  blockingIssues: [],
+  minorIssues: [],
+  revisionSummary: "",
+});
+const answerReply = (call: MockCall) =>
+  isAnswerReviewCall(call) ? { content: REVIEW } : { content: BODY };
 const KEY = "sk-asset-test";
 
 let provider: MockProvider;
@@ -41,8 +47,8 @@ test.afterAll(() => provider.close());
 test.beforeEach(() => {
   resetDemoBurrow();
   provider.reset();
-  // Provider verification during connect must see a normal answer.
-  provider.setReply(() => ({ content: "ready" }));
+  // Back to the default replies, including provider verification.
+  provider.setReply();
 });
 
 const connect = async (page: Page, kind: "model" | "search") => {
@@ -56,15 +62,18 @@ const connect = async (page: Page, kind: "model" | "search") => {
 // The model asks for the URL once, then answers from the tool result.
 const useAssetTool = (url: string) =>
   provider.setReply((call) => {
+    if (isAnswerReviewCall(call)) return { content: REVIEW };
     if (call.maxResults !== undefined) return { content: "Page evidence https://page.example/read" };
     if (!call.messages.some((message) => message.role === "tool")) return toolCallReply(url);
-    return { content: ANSWER };
+    return { content: BODY };
   });
 
 const doneNode = (body: string) => {
   const events = parseEvents(body);
   const done = events.at(-1);
-  if (done?.type !== "node.done") throw new Error(`ask failed: ${done?.type}`);
+  if (done?.type !== "node.done") {
+    throw new Error(`ask failed: ${done?.type} ${done?.type === "node.error" ? done.node.error : ""}`);
+  }
   return done.node as BurrowNode;
 };
 
@@ -174,6 +183,7 @@ test("dedup is per node: one fetch within a run, no shared pool", async ({ page 
   const url = assetUrl(provider.url, "/asset.png");
   // One run asks for the same URL twice; the second call reuses the stored row.
   provider.setReply((call) => {
+    if (isAnswerReviewCall(call)) return { content: REVIEW };
     if (!call.messages.some((message) => message.role === "tool")) {
       return {
         content: "",
@@ -183,7 +193,7 @@ test("dedup is per node: one fetch within a run, no shared pool", async ({ page 
         })),
       };
     }
-    return { content: ANSWER };
+    return { content: BODY };
   });
 
   const first = await ask(page, "Attach the diagram twice");
@@ -244,7 +254,7 @@ test("a fake image content-type is rejected rather than attached", async ({ page
 test("an uploaded file is stored under the endpoint URL that serves it", async ({ page }) => {
   await signIn(page);
   await connect(page, "model");
-  provider.setReply(() => ({ content: ANSWER }));
+  provider.setReply((call) => answerReply(call));
 
   const node = await upload(page, "Read my attachments", [
     { name: "diagram.png", mimeType: "image/png", buffer: PNG_BYTES },
@@ -311,6 +321,64 @@ test("an unverified upload saves nothing and is rejected before the card exists"
   expect(countAssets()).toBe(0);
 });
 
+test("a rejected upload says why in the composer, not just the status code", async ({ page }) => {
+  await signIn(page);
+  await connect(page, "model");
+  await page.goto("/app");
+
+  const source = card(page, "node_root");
+  await source.getByTestId("drawer-handle-node_root").click();
+  await source.getByTestId("attach-node_root").click();
+  const modal = page.getByTestId("attach-dialog-node_root");
+  await modal.locator('input[type="file"]').setInputFiles([
+    {
+      name: "not-really.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("<html>junk</html>"),
+    },
+  ]);
+  await expect(source.getByTestId("attach-file-node_root-0")).toHaveText(/not-really\.png/);
+  await page.getByTestId("attach-done-node_root").click();
+  await expect(modal).toHaveCount(0);
+  await source.getByTestId("drawer-input-node_root").fill("Read this fake image");
+  await source.getByTestId("drawer-input-node_root").press("Enter");
+
+  // The API already explains the rejection; the toast must repeat that reason.
+  await expect(page.locator("[data-sonner-toast]")).toContainText(
+    "Only verified images and PDFs can be attached.",
+  );
+  expect(countAssets()).toBe(0);
+});
+
+test("a first ask that never starts says why the burrow is empty", async ({ page }) => {
+  await signIn(page);
+  await connect(page, "model");
+
+  await page.goto("/app");
+  await page.getByTestId("new-burrow").click();
+  await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
+  await page.getByTestId("new-burrow-input").fill("Start with a fake diagram");
+  await page.getByTestId("attach-new-burrow").click();
+  const modal = page.getByTestId("attach-dialog-new-burrow");
+  await expect(modal).toBeVisible();
+  await modal.locator('input[type="file"]').setInputFiles([
+    {
+      name: "not-really.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("<html>junk</html>"),
+    },
+  ]);
+  await expect(page.getByTestId("attach-file-new-burrow-0")).toHaveText(/not-really\.png/);
+  await page.getByTestId("attach-done-new-burrow").click();
+  await page.getByTestId("new-burrow-submit").click();
+
+  // The burrow exists; the reason its first answer never started must not vanish.
+  await expect(page.locator("[data-sonner-toast]")).toContainText(
+    "Only verified images and PDFs can be attached.",
+  );
+  expect(countAssets()).toBe(0);
+});
+
 test("one ask takes at most six files", async ({ page }) => {
   await signIn(page);
   await connect(page, "model");
@@ -352,7 +420,7 @@ test("a retry keeps uploaded attachments without storing them twice", async ({ p
   const node = await upload(page, "Attach one diagram", [
     { name: "diagram.png", mimeType: "image/png", buffer: PNG_BYTES },
   ]);
-  provider.setReply(() => ({ content: ANSWER }));
+  provider.setReply((call) => answerReply(call));
 
   // Retry reuses the row and never re-sends files.
   const retried = doneNode(
@@ -372,6 +440,7 @@ test("the card shows both attachment kinds and opens the raw route", async ({ pa
   const image = assetUrl(provider.url, "/asset.png");
   const pdf = assetUrl(provider.url, "/doc.pdf");
   provider.setReply((call) => {
+    if (isAnswerReviewCall(call)) return { content: REVIEW };
     if (call.maxResults !== undefined) return { content: "Page evidence" };
     if (!call.messages.some((message) => message.role === "tool")) {
       return {
@@ -382,7 +451,7 @@ test("the card shows both attachment kinds and opens the raw route", async ({ pa
         })),
       };
     }
-    return { content: ANSWER };
+    return { content: BODY };
   });
 
   const node = await ask(page, "Attach the diagram and spec");
@@ -425,7 +494,7 @@ test("the card shows both attachment kinds and opens the raw route", async ({ pa
 test("the composer uploads from the modal and the card serves the result", async ({ page }) => {
   await signIn(page);
   await connect(page, "model");
-  provider.setReply(() => ({ content: ANSWER }));
+  provider.setReply((call) => answerReply(call));
 
   await page.goto("/app");
   const source = card(page, "node_root");
@@ -482,7 +551,7 @@ test("the composer uploads from the modal and the card serves the result", async
 test("the initial composer attaches files before the burrow exists", async ({ page }) => {
   await signIn(page);
   await connect(page, "model");
-  provider.setReply(() => ({ content: ANSWER }));
+  provider.setReply((call) => answerReply(call));
 
   await page.goto("/app");
   await page.getByTestId("new-burrow").click();
@@ -528,7 +597,7 @@ test.describe("mobile attachments", () => {
   test("the picker and the uploaded strip fit a phone", async ({ page }) => {
     await signIn(page);
     await connect(page, "model");
-    provider.setReply(() => ({ content: ANSWER }));
+    provider.setReply((call) => answerReply(call));
     await page.goto("/app");
     await expect(page.locator(".react-flow__node")).toHaveCount(4);
 

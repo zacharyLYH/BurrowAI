@@ -531,9 +531,9 @@ export const NodeCard = memo(function NodeCard({ data: cardPayload }: NodeProps<
             ctx {tokenLabel(cardNode.ctxTokens)}
           </div>
         )}
-        {cardStatus === "failed" && (
+        {(cardStatus === "failed" || (cardStatus === "stopped" && cardNode.error)) && (
           <div className="shrink-0 truncate border-t px-4 py-2 text-[11px] text-destructive">
-            Failed: {cardNode.error}
+            {cardStatus === "failed" ? "Failed" : "Stopped"}: {cardNode.error}
           </div>
         )}
       </Card>

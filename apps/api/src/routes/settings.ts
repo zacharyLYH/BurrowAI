@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { ProviderSummary } from "@burrowai/types";
+import type { ProviderKind, ProviderSummary } from "@burrowai/types";
 import type { AuthContext, AuthEnv } from "../auth.ts";
 import {
   readProviderConfigs,
@@ -11,23 +11,17 @@ import {
   writeTtsConfig,
 } from "../db.ts";
 import { verifySpeech } from "../audio.ts";
-import { chatCompletion, type ProviderConfig } from "../llm.ts";
+import {
+  chatCompletion,
+  jsonSchemaFormat,
+  parseJsonReply,
+  type ProviderConfig,
+} from "../llm.ts";
 import { searchWeb } from "../search.ts";
+import { PROVIDER_CHECK_PROMPT } from "../prompts.ts";
 import { parseProvider, parseSettingsPatch } from "../validation.ts";
 
 export const settingsRoutes = new Hono<AuthEnv>();
-
-type ProviderKind = "model" | "search" | "tts";
-
-const readProvider = (userId: string, kind: ProviderKind): ProviderConfig | null =>
-  kind === "tts" ? readTtsConfig(userId) : readProviderConfigs(userId)[kind];
-
-const writeProvider = (userId: string, kind: ProviderKind, config: ProviderConfig) =>
-  (kind === "model"
-    ? writeModelConfig
-    : kind === "search"
-      ? writeSearchConfig
-      : writeTtsConfig)(userId, config);
 
 const summarizeProvider = (providerConfig: ProviderConfig | null): ProviderSummary => ({
   configured: Boolean(providerConfig),
@@ -35,45 +29,65 @@ const summarizeProvider = (providerConfig: ProviderConfig | null): ProviderSumma
   model: providerConfig?.model ?? "",
 });
 
-// A small request proves the endpoint and key; the answer shape does not matter.
-const verifyProviderReachable = async (
-  providerKind: ProviderKind,
-  providerConfig: ProviderConfig,
-) => {
-  if (providerKind === "tts") {
-    await verifySpeech(providerConfig);
-    return;
-  }
-  if (providerKind === "search") {
-    const searchResponse = await searchWeb(
-      providerConfig,
-      "verification",
-      undefined,
-      30_000,
-    );
-    if (!searchResponse.trim()) throw new Error("Empty response from the provider");
-    return;
-  }
+// Model providers must support structured output. Verification asks for a
+// small JSON object, so an endpoint that only returns free text is refused at
+// save time instead of failing cards later.
+const PROVIDER_VERIFY_FORMAT = jsonSchemaFormat("provider_check", {
+  type: "object",
+  additionalProperties: false,
+  required: ["ready"],
+  properties: { ready: { type: "string" } },
+});
+
+const verifyModelProvider = async (nextProviderConfig: ProviderConfig) => {
+  // chatCompletion already fails an empty reply, so this only has to judge shape.
   const verificationReply = await chatCompletion(
-    providerConfig,
-    [{ role: "user", content: "Reply with the single word: ready" }],
-    { timeoutMs: 30_000 },
+    nextProviderConfig,
+    [{ role: "user", content: PROVIDER_CHECK_PROMPT }],
+    { timeoutMs: 30_000, responseFormat: PROVIDER_VERIFY_FORMAT },
   );
-  if (!verificationReply.content.trim()) throw new Error("Empty response from the provider");
+  const readinessValue = parseJsonReply<{ ready?: unknown }>(verificationReply.content)?.ready;
+  if (readinessValue !== "ready") throw new Error("Provider did not return structured output");
 };
 
-const saveProviderRoute = (providerKind: ProviderKind) => async (c: AuthContext) => {
+const verifySearchProvider = async (nextProviderConfig: ProviderConfig) => {
+  const searchProbeReply = await searchWeb(nextProviderConfig, "verification", undefined, 30_000);
+  if (!searchProbeReply.trim()) throw new Error("Empty response from the provider");
+};
+
+type ProviderHandlers = {
+  read: (userId: string) => ProviderConfig | null;
+  write: (userId: string, config: ProviderConfig) => void;
+  verify: (config: ProviderConfig) => Promise<void>;
+};
+
+// One row per kind: where the provider lives and how a save proves it works.
+const PROVIDER_HANDLERS: Record<ProviderKind, ProviderHandlers> = {
+  model: {
+    read: (userId) => readProviderConfigs(userId).model,
+    write: writeModelConfig,
+    verify: verifyModelProvider,
+  },
+  search: {
+    read: (userId) => readProviderConfigs(userId).search,
+    write: writeSearchConfig,
+    verify: verifySearchProvider,
+  },
+  tts: { read: readTtsConfig, write: writeTtsConfig, verify: verifySpeech },
+};
+
+const saveProviderHandler = (kind: ProviderKind) => async (c: AuthContext) => {
+  const providerHandlers = PROVIDER_HANDLERS[kind];
   const userId = c.get("userId");
-  const storedConfig = readProvider(userId, providerKind);
-  const parsedProvider = parseProvider(await c.req.json<unknown>().catch(() => null));
-  if ("error" in parsedProvider) return c.json({ error: parsedProvider.error }, 400);
+  const providerInput = parseProvider(await c.req.json<unknown>().catch(() => null));
+  if ("error" in providerInput) return c.json({ error: providerInput.error }, 400);
   // A blank key keeps the stored one, so editing a URL need not resend secrets.
-  const apiKey = parsedProvider.body.apiKey || storedConfig?.apiKey || "";
+  const apiKey = providerInput.body.apiKey || providerHandlers.read(userId)?.apiKey || "";
   if (!apiKey) return c.json({ error: "baseUrl, model and apiKey are required" }, 400);
-  const providerConfig: ProviderConfig = { ...parsedProvider.body, apiKey };
+  const nextProviderConfig: ProviderConfig = { ...providerInput.body, apiKey };
 
   try {
-    await verifyProviderReachable(providerKind, providerConfig);
+    await providerHandlers.verify(nextProviderConfig);
   } catch (verificationError) {
     return c.json(
       {
@@ -86,8 +100,8 @@ const saveProviderRoute = (providerKind: ProviderKind) => async (c: AuthContext)
     );
   }
 
-  writeProvider(userId, providerKind, providerConfig);
-  return c.json({ provider: summarizeProvider(providerConfig) });
+  providerHandlers.write(userId, nextProviderConfig);
+  return c.json({ provider: summarizeProvider(nextProviderConfig) });
 };
 
 settingsRoutes.get("/", (c) => {
@@ -101,9 +115,9 @@ settingsRoutes.get("/", (c) => {
   });
 });
 
-settingsRoutes.post("/model", saveProviderRoute("model"));
-settingsRoutes.post("/search", saveProviderRoute("search"));
-settingsRoutes.post("/tts", saveProviderRoute("tts"));
+settingsRoutes.post("/model", saveProviderHandler("model"));
+settingsRoutes.post("/search", saveProviderHandler("search"));
+settingsRoutes.post("/tts", saveProviderHandler("tts"));
 
 settingsRoutes.patch("/", async (c) => {
   const parsedSettings = parseSettingsPatch(await c.req.json<unknown>().catch(() => null));

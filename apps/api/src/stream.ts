@@ -8,6 +8,9 @@ import { getRun, subscribe, type Run } from "./runs.ts";
 // quiet during a slow search; clients ignore frames with no data line.
 const HEARTBEAT_MS = Number(process.env.SSE_HEARTBEAT_MS ?? 15_000);
 
+// A run lives only in memory, so a restart leaves its row pending with no owner.
+const INTERRUPTED_REASON = "The server restarted before this answer finished.";
+
 const settled = (node: Node): Event => ({
   nodeId: node.id,
   type: node.status === "answered" ? "node.done" : "node.error",
@@ -61,10 +64,11 @@ export const streamNode = (c: AuthContext) => {
   const stored = getNode(userId, nodeId);
   if (!stored) return c.json({ error: "node not found" }, 404);
 
-  // No run means it died with an earlier process; settle the leftover row.
+  // No run means it died with an earlier process; settle the leftover row and
+  // say why, so an interrupted answer never looks like a deliberate stop.
   const node =
     stored.status === "pending"
-      ? { ...stored, status: "stopped" as const, updatedAt: Date.now() }
+      ? { ...stored, status: "stopped" as const, error: INTERRUPTED_REASON, updatedAt: Date.now() }
       : stored;
   if (node !== stored) putNode(userId, node);
 

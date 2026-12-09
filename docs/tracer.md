@@ -18,7 +18,7 @@ A support engineer should be able to take a `node_id`, `burrow_id`, `email`, or
 - how long each step took,
 - what was retried and why,
 - what failed and with what response shape,
-- what validation/repair/alignment did,
+- what the static checks and the critic decided,
 - what the user saw,
 - whether a push was sent,
 - whether a circuit breaker changed state.
@@ -40,8 +40,9 @@ The trace is the source of truth. There is no second structured logging system.
   timing, error capture, serialization, storage, and retention. Business logic
   instruments boundaries, not internals.
 - **No sampling in v1.** High resolution is the point. Retention is the control.
-- **No full prompt/answer duplication.** Store hashes, lengths, usage, shape,
-  and failure evidence. The card already stores the answer.
+- **Full content is temporary, not the contract.** Hashes, lengths, usage,
+  shape, and failure evidence stay the durable summary. `TRACE_CONVERSATIONS`
+  can capture exact messages, replies, tool results, and reasoning for debugging.
 - **No per-token rows.** Token pacing is an event/aggregate, not a span stream.
 - **OTel-shaped, not OTel SDK.** Use 32-hex trace IDs, 16-hex span IDs, and
   span/event/status semantics. Do not add the OpenTelemetry SDK or a collector.
@@ -53,7 +54,7 @@ The trace is the source of truth. There is no second structured logging system.
 - A TypeScript read API or CLI.
 - Business logic reading traces.
 - Sampling.
-- Capturing full prompts, full answers, or full tool outputs by default.
+- Permanent full-content tracing. Conversation capture is temporary and flag-gated.
 - Redacting email.
 - Per-token spans.
 - Replacing the card's stored answer with trace data.
@@ -134,10 +135,10 @@ CREATE TABLE IF NOT EXISTS spans (
   trace_id         TEXT NOT NULL,
   span_id          TEXT NOT NULL,
   parent_span_id   TEXT,
-  name             TEXT NOT NULL,     -- model.call, model.attempt, graph.validate, ...
-  kind             TEXT NOT NULL,     -- model | search | asset | graph | validate | repair |
-                                      -- align | stream | push | circuit | http | db | auth |
-                                      -- burrow | node | maintenance
+  name             TEXT NOT NULL,     -- model.call, model.attempt, graph.check, ...
+  kind             TEXT NOT NULL,     -- model | search | asset | graph | check | review |
+                                      -- bounce | deliver | stream | push | circuit | http |
+                                      -- db | auth | burrow | node | maintenance
   status           TEXT NOT NULL,     -- ok | error | cancelled | timeout | interrupted
   started_at       INTEGER NOT NULL,
   ended_at         INTEGER NOT NULL,
@@ -257,6 +258,7 @@ model: (messages, options) =>
     () => complete(messages, options),
     (reply) => ({
       finish: reply.finishReason ?? null,
+      reasoning: reply.reasoning.length,
       prompt: reply.usage?.promptTokens ?? null,
       completion: reply.usage?.completionTokens ?? null,
       toolCalls: reply.toolCalls.length,
@@ -282,14 +284,16 @@ trace.traced(
 | HTTP request | root `request` trace | method, path, httpStatus |
 | Ask run | root `answer` | trigger, parentId, origin, prediction, attachments, model, promptVersion, promptHash |
 | Model logical call | `model.call` | purpose, model, host, tools |
+| Model conversation | events `model.request`, `model.response` | purpose, messages, reply, reasoning |
 | Model HTTP attempt | `model.attempt` | attempt, httpStatus, ms, finish, usage, contentType, textChars, reasoningChars, refusalChars, rawChars |
 | Model retry | event `model.retry` on `model.call` | attempt, delayMs, reason |
 | Search | `search.call` | query, kind, host, chars |
 | Asset | `asset.fetch` | url, kind, bytes |
-| Graph generate | `graph.generate` | round, toolCalls |
-| Validation | `graph.validate` | round, errors |
-| Repair | `graph.repair` | round, errors |
-| Alignment | `graph.align` | beforeWords, afterWords, rejected, errors |
+| Graph generate | `graph.generate` | round |
+| Static check | `graph.check` | round; `body.check` event |
+| Critic review | `graph.review` | round; `review.issues` event |
+| Bounce | `graph.bounce` | round; `bounce` event |
+| Delivery | `graph.deliver` | round; `answer.header` event |
 | Stream attach | `stream.attach` | lastEventId, reconnect |
 | Push | `push.notify` | kind, status |
 | Circuit state | zero-duration `circuit.state` | from, to, failures, cooldownMs |
@@ -307,20 +311,23 @@ Store more events, not redundant data.
 
 - Root trace owns the run summary: email, burrow, node, trigger, model, prompt
   version/hash, token totals, source count, follow-up count, final status.
-- Child spans own operation details: attempts, retries, validation errors,
-  repair rounds, alignment decisions, stream reconnects, push outcomes.
+- Child spans own operation details: attempts, retries, check errors, review
+  rounds, bounce decisions, stream reconnects, push outcomes.
 - Do not store both a `run.start` log and a root trace; the root is the start.
 - Do not store both a `model.call` log and a model span; the span is the record.
 - Do not store both a `run.done` log and a root close; the close is the record.
-- Do not store full prompts or answers. Store `promptHash`, `promptChars`,
-  `answerChars`, `usage`, `finish`, `sources`, `followups`.
+- Full conversations are a temporary debugging capture, not the default
+  contract. While enabled, `model.request` stores the exact messages sent and
+  `model.response` stores the reply plus reasoning. Image bytes are elided.
+  `promptHash`, `answerChars`, `usage`, `finish`, `sources`, and `followups`
+  remain the compact summary.
 - Do not store the email on every span. It lives on the root; the view joins.
 - Do not store the trace ID on node rows. Query by node and time.
 - Do not store per-token rows.
 - Do not store `tool` output bodies unless the failure cannot be explained
   otherwise. Store `chars`, `hash`, and the failure reason.
 - Long `detail` is allowed on failure spans only: provider error body,
-  validation errors, alignment rejection reasons, tool failure reason. Default
+  check errors, critic objections, tool failure reason. Default
   soft cap is 128 KB with `truncated: true`; this is a DB safeguard, not
   redaction.
 - Email is stored verbatim. Credentials are never captured.
@@ -351,11 +358,11 @@ Reattach handlers call `run.trace.traced("stream.attach", ...)` explicitly;
 AsyncLocalStorage does not cross requests. A reconnect is a new `stream.attach`
 span with `reconnect: true`. Do not create a new run trace for a reconnect.
 
-### Repair loops
+### Bounce loops
 
-`graph.validate` -> `graph.repair` -> `graph.validate` appear as sibling spans
-with `round` attrs. An empty repair is an error span and the run root records
-the final failure. No special trace shape.
+`graph.check` -> `graph.review` -> `graph.bounce` -> `graph.generate` appear as
+sibling spans with a `round` attr. The bounce event names the branch, failure
+classes, and whether ancestry was reset. No special trace shape.
 
 ### Cancel and timeout
 
@@ -435,8 +442,8 @@ The skill must include common queries for:
 - recent failures,
 - empty-reply diagnostics,
 - model attempts and retries,
-- repair loops and validation errors,
-- alignment rejections,
+- bounce rounds and check errors,
+- critic blockers,
 - slow spans,
 - circuit opens,
 - push failures,
@@ -483,6 +490,7 @@ retention decisions.
 | `TRACE_FAILURE_RETENTION_DAYS` | `30` | failure TTL |
 | `TRACE_PURGE_INTERVAL_MS` | `21600000` | 6 hours |
 | `TRACE_DETAIL_MAX_BYTES` | `131072` | soft cap for failure detail |
+| `TRACE_CONVERSATIONS` | `1` | temporarily store full model messages, reply, and reasoning |
 | `TRACE_GRACE_MS` | run timeout + 1h | age before a `running` root is interrupted |
 
 ## 16. Migration plan
@@ -492,7 +500,7 @@ retention decisions.
 2. Wrap the run in `trace.run`; replace `step` with `trace.traced`; add the
    model span. Remove `run.start`, `run.provider`, `model.call`,
    `model.call.failed`, and `run.done` logs.
-3. Wrap graph nodes in one helper; convert validation, repair, align, search,
+3. Wrap graph nodes in one helper; convert checks, reviews, bounces, search,
    asset, stream, push, and circuit events.
 4. Wrap HTTP/auth/burrow/node routes with request traces.
 5. Add the purger, interrupted sweep, and maintenance trace.
@@ -505,8 +513,8 @@ retention decisions.
 
 ## 17. Success criteria
 
-- A node query returns one tree per run with model attempts, retries,
-  validation, repair, alignment, stream, push, and circuit state.
+- A node query returns one tree per run with model attempts, retries, checks,
+  reviews, bounces, delivery, stream, push, and circuit state.
 - A burrow query returns every node's telemetry.
 - An email query returns all runs for that account.
 - Empty replies show `contentType`, `textChars`, `reasoningChars`,

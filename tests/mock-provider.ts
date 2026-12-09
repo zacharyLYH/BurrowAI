@@ -21,6 +21,7 @@ export type MockCall = {
   userAgent?: string;
   tools?: { function?: { name?: string } }[];
   maxResults?: number;
+  responseFormat?: Record<string, unknown>;
 };
 export type MockResult = {
   status?: number;
@@ -29,6 +30,7 @@ export type MockResult = {
   raw?: string;
   delay?: number;
   toolCalls?: MockToolCall[];
+  finishReason?: string;
 };
 export type MockReply = (call: MockCall) => MockResult;
 
@@ -38,8 +40,6 @@ export const pastDeadline = () => Number(process.env.LLM_TIMEOUT_MS ?? 10_000) +
 export type MockProvider = {
   url: string;
   calls: MockCall[];
-  // Alignment calls are delivery pauses, not reasoning turns.
-  alignCalls: MockCall[];
   assetHits: string[];
   reset: () => void;
   setReply: (reply?: MockReply) => void;
@@ -79,11 +79,6 @@ export const recapScript = (marker = ""): RecapScript => ({
     text: `${marker ? `${marker} ` : ""}TCP reads loss as pressure, while QUIC reads packet numbers that never repeat. The shared mechanism is a window that grows on acknowledgement and shrinks when loss appears. Theo keeps the example concrete, and Mira connects it back to the branch you chose. The ending sends you to the card on congestion signals so the next step is yours.`,
   })),
 });
-
-const SOURCES = [
-  { title: "RFC 5681", url: "https://www.rfc-editor.org/rfc/rfc5681" },
-  { title: "RFC 9002", url: "https://www.rfc-editor.org/rfc/rfc9002" },
-];
 
 const RICH_BODY = [
   "## Signals",
@@ -125,45 +120,80 @@ const RICH_BODY = [
   "<script>alert('xss')</script>",
 ].join("\n");
 
-const header = (title: string) => [
-  `TITLE: ${title}`,
-  `SOURCES: ${SOURCES.map((source) => `${source.title} — ${source.url}`).join(" | ")}`,
-];
-
-const lastUserText = (messages: MockMessage[]) =>
+const lastUserMessageText = (messages: MockMessage[]) =>
   contentText(messages.filter((message) => message.role === "user").at(-1)?.content);
 
-const alignBody = (text: string) => {
-  const start = text.indexOf("<answer>\n");
-  const end = text.indexOf("\n</answer>", start + "<answer>\n".length);
-  return start === -1 || end === -1
-    ? ""
-    : text.slice(start + "<answer>\n".length, end);
-};
-
-const isRootCall = (call: MockCall) =>
+const isRootPromptCall = (call: MockCall) =>
   contentText(call.messages.find((message) => message.role === "system")?.content).includes(
     ROOT_DIRECTIVE,
   );
 
-const answerFor = (ask: string, isRoot = false) => {
-  // zztitle proves the burrow follows the model's title, not the question.
+const textBetween = (text: string, start: string, end: string) => {
+  const startAt = text.indexOf(start);
+  const endAt = text.indexOf(end, startAt + start.length);
+  return startAt === -1 || endAt === -1 ? "" : text.slice(startAt + start.length, endAt);
+};
+
+// Provider setup asks a model to prove structured output before the API saves
+// it, so every scripted reply has to answer this one turn.
+export const PROVIDER_VERIFY_REPLY: MockResult = { content: '{"ready":"ready"}' };
+export const isProviderVerifyCall = (call: MockCall) =>
+  lastUserMessageText(call.messages) === 'Reply with JSON: {"ready":"ready"}';
+
+// The critic is the only structured answer call, so its system prompt is the
+// reliable way to tell it apart from the free-form generator.
+export const isAnswerReviewCall = (call: MockCall) =>
+  contentText(call.messages.find((message) => message.role === "system")?.content).includes(
+    "## Card critic",
+  );
+
+type MockAnswer = { title: string; followups: string[]; body: string };
+
+const answerFor = (ask: string, isRoot = false): MockAnswer => {
+  // zztitle proves the burrow follows the critic's title, not the question.
   const title = ask.includes("zztitle")
     ? "Congestion signals"
-    : titleFromAsk(ask) || "Untitled";
-  if (ask.includes("zzempty")) return [...header(title), ""].join("\n");
-  if (ask.includes("zzmd") || ask.includes("diagram and math")) {
-    return [...header(title), "FOLLOWUPS: Why probe? | When back off?", "", RICH_BODY].join("\n");
-  }
+    : // Attachment blocks follow the question on later lines; a title is one line.
+      titleFromAsk(ask.split("\n")[0]) || "Untitled";
   const followups = isRoot
-    ? "Why double per RTT? | When does CUBIC win? | Where does delay fit?"
-    : "Why double per RTT? | When does CUBIC win?";
-  return [
-    ...header(title),
-    `FOLLOWUPS: ${followups}`,
-    "",
-    `${title} comes down to how the sender reads congestion signals, then when it backs off. Start with the signal, then the growth rule, then the failure case.`,
-  ].join("\n");
+    ? ["Why double per RTT?", "When does CUBIC win?", "Where does delay fit?"]
+    : ["Why double per RTT?", "When does CUBIC win?"];
+  if (ask.includes("zzempty")) return { title, followups, body: "" };
+  if (ask.includes("zzmd") || ask.includes("diagram and math")) {
+    return { title, followups: ["Why probe?", "When back off?"], body: RICH_BODY };
+  }
+  return {
+    title,
+    followups,
+    body: `${title} comes down to how the sender reads congestion signals, then when it backs off. Start with the signal, then the growth rule, then the failure case.`,
+  };
+};
+
+const reviewReplyFor = (call: MockCall): MockResult => {
+  const reviewPrompt = lastUserMessageText(call.messages);
+  const question = textBetween(reviewPrompt, "What the card answers:\n", "\n\n");
+  const body = textBetween(reviewPrompt, "<answer>\n", "\n</answer>");
+  const sample = answerFor(question, isRootPromptCall(call));
+  const blockingIssues: { failureClass: string; problem: string }[] = [];
+  if (!body.trim()) {
+    blockingIssues.push({ failureClass: "substance", problem: "Answer body is empty" });
+  } else if ((body.match(/\S+/g) ?? []).length < 6) {
+    blockingIssues.push({
+      failureClass: "substance",
+      problem: "Answer body is too short to answer anything",
+    });
+  }
+  return {
+    content: JSON.stringify({
+      title: sample.title,
+      followups: sample.followups,
+      blockingIssues,
+      minorIssues: [],
+      revisionSummary: blockingIssues.length
+        ? "Fix the substance issue; do not ship an empty or fragmentary body."
+        : "",
+    }),
+  };
 };
 
 // One tool call, shared by the default reply and specs that script it.
@@ -176,16 +206,16 @@ export const toolCallReply = (query: string): MockResult => ({
 
 // Scripted entirely from the request, like a model reading the ask. Markers are
 // test-only; the browser never sends them.
-const defaultReply = (latencyMs: number): MockReply => {
+const defaultMockReply = (latencyMs: number): MockReply => {
   // Keyed by session (the node id), not the ask text: a reused mock server must
   // still fail a brand-new node, while a retry of the same node recovers.
   const failedOnce = new Set<string>();
   return (call) => {
-    const ask = lastUserText(call.messages);
+    const ask = lastUserMessageText(call.messages);
     const key = call.session ?? ask;
-    if (ask === "Reply with the single word: ready") return { content: "ready" };
-    // A mock answer cannot be repaired; headers-only keeps the empty-body path real.
-    if (ask.includes("Fix the previous response")) return { content: "TITLE:\n\n" };
+    // Provider setup now verifies structured output, not just reachability.
+    if (isProviderVerifyCall(call)) return PROVIDER_VERIFY_REPLY;
+    if (isAnswerReviewCall(call)) return reviewReplyFor(call);
     if (call.maxResults !== undefined) return { content: "Search results were unavailable." };
     if (ask.includes("zztimeout")) return { delay: pastDeadline() };
     if (ask.includes("zzemptyreply")) return { message: { content: "" } };
@@ -248,7 +278,16 @@ const defaultReply = (latencyMs: number): MockReply => {
     if (ask.includes("zzreasoning")) return { message: { content: "", reasoning: "thinking" } };
     if (ask.includes("zzrefusal")) return { message: { content: "", refusal: "I cannot help" } };
     if (ask.includes("zzarray")) {
-      return { message: { content: [{ type: "text", text: answerFor(ask, isRootCall(call)) }] } };
+      return {
+        message: {
+          content: [
+            {
+              type: "text",
+              text: answerFor(ask, isRootPromptCall(call)).body,
+            },
+          ],
+        },
+      };
     }
 
     const latency = ask.includes("zzslow") || ask.includes("double per RTT") ? 1500 : latencyMs;
@@ -270,10 +309,21 @@ const defaultReply = (latencyMs: number): MockReply => {
       return { status: 400, raw: "Model timed out", delay: latency };
     }
     const canSearch = call.tools?.some((tool) => tool.function?.name === "web_search");
-    if (canSearch && !call.messages.some((message) => message.role === "tool")) {
-      return toolCallReply(ask);
+    // A revision starts a fresh generation; the default fixture does not search
+    // again, so bounce specs can script exactly what the second draft says.
+    if (
+      canSearch &&
+      !ask.includes("## Revision") &&
+      !call.messages.some((message) => message.role === "tool")
+    ) {
+      // A URL read is the only path that records a source, so the default
+      // fixture uses one. Query-only answers legitimately carry no sources.
+      return toolCallReply("https://www.rfc-editor.org/rfc/rfc5681");
     }
-    return { content: answerFor(ask, isRootCall(call)), delay: latency };
+    return {
+      content: answerFor(ask, isRootPromptCall(call)).body,
+      delay: latency,
+    };
   };
 };
 
@@ -289,10 +339,9 @@ export async function startMockProvider(
 ): Promise<MockProvider> {
   const latency = options.latencyMs ?? Number(process.env.MOCK_LATENCY_MS ?? 500);
   const calls: MockCall[] = [];
-  const alignCalls: MockCall[] = [];
   const assetHits: string[] = [];
   const sockets = new Set<Socket>();
-  let reply = defaultReply(latency);
+  let reply = defaultMockReply(latency);
 
   const server = createServer(async (request, response) => {
     if (request.url === "/health") {
@@ -305,7 +354,7 @@ export async function startMockProvider(
         JSON.stringify(
           calls.map((call) => ({
             system: contentText(call.messages.find((message) => message.role === "system")?.content),
-            user: lastUserText(call.messages),
+            user: lastUserMessageText(call.messages),
           })),
         ),
       );
@@ -313,7 +362,9 @@ export async function startMockProvider(
     }
     if (request.url === "/reset" && request.method === "POST") {
       calls.length = 0;
-      alignCalls.length = 0;
+      // A fresh default script too: it remembers one-shot failures per instance,
+      // so a reused server must not carry them into the next test.
+      reply = defaultMockReply(latency);
       response.writeHead(204).end();
       return;
     }
@@ -339,6 +390,7 @@ export async function startMockProvider(
       session_id?: string;
       tools?: MockCall["tools"];
       max_results?: number;
+      response_format?: Record<string, unknown>;
     };
     const call: MockCall = {
       messages: body.messages,
@@ -350,24 +402,8 @@ export async function startMockProvider(
       userAgent: request.headers["user-agent"] as string | undefined,
       tools: body.tools,
       maxResults: body.max_results,
+      responseFormat: body.response_format,
     };
-    const ask = lastUserText(body.messages);
-    if (ask.includes("## Alignment")) {
-      alignCalls.push(call);
-      // Identity rewrite; graph specs exercise a real rewrite and its guard.
-      if (!response.destroyed && !response.writableEnded) {
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end(
-          JSON.stringify({
-            choices: [{ message: { content: alignBody(ask) } }],
-            ...(ask.includes("zznotokens")
-              ? {}
-              : { usage: { prompt_tokens: 1200, completion_tokens: 300, total_tokens: 1500 } }),
-          }),
-        );
-      }
-      return;
-    }
     calls.push(call);
 
     const result = reply(call);
@@ -392,6 +428,7 @@ export async function startMockProvider(
                       ? { tool_calls: result.toolCalls.map((call) => ({ type: "function", ...call })) }
                       : {}),
                   },
+                  finish_reason: result.finishReason ?? "stop",
                 },
               ],
               // OpenAI-compatible usage, unless a spec asks for a provider without it.
@@ -414,15 +451,13 @@ export async function startMockProvider(
   return {
     url: `http://127.0.0.1:${port}/v1`,
     calls,
-    alignCalls,
     assetHits,
     reset: () => {
       calls.length = 0;
-      alignCalls.length = 0;
       assetHits.length = 0;
     },
     setReply: (next) => {
-      reply = next ?? defaultReply(latency);
+      reply = next ?? defaultMockReply(latency);
     },
     close: () =>
       new Promise((resolve) => {

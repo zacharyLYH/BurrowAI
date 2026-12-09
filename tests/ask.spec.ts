@@ -24,12 +24,12 @@ test.beforeEach(() => resetDemoBurrow());
 
 test("meta lands early, tokens grow, and the header never leaks", async ({ page }) => {
   await open(page);
-  const card = await ask(page, "What is additive increase?");
+  const card = await ask(page, "zztitle what is additive increase?");
   await watchCards(page);
   await expect(card).toHaveAttribute("data-status", "pending");
 
-  await expect(card.locator('[data-testid^="sources-"]')).toBeVisible();
-  await expect(card.getByRole("heading", { level: 3 })).toHaveText("What is additive increase?");
+  // The critic's title lands before the body; the question's placeholder changes.
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText("Congestion signals");
   const text = await card.innerText();
   expect(text).not.toContain("TITLE:");
   expect(text).not.toContain("SOURCES:");
@@ -44,7 +44,7 @@ test("meta lands early, tokens grow, and the header never leaks", async ({ page 
   expect(second.length).toBeGreaterThan(first.length);
 
   await expect(card).toHaveAttribute("data-status", "answered", { timeout: 15000 });
-  await expect(card.getByText("RFC 5681")).toBeVisible();
+  await expect(card.getByText("Why double per RTT?")).toBeVisible();
 
   // Streaming repaints the answering card only; the other cards stay untouched.
   const streamed = (await card.getAttribute("data-testid"))!.replace("card-", "");
@@ -56,7 +56,7 @@ test("meta lands early, tokens grow, and the header never leaks", async ({ page 
   expect(JSON.parse(run.attrs_json)).toMatchObject({
     prediction: false,
     attachments: 0,
-    promptVersion: "1",
+    promptVersion: "2",
     promptHash: expect.stringMatching(/^[0-9a-f]{16}$/),
   });
   const names = readSpans(run.trace_id).map((span) => span.name);
@@ -65,9 +65,9 @@ test("meta lands early, tokens grow, and the header never leaks", async ({ page 
       "model.call",
       "model.attempt",
       "graph.generate",
-      "graph.validate",
-      "graph.align",
-      "graph.stream",
+      "graph.check",
+      "graph.review",
+      "graph.deliver",
     ]),
   );
 });
@@ -139,6 +139,17 @@ test("stop keeps partial text, hides retry, and survives reload", async ({ page 
   await expect(reloaded.locator('[data-testid^="body-"] .db-markdown')).toContainText(
     partial.slice(0, 24),
   );
+});
+
+test("a stop that cannot reach the server says so", async ({ page }) => {
+  await open(page);
+  const card = await ask(page, "zzslow please stop");
+  await expect(card).toHaveAttribute("data-status", "pending");
+
+  await page.route("**/api/nodes/*/cancel", (route) => route.abort());
+  await card.locator('[data-testid^="stop-"]').click();
+
+  await expect(page.locator("[data-sonner-toast]")).toContainText("Could not stop this answer.");
 });
 
 test("stopping freezes the body on what had already arrived", async ({ page }) => {
@@ -260,6 +271,25 @@ test("returning to a burrow mid-answer shows the stored answer", async ({ page }
   await expect(card(page, id)).toHaveAttribute("data-status", "answered");
   const returned = card(page, id).locator('[data-testid^="body-"] .db-markdown');
   await expect(returned).toContainText(stored.markdown.trim().slice(-30));
+});
+
+test("an interrupted answer shows why it stopped, not a silent stop", async ({ page }) => {
+  await signIn(page);
+  const interruptedNode = {
+    ...fixtureNodes[1],
+    status: "stopped" as const,
+    error: "The server restarted before this answer finished.",
+  };
+  await page.route(`**/api/burrows/${fixtureBurrow.id}`, (route) =>
+    route.fulfill({ json: { burrow: fixtureBurrow, nodes: [fixtureNodes[0], interruptedNode] } }),
+  );
+  await page.goto("/app");
+
+  const interruptedCard = card(page, interruptedNode.id);
+  await expect(interruptedCard).toHaveAttribute("data-status", "stopped");
+  await expect(interruptedCard).toContainText(
+    "Stopped: The server restarted before this answer finished.",
+  );
 });
 
 test("load failure offers retry", async ({ page }) => {

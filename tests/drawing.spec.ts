@@ -1,14 +1,22 @@
 import { devices, expect, test, type Page } from "@playwright/test";
 import { readAssets, resetDemoBurrow } from "./db.ts";
 import { card, open, signIn } from "./helpers.ts";
-import { startMockProvider, type MockProvider } from "./mock-provider.ts";
+import {
+  isAnswerReviewCall,
+  isProviderVerifyCall,
+  startMockProvider,
+  PROVIDER_VERIFY_REPLY,
+  type MockProvider,
+} from "./mock-provider.ts";
 
-const ANSWER = [
-  "TITLE: A sketched idea",
-  "FOLLOWUPS: What does the sketch show? | What comes next?",
-  "",
-  "The drawing is attached to this card.",
-].join("\n");
+const BODY = "The drawing is attached to this card.";
+const REVIEW = JSON.stringify({
+  title: "A sketched idea",
+  followups: ["What does the sketch show?", "What comes next?"],
+  blockingIssues: [],
+  minorIssues: [],
+  revisionSummary: "",
+});
 
 let provider: MockProvider;
 
@@ -21,7 +29,11 @@ test.afterAll(() => provider.close());
 test.beforeEach(() => {
   resetDemoBurrow();
   provider.reset();
-  provider.setReply(() => ({ content: ANSWER }));
+  provider.setReply((call) => {
+    if (isProviderVerifyCall(call)) return PROVIDER_VERIFY_REPLY;
+    if (isAnswerReviewCall(call)) return { content: REVIEW };
+    return { content: BODY };
+  });
 });
 
 const connect = async (page: Page) => {

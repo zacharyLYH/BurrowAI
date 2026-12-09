@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode, type SubmitEvent } from "react";
-import type { Preset, ProviderSummary } from "@burrowai/types";
+import type { Preset, ProviderKind, ProviderSummary } from "@burrowai/types";
 import {
   Accordion,
   AccordionContent,
@@ -150,7 +150,6 @@ function PresetEditor() {
   );
 }
 
-type ProviderKind = "model" | "search" | "tts";
 type ProviderField = "baseUrl" | "model" | "apiKey";
 
 const EMPTY_FORM: Record<ProviderField, string> = { baseUrl: "", model: "", apiKey: "" };

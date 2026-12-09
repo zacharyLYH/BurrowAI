@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Burrow } from "@burrowai/types";
-import { apiFetch, apiJson } from "./api";
+import { apiFetch, apiJson, errorText, serverErrorMessage } from "./api";
 
 type BurrowWriteOutcome = { burrow: Burrow } | { error: string };
 
@@ -11,19 +11,19 @@ export const recallBurrow = (userId: string) => localStorage.getItem(storageKey(
 export const rememberBurrow = (userId: string, id: string) =>
   localStorage.setItem(storageKey(userId), id);
 
-const errorMessage = async (failedResponse: Response) =>
-  ((await failedResponse.json().catch(() => ({}))) as { error?: string }).error ??
-  `HTTP ${failedResponse.status}`;
-
 const writeBurrow = async (
   path: string,
   method: "POST" | "PATCH",
   requestBody: unknown,
 ): Promise<BurrowWriteOutcome> => {
-  const writeResponse = await apiJson(path, method, requestBody);
-  return writeResponse.ok
-    ? { burrow: ((await writeResponse.json()) as { burrow: Burrow }).burrow }
-    : { error: await errorMessage(writeResponse) };
+  try {
+    const writeResponse = await apiJson(path, method, requestBody);
+    return writeResponse.ok
+      ? { burrow: ((await writeResponse.json()) as { burrow: Burrow }).burrow }
+      : { error: await serverErrorMessage(writeResponse) };
+  } catch {
+    return { error: "Could not reach the server." };
+  }
 };
 
 // The list is the source of truth for the sidebar; the selected burrow only
@@ -38,10 +38,10 @@ export function useBurrows() {
     setLoadError("");
     try {
       const listResponse = await apiFetch("/api/burrows");
-      if (!listResponse.ok) throw new Error(await errorMessage(listResponse));
+      if (!listResponse.ok) throw new Error(await serverErrorMessage(listResponse));
       setBurrows(((await listResponse.json()) as { burrows: Burrow[] }).burrows);
     } catch (loadCause) {
-      setLoadError(loadCause instanceof Error ? loadCause.message : "Failed");
+      setLoadError(errorText(loadCause));
     } finally {
       setLoading(false);
     }
@@ -76,8 +76,12 @@ export function useBurrows() {
 
   // Hard delete on the server; the cards go with the burrow.
   const remove = async (id: string): Promise<string | null> => {
-    const deleteResponse = await apiFetch(`/api/burrows/${id}`, { method: "DELETE" });
-    if (!deleteResponse.ok) return await errorMessage(deleteResponse);
+    try {
+      const deleteResponse = await apiFetch(`/api/burrows/${id}`, { method: "DELETE" });
+      if (!deleteResponse.ok) return await serverErrorMessage(deleteResponse);
+    } catch {
+      return "Could not reach the server.";
+    }
     setBurrows((previousBurrows) =>
       previousBurrows.filter((listedBurrow) => listedBurrow.id !== id),
     );

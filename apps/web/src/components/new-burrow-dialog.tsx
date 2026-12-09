@@ -4,6 +4,7 @@ import { PredictionField } from "@/components/prediction";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { errorText } from "@/lib/api";
 import { useAttachments } from "@/lib/use-attachments";
 import { isTouch } from "@/lib/utils";
 import { usePredictionInput } from "@/lib/use-prediction";
@@ -34,20 +35,25 @@ export function NewBurrowDialog({ open, onOpenChange, onCreate }: NewBurrowDialo
     }
     setIsSubmitting(true);
     setSubmitError("");
-    const createFailure = await onCreate(
-      trimmedQuestion,
-      predictionInput.submitText,
-      attachmentState.submitFiles,
-    );
-    setIsSubmitting(false);
-    if (createFailure) {
-      setSubmitError(createFailure);
-      return;
+    try {
+      const createFailure = await onCreate(
+        trimmedQuestion,
+        predictionInput.submitText,
+        attachmentState.submitFiles,
+      );
+      if (createFailure) {
+        setSubmitError(createFailure);
+        return;
+      }
+      setQuestionText("");
+      attachmentState.clear();
+      predictionInput.reset();
+      onOpenChange(false);
+    } catch (createCause) {
+      setSubmitError(errorText(createCause));
+    } finally {
+      setIsSubmitting(false);
     }
-    setQuestionText("");
-    attachmentState.clear();
-    predictionInput.reset();
-    onOpenChange(false);
   };
 
   return (

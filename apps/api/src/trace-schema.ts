@@ -9,12 +9,33 @@ export type Status = "running" | "ok" | "error" | "cancelled" | "timeout" | "int
 
 export type EventAttrs = {
   "model.retry": { attempt: number; delayMs?: number; reason: string };
+  "model.request": { purpose: string; messages: string };
+  "model.response": { purpose: string; reply: string; reasoning: string };
   "search.skipped": { reason: string; query?: string; url?: string };
   "research.round": { round: number; calls: number; failures: number; sources: number };
   "validate.errors": { errors: string[] };
-  "align.failed": { error: string };
-  "align.rejected": { errors: string[] };
-  "align.ok": { before: number; after: number };
+  "review.invalid": { errors: string[] };
+  "answer.header": {
+    title: string;
+    followups: number;
+    sources: number;
+  };
+  "body.check": { errors: string[]; words: number };
+  "review.issues": {
+    round: number;
+    verdict: string;
+    blocking: number;
+    minor: number;
+    classes: string[];
+    problems: string[];
+  };
+  "bounce": {
+    branch: string;
+    bounces: number;
+    classes: string[];
+    contextReset: boolean;
+    strict: boolean;
+  };
   "run.progress": { line: string };
   "run.save.failed": { error: string };
   "auth.code": { email: string };

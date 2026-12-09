@@ -49,9 +49,11 @@ test("real server streams ordered events and persists the answer", async () => {
   const meta = events[metaAt];
   if (meta.type !== "node.meta") throw new Error("no meta");
   expect(meta.title).toBe("Why double per RTT?");
-  expect(meta.sources.length).toBeGreaterThan(0);
-  // Mock usage: first prompt 1200 + final completion 300.
-  expect(meta.ctxTokens).toBe(1500);
+  // Sources are server-owned: no search provider is configured in this harness,
+  // so a URL read has nothing to attach.
+  expect(meta.sources).toEqual([]);
+  // Lineage size arrives with the terminal node, after the critic and body stream.
+  expect(meta).not.toHaveProperty("ctxTokens");
 
   const body = events
     .flatMap((event) => (event.type === "node.token" ? [event.text] : []))
@@ -221,16 +223,17 @@ test("real server rejects an empty ask", async () => {
   expect((await api.post("/ask", { origin: { question: "  " } })).status).toBe(400);
 });
 
-test("an answer with no text settles failed, keeps meta, and emits no tokens", async () => {
+test("an answer with no text settles failed and emits no tokens", async () => {
   const { response } = await startAsk("zzempty");
   const events = parseEvents(await response.text());
   const done = events.at(-1);
   if (done?.type !== "node.error") throw new Error("no terminal event");
 
   expect(done.node.status).toBe("failed");
-  expect(done.node.error).toBe("Empty answer");
+  expect(done.node.error).toBe("Model returned an empty reply");
   expect(done.node.markdown).toBe("");
-  expect(done.node.sources.length).toBeGreaterThan(0);
+  // The server never authors a source from an empty draft.
+  expect(done.node.sources).toEqual([]);
   expect(events.some((event) => event.type === "node.token")).toBe(false);
 });
 

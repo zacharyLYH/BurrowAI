@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Recap, RecapJob } from "@burrowai/types";
-import { apiFetch, apiJson } from "./api";
+import { apiFetch, apiJson, serverErrorMessage } from "./api";
 
 // The job lives in the API process; polling its list is the progress channel.
 const POLL_MS = 1500;
@@ -9,44 +9,60 @@ export function useRecaps(burrowId: string) {
   const [recaps, setRecaps] = useState<Recap[]>([]);
   const [job, setJob] = useState<RecapJob | null>(null);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
 
   const load = useCallback(async () => {
-    const listed = await apiFetch(`/api/burrows/${burrowId}/recaps`);
-    if (!listed.ok) return;
-    const payload = (await listed.json()) as { recaps: Recap[]; job: RecapJob | null };
-    setError("");
-    setRecaps(payload.recaps);
-    setJob(payload.job);
+    try {
+      const listed = await apiFetch(`/api/burrows/${burrowId}/recaps`);
+      if (!listed.ok) {
+        setLoadError(await serverErrorMessage(listed));
+        return;
+      }
+      const payload = (await listed.json()) as { recaps: Recap[]; job: RecapJob | null };
+      setLoadError("");
+      setRecaps(payload.recaps);
+      setJob(payload.job);
+    } catch {
+      setLoadError("Could not reach the server.");
+    }
   }, [burrowId]);
 
   const create = useCallback(async () => {
-    const created = await apiJson(`/burrows/${burrowId}/recaps`, "POST");
-    // Another tab or a double effect already asked; the live job is the truth.
-    if (created.status === 409) {
-      void load();
-      return;
-    }
-    const payload = (await created.json().catch(() => ({}))) as {
-      job?: RecapJob;
-      error?: string;
-    };
-    if (!created.ok) {
-      setError(payload.error ?? "Could not start the recap.");
-      return;
-    }
     setError("");
-    if (payload.job) setJob(payload.job);
-    void load();
+    try {
+      const created = await apiJson(`/burrows/${burrowId}/recaps`, "POST");
+      // Another tab or a double effect already asked; the live job is the truth.
+      if (created.status === 409) {
+        void load();
+        return;
+      }
+      const payload = (await created.json().catch(() => ({}))) as {
+        job?: RecapJob;
+        error?: string;
+      };
+      if (!created.ok) {
+        setError(payload.error ?? "Could not start the recap.");
+        return;
+      }
+      if (payload.job) setJob(payload.job);
+      void load();
+    } catch {
+      setError("Could not reach the server.");
+    }
   }, [burrowId, load]);
 
   const remove = useCallback(
     async (recapId: string) => {
-      const removed = await apiJson(`/burrows/${burrowId}/recaps/${recapId}`, "DELETE");
-      if (!removed.ok) {
-        setError("Could not delete the recap.");
-        return;
+      try {
+        const removed = await apiJson(`/burrows/${burrowId}/recaps/${recapId}`, "DELETE");
+        if (!removed.ok) {
+          setError("Could not delete the recap.");
+          return;
+        }
+        void load();
+      } catch {
+        setError("Could not reach the server.");
       }
-      void load();
     },
     [burrowId, load],
   );
@@ -58,5 +74,5 @@ export function useRecaps(burrowId: string) {
     return () => window.clearInterval(poll);
   }, [load]);
 
-  return { recaps, job, error, create, remove };
+  return { recaps, job, error, loadError, create, remove };
 }

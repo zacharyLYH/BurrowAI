@@ -88,6 +88,28 @@ test("catch up is always visible; it asks for speech, then confirms", async ({ p
   await expect(page.getByTestId("recap-player")).toBeVisible({ timeout: 30_000 });
 });
 
+test("a recap that cannot reach the server shows the failure", async ({ page }) => {
+  await open(page);
+  await page.route(/\/api\/burrows\/[^/]+\/recaps$/, (route) => route.abort());
+  await startRecap(page);
+
+  await expect(page.getByTestId("recap-error")).toContainText("Could not reach the server");
+});
+
+test("a recap list that cannot be read says so", async ({ page }) => {
+  await open(page);
+  await page.route(/\/api\/burrows\/[^/]+\/recaps$/, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 409, json: { error: "A recap is already generating." } })
+      : route.abort(),
+  );
+  await startRecap(page);
+
+  await expect(page.getByTestId("recap-load-error")).toContainText(
+    "Could not reach the server",
+  );
+});
+
 test("a failed recap shows its error and can be retried", async ({ page }) => {
   addCard("zzrecapblock");
   await open(page, baseCount + 1);

@@ -113,23 +113,41 @@ WHERE s.name = 'model.call'
 ORDER BY t.started_at DESC;
 ```
 
-## Repair loops and validation errors
+## Bounce rounds and critic findings
 
 ```sql
 SELECT t.node_id, t.trace_id, s.span_id, s.name, s.attrs_json, s.events_json
 FROM spans s JOIN traces t ON t.trace_id = s.trace_id
-WHERE s.name IN ('graph.validate', 'graph.repair', 'graph.generate')
-  AND (s.attrs_json LIKE '%errors%' OR s.events_json LIKE '%validate.errors%')
+WHERE s.name IN ('graph.check', 'graph.review', 'graph.bounce', 'graph.generate')
+  AND (s.events_json LIKE '%body.check%' OR s.events_json LIKE '%review.issues%'
+       OR s.events_json LIKE '%bounce%')
 ORDER BY t.started_at DESC, s.started_at;
 ```
 
-## Alignment rejections
+## Full model conversations
+
+`model.request` and `model.response` events carry the exact messages, reply,
+and reasoning. Images are stored as `data:image/...;<omitted>`. Set
+`TRACE_CONVERSATIONS=0` to stop capturing them.
 
 ```sql
-SELECT t.node_id, t.trace_id, s.span_id, s.attrs_json, s.events_json
-FROM spans s JOIN traces t ON t.trace_id = s.trace_id
-WHERE s.name = 'graph.align'
-  AND (s.events_json LIKE '%align.rejected%' OR s.events_json LIKE '%align.failed%')
+SELECT t.node_id, t.trace_id, s.span_id, e.value AS event
+FROM spans s
+JOIN traces t ON t.trace_id = s.trace_id
+JOIN json_each(s.events_json) e
+WHERE s.name IN ('model.call', 'recap.writer', 'recap.critic')
+  AND json_extract(e.value, '$.name') IN ('model.request', 'model.response')
+ORDER BY t.started_at DESC, s.started_at, e.key;
+```
+
+```sql
+SELECT json_extract(e.value, '$.attrs.reasoning') AS reasoning
+FROM spans s
+JOIN traces t ON t.trace_id = s.trace_id
+JOIN json_each(s.events_json) e
+WHERE t.node_id = 'NODE'
+  AND json_extract(e.value, '$.name') = 'model.response'
+  AND json_extract(e.value, '$.attrs.reasoning') != ''
 ORDER BY t.started_at DESC;
 ```
 

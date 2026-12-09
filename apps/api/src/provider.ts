@@ -9,7 +9,7 @@ import { chatCompletion, isProviderFailure, type ProviderConfig } from "./llm.ts
 import { searchWeb } from "./search.ts";
 import { trace } from "./trace.ts";
 
-export type ProviderSummary = {
+export type ProviderIdentity = {
   model: { host: string; name: string };
   search?: { host: string; name: string };
 };
@@ -56,7 +56,7 @@ const breakerOptions = (label: "Model" | "Search") => ({
 export function providersForCard(
   userId: string,
   cardId: string,
-): AgentProviders & { summary: ProviderSummary } {
+): AgentProviders & { summary: ProviderIdentity } {
   const { model: modelConfig, search: searchConfig } = readProviderConfigs(userId);
   if (!modelConfig) throw new Error("Model not configured. Add one in Settings.");
 

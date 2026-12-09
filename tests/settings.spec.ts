@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { readSettingsRow, resetDemoBurrow } from "./db.ts";
-import { open, signInContext } from "./helpers.ts";
+import { clearProviders, readSettingsRow, resetDemoBurrow } from "./db.ts";
+import { ask, open, signIn, signInContext } from "./helpers.ts";
+import { MOCK_API_KEY, MOCK_PROVIDER_URL } from "./mock-provider.ts";
 
 test.beforeEach(() => resetDemoBurrow());
 
@@ -33,6 +34,27 @@ test("a settings save that fails says so", async ({ page }) => {
   await page.getByTestId("settings-section-appearance").click();
   await page.getByTestId("theme-dark").click();
   await expect(page.locator("[data-sonner-toast]")).toContainText("Could not save settings.");
+});
+
+test("adding a model through settings verifies structured output, then answers", async ({
+  page,
+}) => {
+  clearProviders();
+  await signIn(page);
+  await page.goto("/app");
+  await expect(page.getByTestId("model-prompt")).toBeVisible();
+  await page.getByTestId("model-prompt-open").click();
+
+  await page.getByTestId("model-base-url").fill(MOCK_PROVIDER_URL);
+  await page.getByTestId("model-model").fill("mock/chat");
+  await page.getByTestId("model-api-key").fill(MOCK_API_KEY);
+  await page.getByTestId("model-save").click();
+  // Saving succeeds only because the provider answered the JSON-schema check.
+  await expect(page.getByTestId("model-key-saved")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const card = await ask(page, "What is additive increase?");
+  await expect(card).toHaveAttribute("data-status", "answered", { timeout: 15_000 });
 });
 
 test("a failed provider read reports unknown, not not-registered", async ({ page }) => {

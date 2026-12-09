@@ -1,4 +1,5 @@
 ## Recap rules
+- English, unless the burrow's own cards are written in another language.
 - Audio only: no Markdown, headings, bullets, tables, URLs, citations read aloud, code, emoji or math symbols.
 - No visual deixis: never "as you can see", "this chart", "below", "in the table".
 - Spoken forms: "30 percent", "H T T P three", "Kokoro". Numbers, units, acronyms and equations get spoken.

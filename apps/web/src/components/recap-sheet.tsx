@@ -99,7 +99,7 @@ export function RecapSheet({
   burrowId: string;
   onClose: () => void;
 }) {
-  const { recaps, job, error, create, remove } = useRecaps(burrowId);
+  const { recaps, job, error, loadError, create, remove } = useRecaps(burrowId);
   const [selectedId, setSelectedId] = useState("");
   const [script, setScript] = useState<RecapScript | null>(null);
   const started = useRef(false);
@@ -191,6 +191,17 @@ export function RecapSheet({
               >
                 Try again
               </Button>
+            </div>
+          )}
+
+          {loadError && (
+            <div
+              data-testid="recap-load-error"
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs text-destructive"
+            >
+              <p className="font-medium">Couldn’t load your recaps</p>
+              <p className="mt-1 break-words">{loadError}</p>
             </div>
           )}
 

@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { CircuitOpenError } from "./circuit-breaker.ts";
+import { fillPrompt, STRUCTURED_CORRECTION_PROMPT } from "./prompts.ts";
 import { trace } from "./trace.ts";
 
 export type ProviderConfig = { baseUrl: string; model: string; apiKey: string };
@@ -23,6 +24,70 @@ export type ChatMessage = {
   tool_calls?: ToolCall[];
   tool_call_id?: string;
 };
+
+// Providers sometimes wrap JSON in prose or a fence even when asked for a
+// schema. One tolerant parser keeps every structured reply on the same rule.
+export function parseJsonReply<T = unknown>(replyContent: string): T | null {
+  const trimmedReply = replyContent.trim();
+  const fencedReply = /^```(?:json)?\s*([\s\S]*?)```$/i.exec(trimmedReply)?.[1] ?? trimmedReply;
+  try {
+    return JSON.parse(fencedReply) as T;
+  } catch {
+    const start = fencedReply.indexOf("{");
+    const end = fencedReply.lastIndexOf("}");
+    if (start < 0 || end <= start) return null;
+    try {
+      return JSON.parse(fencedReply.slice(start, end + 1)) as T;
+    } catch {
+      return null;
+    }
+  }
+}
+
+export type Checked<T> = { value: T; errors?: undefined } | { value?: undefined; errors: string[] };
+
+// One response-format wrapper for every structured contract: the provider is
+// asked for a named, strict schema.
+export const jsonSchemaFormat = (name: string, schema: Record<string, unknown>) => ({
+  type: "json_schema" as const,
+  json_schema: { name, strict: true, schema },
+});
+
+// A provider can ignore a schema. One correction call, driven by the checker's
+// exact errors, is shared by every structured contract.
+export async function askStructured<T>(options: {
+  label: string;
+  messages: ChatMessage[];
+  request: (messages: ChatMessage[]) => Promise<string>;
+  check: (replyContent: string) => Checked<T>;
+  onInvalid?: (errors: string[]) => void;
+}): Promise<T> {
+  const attempt = async (conversation: ChatMessage[]) => {
+    const content = await options.request(conversation);
+    return { content, checked: options.check(content) };
+  };
+
+  const firstAttempt = await attempt(options.messages);
+  if (firstAttempt.checked.errors === undefined) return firstAttempt.checked.value;
+  options.onInvalid?.(firstAttempt.checked.errors);
+
+  const correctedAttempt = await attempt([
+    ...options.messages,
+    { role: "assistant", content: firstAttempt.content },
+    {
+      role: "user",
+      content: fillPrompt(STRUCTURED_CORRECTION_PROMPT, {
+        errors: firstAttempt.checked.errors.join("; "),
+      }),
+    },
+  ]);
+  if (correctedAttempt.checked.errors !== undefined) {
+    throw new Error(
+      `${options.label} returned invalid JSON: ${correctedAttempt.checked.errors.slice(0, 3).join("; ")}`,
+    );
+  }
+  return correctedAttempt.checked.value;
+}
 
 // Request bodies cross a trust boundary, so accept unknown content and read only
 // text parts. Typed messages get the same path as parsed provider payloads.
@@ -84,8 +149,9 @@ export type ChatReply = {
   toolCalls: ToolCall[];
   usage?: TokenUsage;
   finishReason?: string;
+  reasoning: string;
 };
-export type ChatPurpose = "answer" | "repair" | "align" | "gap";
+export type ChatPurpose = "answer" | "review" | "gap";
 type ChatOptions = {
   sessionId?: string;
   signal?: AbortSignal;
@@ -101,15 +167,29 @@ type ChatOptions = {
 // The agent's only view of a model; the HTTP adapter below satisfies it.
 export type Model = (
   messages: ChatMessage[],
-  options?: Pick<ChatOptions, "sessionId" | "signal" | "tools" | "purpose">,
+  options?: Pick<ChatOptions, "sessionId" | "signal" | "tools" | "purpose" | "responseFormat">,
 ) => Promise<ChatReply>;
 
-const MODEL_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 30_000);
+const MODEL_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 300_000);
+// A long answer can legitimately need a lot of tokens; a silent provider cap
+// turns into a truncated reply, so ask for the full budget explicitly.
+const MODEL_MAX_TOKENS = Number(process.env.LLM_MAX_TOKENS ?? 200_000);
+// Temporary debug capture: full model conversation and reasoning, with image
+// bytes elided. Set TRACE_CONVERSATIONS=0 to disable.
+const TRACE_CONVERSATIONS = process.env.TRACE_CONVERSATIONS !== "0";
 const PROVIDER_APP_NAME = "BurrowAI";
 // The canonical origin from the comma-separated allow-list; used for attribution.
 const attributionOrigin = () => (process.env.APP_ORIGIN ?? "").split(",")[0].trim();
 const RETRYABLE_STATUSES = new Set([408, 409, 429, 500, 502, 503, 504]);
 const PRIVATE_ADDRESS_PATTERN = /^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|::1$|f[cd]|fe80)/i;
+
+// Image bytes are not useful in a trace; every text part stays intact.
+const traceConversation = (messages: ChatMessage[]) =>
+  JSON.stringify(messages, (_key, value) => {
+    if (typeof value !== "string" || !value.startsWith("data:image/")) return value;
+    const commaAt = value.indexOf(",");
+    return commaAt === -1 ? value : `${value.slice(0, commaAt + 1)}<omitted>`;
+  });
 
 const isAbortError = (error: unknown) =>
   error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
@@ -140,6 +220,18 @@ export class EmptyReplyError extends Error {
     this.name = "EmptyReplyError";
     this.finishReason = finishReason;
     this.diagnostics = diagnostics;
+  }
+}
+
+// A truncated reply is a budget failure, not a malformed one. Naming it keeps
+// the card's reason honest and lets a retry make sense.
+export class TruncatedReplyError extends Error {
+  readonly finishReason: string;
+  readonly retryable = true;
+  constructor() {
+    super("Model reply was truncated");
+    this.name = "TruncatedReplyError";
+    this.finishReason = "length";
   }
 }
 
@@ -226,6 +318,12 @@ const toolCallsOf = (value: unknown): ToolCall[] =>
       })
     : [];
 
+const reasoningTextOf = (message: ProviderMessage) =>
+  [message.reasoning, message.reasoning_content]
+    .map((value) => contentText(value))
+    .filter(Boolean)
+    .join("\n");
+
 const emptyReplyDiagnostics = (
   message: ProviderMessage,
   usage: TokenUsage | undefined,
@@ -233,10 +331,7 @@ const emptyReplyDiagnostics = (
 ): EmptyReplyDiagnostics => {
   const content = message.content;
   const text = contentText(content);
-  const reasoning = [message.reasoning, message.reasoning_content]
-    .map((value) => contentText(value))
-    .filter(Boolean)
-    .join("\n");
+  const reasoning = reasoningTextOf(message);
   const refusal = contentText(message.refusal);
   const contentKeys = contentKeysOf(content);
   return {
@@ -329,11 +424,18 @@ export async function chatCompletion(
   messages: ChatMessage[],
   options: ChatOptions = {},
 ) {
+  if (TRACE_CONVERSATIONS) {
+    trace.event("model.request", {
+      purpose: options.purpose ?? "answer",
+      messages: traceConversation(messages),
+    });
+  }
   const raw = await postToProvider(
     config,
     {
       model: config.model,
       messages,
+      max_tokens: MODEL_MAX_TOKENS,
       ...(options.sessionId ? { session_id: options.sessionId } : {}),
       ...(options.tools?.length ? { tools: options.tools } : {}),
       ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
@@ -343,12 +445,22 @@ export async function chatCompletion(
   const { message, usage, finishReason, rawChars } = parseChatReply(raw);
   const content = contentText(message.content);
   const toolCalls = toolCallsOf(message.tool_calls);
+  const reasoning = reasoningTextOf(message);
+  if (TRACE_CONVERSATIONS) {
+    trace.event("model.response", {
+      purpose: options.purpose ?? "answer",
+      reply: JSON.stringify({ content, toolCalls }),
+      reasoning,
+    });
+  }
+  if (finishReason === "length") throw new TruncatedReplyError();
   if (!content.trim() && toolCalls.length === 0) {
     throw new EmptyReplyError(finishReason, emptyReplyDiagnostics(message, usage, rawChars));
   }
   return {
     content,
     toolCalls,
+    reasoning,
     ...(usage ? { usage } : {}),
     ...(finishReason ? { finishReason } : {}),
   } satisfies ChatReply;

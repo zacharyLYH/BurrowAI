@@ -1,5 +1,35 @@
-import { parseEvent } from "./header.ts";
 import type { Event } from "./types.ts";
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null;
+
+export function parseEvent(raw: unknown): Event {
+  if (!isObj(raw) || typeof raw.type !== "string" || typeof raw.nodeId !== "string") {
+    throw new Error("bad event");
+  }
+  const { type } = raw;
+  if (type === "node.pending") return raw as Event;
+  if (type === "node.token" && typeof raw.text === "string") return raw as Event;
+  if (type === "node.gap.token" && typeof raw.text === "string") return raw as Event;
+  if (type === "node.progress" && typeof raw.line === "string") return raw as Event;
+  if (type === "node.done" || type === "node.error") {
+    if (!isObj(raw.node) || typeof raw.node.id !== "string") throw new Error(`bad ${type}`);
+    return raw as Event;
+  }
+  if (type === "node.meta") {
+    const { title, sources, followups, attachments } = raw;
+    if (
+      typeof title !== "string" ||
+      !Array.isArray(sources) ||
+      !Array.isArray(followups) ||
+      !Array.isArray(attachments)
+    ) {
+      throw new Error("bad meta");
+    }
+    return raw as Event;
+  }
+  throw new Error(`bad event type: ${type}`);
+}
 
 const eventFrom = (frame: string): Event | null => {
   const line = frame.split("\n").find((item) => item.startsWith("data: "));

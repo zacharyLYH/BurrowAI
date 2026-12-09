@@ -29,6 +29,7 @@ export type SettingsPatch = Partial<Omit<UserSettings, "presets">> & {
   presets?: Partial<UserSettings["presets"]>;
 };
 
+export type ProviderKind = "model" | "search" | "tts";
 export type ProviderSummary = { configured: boolean; baseUrl: string; model: string };
 
 export type Origin = {
@@ -86,7 +87,6 @@ export type Meta = {
   sources: Source[];
   followups: string[];
   attachments: string[];
-  ctxTokens?: number;
 };
 
 export type PushSubscription = { endpoint: string; p256dh: string; auth: string };

@@ -70,10 +70,25 @@ test("a first ask that fails keeps the current burrow and says so", async ({ pag
   await startBurrow(page, "Will this start?");
 
   await expect(
-    page.getByText("The burrow was created, but its first answer could not start."),
+    page.getByText(
+      "The burrow was created, but its first answer could not start (HTTP 500)",
+    ),
   ).toBeVisible();
   await expect(page.getByTestId("burrow-title")).toHaveText(fixtureBurrow.title);
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
+});
+
+test("a new burrow that cannot reach the server says so and unlocks the form", async ({
+  page,
+}) => {
+  await open(page);
+  await page.route("**/api/burrows", (route) =>
+    route.request().method() === "POST" ? route.abort() : route.continue(),
+  );
+  await startBurrow(page, "Does this start?");
+
+  await expect(page.getByTestId("new-burrow-error")).toContainText("Could not reach the server");
+  await expect(page.getByTestId("new-burrow-submit")).toBeEnabled();
 });
 
 test("holding Enter while a new burrow starts creates it once", async ({ page }) => {

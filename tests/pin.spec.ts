@@ -7,6 +7,19 @@ test.beforeEach(() => resetDemoBurrow());
 const storedPinned = async (page: import("@playwright/test").Page) =>
   (await burrowNodes(page)).find((card) => card.id === rootId)?.pinned;
 
+test("a pin that cannot reach the server reverts and says so", async ({ page }) => {
+  await open(page);
+  const card = page.getByTestId(`card-${rootId}`);
+  await page.route("**/api/nodes/*", (route) =>
+    route.request().method() === "PATCH" ? route.abort() : route.continue(),
+  );
+
+  await page.getByTestId(`pin-${rootId}`).click();
+
+  await expect(card).toHaveAttribute("data-pinned", "false");
+  await expect(page.locator("[data-sonner-toast]")).toContainText("Could not update the pin.");
+});
+
 test("pinning a card persists, and unpinning restores it", async ({ page }) => {
   await open(page);
   const pinButton = page.getByTestId(`pin-${rootId}`);

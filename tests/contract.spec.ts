@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
-import { parseHeader, parseEvent } from "@burrowai/types";
+import { parseEvent } from "@burrowai/types";
 import { fixtureBurrow, fixtureNodes } from "./fixtures.ts";
 
 const schema = readFileSync(new URL("../db/migrations/001_init.sql", import.meta.url), "utf8");
@@ -70,25 +70,6 @@ test("schema applies and stores a fixture node", () => {
     ]),
   );
   db.close();
-});
-
-test("header parses before body and never leaks", () => {
-  const body = "Slow start doubles every RTT.\nTITLE: not a header mid-body";
-  const text = [
-    "TITLE: TCP congestion control",
-    "SOURCES: RFC 5681 — https://www.rfc-editor.org/rfc/rfc5681 | Nagle — https://example.com/nagle",
-    "FOLLOWUPS: Why double per RTT? | When does CUBIC beat Reno?",
-    body,
-  ].join("\n");
-
-  const { meta, body: parsedBody } = parseHeader(text);
-  expect(meta.title).toBe("TCP congestion control");
-  expect(meta.sources).toEqual([
-    { title: "RFC 5681", url: "https://www.rfc-editor.org/rfc/rfc5681" },
-    { title: "Nagle", url: "https://example.com/nagle" },
-  ]);
-  expect(meta.followups).toEqual(["Why double per RTT?", "When does CUBIC beat Reno?"]);
-  expect(parsedBody).toBe(body);
 });
 
 test("bad events are rejected", () => {
