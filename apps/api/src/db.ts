@@ -90,7 +90,7 @@ export type RefreshRecord = {
   expiresAt: number;
 };
 
-const dataDir = process.env.DATA_DIR ?? fileURLToPath(new URL("../../../data/", import.meta.url));
+export const dataDir = process.env.DATA_DIR ?? fileURLToPath(new URL("../../../data/", import.meta.url));
 mkdirSync(dataDir, { recursive: true });
 
 const db = new DatabaseSync(join(dataDir, "burrowai.db"));
@@ -487,6 +487,12 @@ const writeModel = db.prepare(
 const writeSearch = db.prepare(
   "UPDATE users SET search_base_url = ?, search_model = ?, search_api_key_enc = ? WHERE id = ?",
 );
+const writeTts = db.prepare(
+  "UPDATE users SET tts_base_url = ?, tts_model = ?, tts_api_key_enc = ? WHERE id = ?",
+);
+const ttsProviderRow = db.prepare(
+  "SELECT tts_base_url, tts_model, tts_api_key_enc FROM users WHERE id = ?",
+);
 
 const writeConfig = (statement: StatementSync, userId: string, config: ProviderConfig) =>
   statement.run(config.baseUrl, config.model, Buffer.from(seal(config.apiKey)), userId);
@@ -497,6 +503,132 @@ export function writeModelConfig(userId: string, config: ProviderConfig) {
 
 export function writeSearchConfig(userId: string, config: ProviderConfig) {
   writeConfig(writeSearch, userId, config);
+}
+
+// Speech is stored like the other providers but has no fallback: a missing row
+// means Catch up cannot synthesize.
+export function readTtsConfig(userId: string): ProviderConfig | null {
+  const row = ttsProviderRow.get(userId) as
+    | { tts_base_url: string | null; tts_model: string | null; tts_api_key_enc: Uint8Array | null }
+    | undefined;
+  return configFrom(row?.tts_base_url, row?.tts_model, sealedOf(row?.tts_api_key_enc));
+}
+
+export function writeTtsConfig(userId: string, config: ProviderConfig) {
+  writeConfig(writeTts, userId, config);
+}
+
+type RecapRow = {
+  id: string;
+  burrow_id: string;
+  script: string;
+  audio_path: string | null;
+  error: string;
+  created_at: number;
+};
+
+export type StoredRecap = {
+  id: string;
+  burrowId: string;
+  script: string;
+  audioPath: string | null;
+  error: string;
+  createdAt: number;
+};
+
+const RECAP_COLUMNS = "id, burrow_id, script, audio_path, error, created_at";
+const toRecap = (row: RecapRow): StoredRecap => ({
+  id: row.id,
+  burrowId: row.burrow_id,
+  script: row.script,
+  audioPath: row.audio_path,
+  error: row.error,
+  createdAt: row.created_at,
+});
+
+const insertRecapRow = db.prepare(
+  "INSERT INTO recaps (id, burrow_id, script, audio_path, created_at) VALUES (?, ?, '', NULL, ?)",
+);
+const recapRowsByBurrow = db.prepare(
+  `SELECT ${RECAP_COLUMNS} FROM recaps WHERE burrow_id = ? ORDER BY created_at DESC, id DESC`,
+);
+const recapRowForUser = db.prepare(
+  `SELECT ${RECAP_COLUMNS} FROM recaps
+   WHERE burrow_id = ? AND id = ? AND burrow_id IN (SELECT id FROM burrows WHERE user_id = ?)`,
+);
+const recapRowById = db.prepare(`SELECT ${RECAP_COLUMNS} FROM recaps WHERE id = ?`);
+const recapAudioByBurrow = db.prepare(
+  "SELECT audio_path FROM recaps WHERE burrow_id = ? AND audio_path IS NOT NULL",
+);
+
+// A row is created only on demand and carries the accepted script once review
+// passes; an empty script is a job still in flight or an orphan to sweep.
+export function createRecap(userId: string, burrowId: string): StoredRecap | null {
+  if (!ownsBurrow.get(burrowId, userId)) return null;
+  const id = randomUUID();
+  const createdAt = Date.now();
+  insertRecapRow.run(id, burrowId, createdAt);
+  return { id, burrowId, script: "", audioPath: null, error: "", createdAt };
+}
+
+export function listRecaps(userId: string, burrowId: string): StoredRecap[] | null {
+  if (!ownsBurrow.get(burrowId, userId)) return null;
+  return (recapRowsByBurrow.all(burrowId) as RecapRow[]).map(toRecap);
+}
+
+export const getRecap = (userId: string, burrowId: string, recapId: string): StoredRecap | null =>
+  maybe(recapRowForUser, toRecap, burrowId, recapId, userId);
+
+export const recapById = (id: string): StoredRecap | null =>
+  maybe(recapRowById, toRecap, id);
+
+export function setRecapScript(id: string, script: string) {
+  db.prepare("UPDATE recaps SET script = ? WHERE id = ?").run(script, id);
+}
+
+export function setRecapAudio(id: string, audioPath: string) {
+  db.prepare("UPDATE recaps SET audio_path = ? WHERE id = ?").run(audioPath, id);
+}
+
+export function setRecapError(id: string, error: string) {
+  db.prepare("UPDATE recaps SET error = ? WHERE id = ?").run(error, id);
+}
+
+export function deleteRecap(userId: string, burrowId: string, recapId: string) {
+  const recap = getRecap(userId, burrowId, recapId);
+  if (!recap) return null;
+  db.prepare("DELETE FROM recaps WHERE id = ?").run(recapId);
+  return recap;
+}
+
+export function deleteRecapRow(id: string) {
+  db.prepare("DELETE FROM recaps WHERE id = ?").run(id);
+}
+
+export type ResumableRecap = StoredRecap & { userId: string; email: string };
+
+type ResumableRecapRow = RecapRow & { user_id: string; email: string };
+
+// Boot recovery reads the rows, never the traces: accepted scripts only need
+// their audio finished; empty scripts need the full generation again.
+export function incompleteRecaps(): ResumableRecap[] {
+  const rows = db
+    .prepare(
+      `SELECT r.id, r.burrow_id, r.script, r.audio_path, r.error, r.created_at, b.user_id, u.email
+       FROM recaps r
+       JOIN burrows b ON b.id = r.burrow_id
+       JOIN users u ON u.id = b.user_id
+       WHERE r.audio_path IS NULL AND r.error = ''
+       ORDER BY r.created_at, r.id`,
+    )
+    .all() as ResumableRecapRow[];
+  return rows.map((row) => ({ ...toRecap(row), userId: row.user_id, email: row.email }));
+}
+
+export function recapAudioPaths(burrowId: string): string[] {
+  return (recapAudioByBurrow.all(burrowId) as { audio_path: string }[]).map(
+    (row) => row.audio_path,
+  );
 }
 
 export function patchNode(

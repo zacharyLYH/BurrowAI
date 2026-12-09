@@ -97,8 +97,33 @@ export type PushPayload = {
   burrowId?: string;
   nodeId?: string;
   testId?: string;
-  kind?: "completion" | "failure";
+  kind?: "completion" | "failure" | "recap";
 };
+
+export type RecapSpeaker = "mira" | "theo";
+export type RecapTurn = { speaker: RecapSpeaker; text: string };
+export type RecapScript = { title: string; turns: RecapTurn[] };
+export type RecapState = "scripting" | "synthesizing" | "ready" | "failed";
+export type RecapJobState =
+  | "drafting"
+  | "reviewing"
+  | "synthesizing"
+  | "assembling"
+  | "ready"
+  | "failed";
+
+// A recap row as the UI needs it: derived state, no script bytes in a list.
+export type Recap = {
+  id: string;
+  burrowId: string;
+  createdAt: number;
+  state: RecapState;
+  title?: string;
+  // Durable failure reason; a failed recap keeps its row across restarts.
+  error?: string;
+};
+export type RecapDetail = Recap & { script?: RecapScript };
+export type RecapJob = { recapId: string; state: RecapJobState; detail: string };
 
 export type Event = { nodeId: string } & (
   | { type: "node.pending"; node: Node }

@@ -11,6 +11,7 @@ type ToolbarProps = {
   onNew: () => void;
   onSettings: () => void;
   onPalette: () => void;
+  onCatchUp: () => void;
 };
 
 function ToolbarSeparator() {
@@ -27,13 +28,19 @@ function ToolbarTip({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-export function Toolbar({ onFit, onNew, onSettings, onPalette }: ToolbarProps) {
+export function Toolbar({ onFit, onNew, onSettings, onPalette, onCatchUp }: ToolbarProps) {
   const { zoomIn, zoomOut, zoomTo } = useReactFlow();
   const { zoom: viewportZoom } = useViewport();
 
   return (
     <div data-testid="toolbar" className="db-toolbar">
       <div className="db-toolbar-group">
+        <ToolbarTip label="Turn the whole burrow into a podcast">
+          <Button data-testid="toolbar-catch-up" size="xs" onClick={onCatchUp}>
+            ▶ Catch up
+          </Button>
+        </ToolbarTip>
+        <ToolbarSeparator />
         <ToolbarTip label="Burrows">
           <SidebarTrigger />
         </ToolbarTip>

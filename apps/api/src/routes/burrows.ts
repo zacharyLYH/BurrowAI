@@ -1,6 +1,15 @@
+import { rmSync } from "node:fs";
 import { Hono } from "hono";
 import type { AuthEnv } from "../auth.ts";
-import { createBurrow, deleteBurrow, getBurrow, listBurrows, patchBurrow } from "../db.ts";
+import {
+  createBurrow,
+  deleteBurrow,
+  getBurrow,
+  listBurrows,
+  patchBurrow,
+  recapAudioPaths,
+} from "../db.ts";
+import { cancelRecaps } from "../recap.ts";
 import { cancelBurrow } from "../runs.ts";
 import { trace } from "../trace.ts";
 import { parseBurrowCreate, parseBurrowPatch } from "../validation.ts";
@@ -46,9 +55,14 @@ burrowRoutes.delete("/:id", async (c) => {
   const burrowId = c.req.param("id");
   const userId = c.get("userId");
   const deleted = await trace.traced("burrow.delete", { burrow: burrowId }, async () => {
-    // Stop live answers before the cards they write to disappear.
+    // Stop live answers and recaps before the rows they write to disappear.
     cancelBurrow(userId, burrowId);
-    return deleteBurrow(userId, burrowId);
+    cancelRecaps(burrowId);
+    const audioPaths = recapAudioPaths(burrowId);
+    const wasDeleted = deleteBurrow(userId, burrowId);
+    // Rows cascade; the MP3s on disk do not.
+    if (wasDeleted) for (const audioPath of audioPaths) rmSync(audioPath, { force: true });
+    return wasDeleted;
   });
   if (!deleted) return c.json({ error: "burrow not found" }, 404);
   return c.body(null, 204);

@@ -11,6 +11,7 @@
     "build": "npm run build -w @burrowai/web",
     "lint": "tsc --noEmit",
     "test": "playwright test",
+    "update-snapshots": "playwright test --update-snapshots=all",
     "walkthrough": "WALKTHROUGH=1 playwright test tests/walkthrough.spec.ts",
     "api": "npm run api -w @burrowai/api"
   },

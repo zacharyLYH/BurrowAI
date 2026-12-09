@@ -7,6 +7,8 @@ import { authRoutes } from "./routes/auth.ts";
 import { burrowRoutes } from "./routes/burrows.ts";
 import { nodeRoutes } from "./routes/nodes.ts";
 import { pushRoutes } from "./routes/push.ts";
+import { recapRoutes } from "./routes/recaps.ts";
+import { resumeRecaps } from "./recap.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { startTraceMaintenance, trace } from "./trace.ts";
 
@@ -31,6 +33,8 @@ app.use("*", async (c, next) => {
 app.get("/health", (c) => c.text("ok"));
 app.route("/auth", authRoutes);
 app.route("/burrows", burrowRoutes);
+// Recap paths are deeper than /burrows/:id, so neither router shadows the other.
+app.route("/burrows", recapRoutes);
 app.route("/settings", settingsRoutes);
 app.route("/nodes", nodeRoutes);
 app.route("/push", pushRoutes);
@@ -46,6 +50,8 @@ app.notFound((c) => c.json({ error: "not found" }, 404));
 const entry = process.argv[1];
 if (entry && import.meta.url === pathToFileURL(entry).href) {
   startTraceMaintenance();
+  // Recoveries from the last process: unfinished recaps and half-written audio.
+  resumeRecaps();
   const port = Number(process.env.PORT ?? 8787);
   serve({ fetch: app.fetch, port }, () => console.log(`api on http://localhost:${port}`));
 }

@@ -1,0 +1,13 @@
+## Recap rules
+- Audio only: no Markdown, headings, bullets, tables, URLs, citations read aloud, code, emoji or math symbols.
+- No visual deixis: never "as you can see", "this chart", "below", "in the table".
+- Spoken forms: "30 percent", "H T T P three", "Kokoro". Numbers, units, acronyms and equations get spoken.
+- No scrollback: repeat the subject, avoid pronoun chains, one idea per sentence, mostly under 25 words.
+- 650 to 900 words. Hard budget.
+- Select 3 to 5 anchor ideas from the whole burrow. Not one turn per card.
+- At least two real connections across branches: shared mechanism, tension, contradiction, analogy or dependency.
+- Use the listener's own path when available: prediction, gap, branch choice, follow-up.
+- Cold open. No "welcome back to the podcast", no housekeeping, no outro thanks.
+- End by sending the listener back to one specific card.
+- 2 to 3 sentences per turn. Alternate speakers in spirit; no long monologues.
+- No stage directions, fake laughter, crosstalk or overlapping speech.

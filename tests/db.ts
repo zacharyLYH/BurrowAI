@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { demoCredentials, fixtureBurrow } from "./fixtures.ts";
+import { demoCredentials, fixtureBurrow, fixtureNodes } from "./fixtures.ts";
 import { seedDemo } from "./seed.ts";
 
 // Keep in sync with the webServer DATA_DIR in playwright.config.ts. Workspace
@@ -117,6 +118,51 @@ export function clearProviders() {
   }
 }
 
+// One extra card for a test burrow: its markdown is the mock-provider knob.
+export function addCard(
+  markdown: string,
+  burrowId = fixtureBurrow.id,
+  parentId: string | null = fixtureNodes[0].id,
+) {
+  const db = new DatabaseSync(TEST_DB_PATH);
+  db.exec("PRAGMA busy_timeout = 5000");
+  db.exec("PRAGMA foreign_keys = ON");
+  const now = Date.now();
+  try {
+    db.prepare(
+      `INSERT INTO nodes
+         (id, burrow_id, parent_id, title, markdown, origin, sources, followups, attachments,
+          status, error, position_x, position_y, created_at, updated_at)
+       VALUES (?, ?, ?, 'Marker card', ?, ?, '[]', '[]', '[]', 'answered', '', 2000, 0, ?, ?)`,
+    ).run(
+      randomUUID(),
+      burrowId,
+      parentId,
+      markdown,
+      JSON.stringify({ question: "Marker card" }),
+      now,
+      now,
+    );
+  } finally {
+    db.close();
+  }
+}
+
+export function clearTts() {
+  const db = new DatabaseSync(TEST_DB_PATH);
+  try {
+    db.prepare(
+      "UPDATE users SET tts_base_url = NULL, tts_model = NULL, tts_api_key_enc = NULL",
+    ).run();
+  } finally {
+    db.close();
+  }
+}
+
+// Matches the API's DATA_DIR layout (db at the root, audio beside it).
+export const recapAudioPath = (recapId: string) =>
+  join(dirname(TEST_DB_PATH), "recaps", `${recapId}.mp3`);
+
 export function readViewport() {
   const row = read<{ viewport: string }>(
     "SELECT viewport FROM burrows WHERE id = ?",
@@ -165,6 +211,13 @@ export const readTraces = (nodeId: string, dbPath = TEST_DB_PATH) =>
     "SELECT * FROM traces WHERE node_id = ? ORDER BY started_at, rowid",
     [nodeId],
     dbPath,
+  );
+
+// Recap roots carry a burrow but no node, so query by burrow.
+export const readBurrowTraces = (burrowId: string) =>
+  readAll<TraceRow>(
+    "SELECT * FROM traces WHERE burrow_id = ? ORDER BY started_at, rowid",
+    [burrowId],
   );
 
 export const readSpans = (traceId: string) =>

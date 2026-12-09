@@ -94,6 +94,8 @@ type ChatOptions = {
   retry?: boolean;
   tools?: ToolSpec[];
   purpose?: ChatPurpose;
+  // Structured-output requests carry the same JSON schema the API validates.
+  responseFormat?: Record<string, unknown>;
 };
 
 // The agent's only view of a model; the HTTP adapter below satisfies it.
@@ -334,6 +336,7 @@ export async function chatCompletion(
       messages,
       ...(options.sessionId ? { session_id: options.sessionId } : {}),
       ...(options.tools?.length ? { tools: options.tools } : {}),
+      ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
     },
     options,
   );

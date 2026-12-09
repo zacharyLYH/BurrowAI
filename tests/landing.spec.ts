@@ -15,8 +15,12 @@ test("signed-out visitors see the public landing page and its sign-in links", as
 
   await expect(page.getByTestId("guide")).toBeVisible();
   await expect(page.getByTestId("guide-model")).toBeVisible();
+  await expect(page.getByTestId("guide-recap")).toBeVisible();
   await expect(page.getByTestId("guide-step-1")).toContainText("Providers");
   await expect(page.getByTestId("guide-step-1")).toContainText("API key");
+  const marquee = page.getByTestId("feature-marquee");
+  await expect(marquee).toBeVisible();
+  await expect(marquee.locator("> div").first()).toHaveCSS("animation-name", "marquee");
 
   for (const [video, source] of [
     [page.getByTestId("guide-ask-video"), "/guide-ask.webm"],
@@ -156,6 +160,7 @@ test("metadata, sitemap, robots and production assets are published", async ({ p
 
   for (const asset of [
     "/guide-model.png",
+    "/guide-recap.png",
     "/guide-ask.webm",
     "/guide-ask-poster.png",
     "/guide-branch.webm",

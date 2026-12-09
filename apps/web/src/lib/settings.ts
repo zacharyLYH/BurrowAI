@@ -85,7 +85,7 @@ const scheduleSettingsWrite = () => {
   }, 250);
 };
 
-type ProviderAvailability = { model: boolean; search: boolean };
+type ProviderAvailability = { model: boolean; tts: boolean };
 
 export async function loadSettings(): Promise<ProviderAvailability | null> {
   try {
@@ -94,12 +94,12 @@ export async function loadSettings(): Promise<ProviderAvailability | null> {
     const settingsPayload = (await settingsResponse.json()) as {
       settings: Partial<Settings>;
       model?: { configured: boolean };
-      search?: { configured: boolean };
+      tts?: { configured: boolean };
     };
     settingsStore.set(mergeStoredSettings(settingsPayload.settings));
     return {
       model: Boolean(settingsPayload.model?.configured),
-      search: Boolean(settingsPayload.search?.configured),
+      tts: Boolean(settingsPayload.tts?.configured),
     };
   } catch {
     // Offline: defaults are still usable, edits retry on the next write.

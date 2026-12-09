@@ -150,7 +150,7 @@ function PresetEditor() {
   );
 }
 
-type ProviderKind = "model" | "search";
+type ProviderKind = "model" | "search" | "tts";
 type ProviderField = "baseUrl" | "model" | "apiKey";
 
 const EMPTY_FORM: Record<ProviderField, string> = { baseUrl: "", model: "", apiKey: "" };
@@ -184,6 +184,12 @@ const PROVIDERS: { kind: ProviderKind; title: string; purpose: string }[] = [
     title: "Web search",
     purpose: "Optional. Finds pages the model can cite as evidence in its answers.",
   },
+  {
+    kind: "tts",
+    title: "Speech",
+    purpose:
+      "Optional. Turns this burrow into a short two-host podcast. Any OpenAI-compatible speech endpoint works.",
+  },
 ];
 
 // Model and search are separate providers: verify each with a small prompt,
@@ -208,7 +214,8 @@ function ProviderForm({
   useEffect(() => {
     setProviderFields({
       baseUrl: provider?.baseUrl ?? "",
-      model: provider?.model ?? "",
+      // Speech has a sensible default model; the field still accepts any name.
+      model: provider?.model ?? (kind === "tts" ? "kokoro" : ""),
       apiKey: "",
     });
     setIsReplacingKey(false);
@@ -303,18 +310,22 @@ function ProviderForm({
 export function SettingsSheet({
   open,
   onClose,
+  initialSection,
   user,
   onSignOut,
   onModelSaved,
+  onSpeechSaved,
   onExport,
   canExport,
   push,
 }: {
   open: boolean;
   onClose: () => void;
+  initialSection?: string;
   user: { id: string; email: string };
   onSignOut: (notice?: string) => void;
   onModelSaved?: () => void;
+  onSpeechSaved?: () => void;
   onExport: () => void;
   canExport: boolean;
   push: PushController;
@@ -327,11 +338,11 @@ export function SettingsSheet({
   const [isProviderStatusUnavailable, setIsProviderStatusUnavailable] = useState(false);
   const installStepsForOs = INSTALL_STEPS[detectInstallOs()];
 
-  // Everything starts collapsed, except Providers when the model is missing:
-  // that is the fix the user needs to see.
+  // Everything starts collapsed, except Providers when the model is missing or
+  // Catch up sent the user here to add speech.
   useEffect(() => {
     if (!open) return;
-    setExpandedSections([]);
+    setExpandedSections(initialSection ? [initialSection] : []);
     setIsProviderStatusUnavailable(false);
     void apiFetch("/api/settings")
       .then((settingsResponse) => {
@@ -339,8 +350,12 @@ export function SettingsSheet({
         return settingsResponse.json();
       })
       .then((settingsPayload: Record<ProviderKind, ProviderSummary>) => {
-        setProviderSummaries({ model: settingsPayload.model, search: settingsPayload.search });
-        if (!settingsPayload.model?.configured) {
+        setProviderSummaries({
+          model: settingsPayload.model,
+          search: settingsPayload.search,
+          tts: settingsPayload.tts,
+        });
+        if (!settingsPayload.model?.configured && !initialSection) {
           setExpandedSections(["providers"]);
         }
       })
@@ -350,7 +365,16 @@ export function SettingsSheet({
         setIsProviderStatusUnavailable(true);
         setExpandedSections(["providers"]);
       });
-  }, [open]);
+  }, [open, initialSection]);
+
+  // Arriving from Catch up should land on the speech form, not the section top.
+  useEffect(() => {
+    if (!open || initialSection !== "providers") return;
+    const timer = window.setTimeout(() => {
+      document.querySelector('[data-testid="tts-provider"]')?.scrollIntoView({ block: "center" });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [open, initialSection, expandedSections]);
 
   return (
     <Sheet open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
@@ -495,6 +519,7 @@ export function SettingsSheet({
                             [kind]: savedProvider,
                           }));
                           if (kind === "model") onModelSaved?.();
+                          if (kind === "tts") onSpeechSaved?.();
                         }}
                       />
                     </section>

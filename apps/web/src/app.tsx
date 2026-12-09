@@ -4,6 +4,7 @@ import { useReactFlow } from "@xyflow/react";
 import { apiFetch, onAuthExpired, type Session } from "@/lib/api";
 import { AuthScreen } from "@/components/auth-screen";
 import { BurrowSidebar } from "@/components/burrow-sidebar";
+import { CatchUpDialog, type CatchUpStage } from "@/components/catch-up-dialog";
 import { Landing } from "@/components/landing";
 import { AskPopover, SelectionAsk } from "@/components/ask-popover";
 import { Canvas } from "@/components/canvas";
@@ -13,6 +14,7 @@ import { NewBurrowDialog } from "@/components/new-burrow-dialog";
 import { EmptyCanvas, Shortcuts } from "@/components/overlays";
 import { Palette } from "@/components/palette";
 import { PushPrompt, usePush } from "@/components/push";
+import { RecapSheet } from "@/components/recap-sheet";
 import { SettingsSheet } from "@/components/settings-sheet";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toolbar } from "@/components/toolbar";
@@ -212,13 +214,16 @@ export function App({
     null,
   );
   const [newBurrowDialogOpen, setNewBurrowDialogOpen] = useState(false);
+  const [recapBurrowId, setRecapBurrowId] = useState<string | null>(null);
   const [isModelConfigured, setIsModelConfigured] = useState<boolean>();
+  const [isSpeechConfigured, setIsSpeechConfigured] = useState(false);
   const [modelPromptDismissed, setModelPromptDismissed] = useState(false);
 
   useEffect(() => {
-    void loadSettings().then((providerAvailability) =>
-      setIsModelConfigured(providerAvailability?.model),
-    );
+    void loadSettings().then((providerAvailability) => {
+      setIsModelConfigured(providerAvailability?.model);
+      setIsSpeechConfigured(Boolean(providerAvailability?.tts));
+    });
   }, []);
 
   // The stored id wins when it still exists; otherwise the account's first
@@ -339,11 +344,21 @@ export function App({
             shouldPromptForModel={isModelConfigured === false && !modelPromptDismissed}
             onDismissModelPrompt={() => setModelPromptDismissed(true)}
             onModelSaved={() => setIsModelConfigured(true)}
+            hasSpeech={isSpeechConfigured}
+            onCatchUp={() => setRecapBurrowId(selectedBurrow.id)}
+            onSpeechSaved={() => setIsSpeechConfigured(true)}
             initialFocusCardId={
               focusTarget.burrowId === selectedBurrow.id ? focusTarget.nodeId : null
             }
           />
         </SidebarInset>
+        {recapBurrowId && (
+          <RecapSheet
+            key={recapBurrowId}
+            burrowId={recapBurrowId}
+            onClose={() => setRecapBurrowId(null)}
+          />
+        )}
         <NewBurrowDialog
           open={newBurrowDialogOpen}
           onOpenChange={setNewBurrowDialogOpen}
@@ -365,6 +380,9 @@ function Workspace({
   shouldPromptForModel,
   onDismissModelPrompt,
   onModelSaved,
+  hasSpeech,
+  onCatchUp,
+  onSpeechSaved,
   initialFocusCardId,
 }: {
   session: Session;
@@ -376,6 +394,9 @@ function Workspace({
   shouldPromptForModel: boolean;
   onDismissModelPrompt: () => void;
   onModelSaved: () => void;
+  hasSpeech: boolean;
+  onCatchUp: () => void;
+  onSpeechSaved: () => void;
   initialFocusCardId: string | null;
 }) {
   const burrowState = useBurrow(
@@ -388,13 +409,15 @@ function Workspace({
   const pushController = usePush();
   const { fitView, setCenter } = useReactFlow();
 
-  const [openOverlayName, setOpenOverlayName] = useState<OverlayName | null>(null);
-  const closeOverlay = () => setOpenOverlayName(null);
-  const openSettingsOverlay = () => setOpenOverlayName("settings");
+  // One overlay at a time; settings carries the section it should reveal.
+  const [overlay, setOverlay] = useState<{ name: OverlayName; section?: string } | null>(null);
+  const [catchUpStage, setCatchUpStage] = useState<CatchUpStage>("closed");
+  const closeOverlay = () => setOverlay(null);
+  const openSettingsOverlay = (section?: string) => setOverlay({ name: "settings", section });
+  // Catch up always invites the click; a missing voice routes to its settings.
+  const requestCatchUp = () => setCatchUpStage(hasSpeech ? "confirm" : "speech");
   const toggleOverlay = (overlayName: OverlayName) =>
-    setOpenOverlayName((currentlyOpen) =>
-      currentlyOpen === overlayName ? null : overlayName,
-    );
+    setOverlay((current) => (current?.name === overlayName ? null : { name: overlayName }));
 
   const cardsById = useMemo(
     () => new Map(burrowState.nodes.map((cardNode) => [cardNode.id, cardNode])),
@@ -500,8 +523,24 @@ function Workspace({
       <Toolbar
         onFit={() => void fitView(FIT_VIEW_OPTIONS)}
         onNew={onNewBurrow}
-        onSettings={openSettingsOverlay}
+        onSettings={() => openSettingsOverlay()}
         onPalette={() => toggleOverlay("palette")}
+        onCatchUp={requestCatchUp}
+      />
+
+      <CatchUpDialog
+        stage={catchUpStage}
+        nodeCount={burrowState.nodes.length}
+        burrowTitle={burrowTitle}
+        onClose={() => setCatchUpStage("closed")}
+        onConfirm={() => {
+          setCatchUpStage("closed");
+          onCatchUp();
+        }}
+        onOpenSpeechSettings={() => {
+          setCatchUpStage("closed");
+          openSettingsOverlay("providers");
+        }}
       />
 
       <Dialog
@@ -563,7 +602,7 @@ function Workspace({
       )}
 
       <Palette
-        open={openOverlayName === "palette"}
+        open={overlay?.name === "palette"}
         nodes={burrowState.nodes}
         onClose={closeOverlay}
         onJump={centerOnCard}
@@ -578,17 +617,19 @@ function Workspace({
       <PushPrompt push={pushController} userId={session.user.id} />
 
       <SettingsSheet
-        open={openOverlayName === "settings"}
+        open={overlay?.name === "settings"}
         onClose={closeOverlay}
+        initialSection={overlay?.section}
         user={session.user}
         onSignOut={onSignOut}
         onModelSaved={onModelSaved}
+        onSpeechSaved={onSpeechSaved}
         onExport={downloadBurrowHtml}
         canExport={burrowState.nodes.length > 0}
         push={pushController}
       />
       <Shortcuts
-        isOpen={openOverlayName === "shortcuts"}
+        isOpen={overlay?.name === "shortcuts"}
         onDismiss={closeOverlay}
       />
       <Lightbox />

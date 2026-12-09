@@ -3,8 +3,8 @@ export const TRACE_SCHEMA_VERSION = 1;
 export type Attr = string | number | boolean | null | Attr[];
 export type Attrs = Record<string, Attr | undefined>;
 
-export type TraceName = "answer" | "request" | "maintenance.purge";
-export type TraceTrigger = "ask" | "retry" | "request" | "purge";
+export type TraceName = "answer" | "recap" | "request" | "maintenance.purge";
+export type TraceTrigger = "ask" | "retry" | "recap" | "request" | "purge";
 export type Status = "running" | "ok" | "error" | "cancelled" | "timeout" | "interrupted";
 
 export type EventAttrs = {

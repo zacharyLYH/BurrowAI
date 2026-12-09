@@ -3,6 +3,7 @@ import { INSTALL_STEPS, InstallSteps } from "@/components/install";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Marquee } from "@/components/ui/marquee";
 import { cn } from "@/lib/utils";
 
 const primary =
@@ -116,7 +117,43 @@ const GUIDE_STEPS: GuideStep[] = [
       label: "Writing a prediction and comparing it with the generated answer.",
     },
   },
+  {
+    title: "Catch up on the whole burrow",
+    body:
+      "Tap Catch up to turn every card into a short two-host podcast. A writer drafts it and a critic checks it against the burrow. If a run fails, the reason stays on the recap with a retry, so it never silently disappears.",
+    media: {
+      kind: "image",
+      testId: "guide-recap",
+      src: "/guide-recap.png",
+      alt: "Recap sheet with the generated podcast player and its transcript.",
+    },
+  },
 ];
+
+// The marquee is a highlight reel, not the feature contract; the tour explains
+// how the pieces fit together.
+const FEATURES = [
+  "Canvas layout",
+  "Ask follow-up questions",
+  "Ask about a specific sentence",
+  "Pretesting your intuition",
+  "Turn canvas into podcasts",
+  "Draw your questions",
+  "Web search",
+  "Export a web page",
+  "BYOK",
+  "Notify when answers land",
+  "PWA",
+];
+
+function FeatureChip({ label }: { label: string }) {
+  return (
+    <span className="flex items-center gap-2 whitespace-nowrap rounded-full border border-border/70 bg-card px-3.5 py-1.5 text-xs font-medium text-foreground shadow-sm">
+      <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden />
+      {label}
+    </span>
+  );
+}
 
 // One player for the frames and the lightbox; only the chrome differs.
 function Player({
@@ -585,6 +622,18 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           </div>
         </section>
 
+        <section aria-label="Feature highlights" className="mt-10 md:mt-12">
+          <Marquee
+            data-testid="feature-marquee"
+            pauseOnHover
+            className="[--duration:60s] [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
+          >
+            {FEATURES.map((feature) => (
+              <FeatureChip key={feature} label={feature} />
+            ))}
+          </Marquee>
+        </section>
+
         <section aria-labelledby="walkthrough-title" className="mt-12 md:mt-16">
           <h2 id="walkthrough-title" className="text-lg font-semibold tracking-tight">
             Walkthrough
@@ -600,7 +649,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
             The tour
           </h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Six things, in the order you'll use them.
+            Seven things, in the order you'll use them.
           </p>
           <ol data-testid="guide" className="mt-6 space-y-3">
             {GUIDE_STEPS.map((step, index) => (

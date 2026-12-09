@@ -61,12 +61,19 @@ export async function sendPush(userId: string, payload: PushPayload, endpoint?: 
 const MESSAGE = {
   completion: "Your answer is ready.",
   failure: "Your answer failed. Open BurrowAI to retry.",
+  recap: "Your podcast is ready.",
 } as const;
 
 export const notify = (
   kind: keyof typeof MESSAGE,
   userId: string,
   burrowId: string,
-  nodeId: string,
+  nodeId?: string,
 ) =>
-  sendPush(userId, { title: "BurrowAI", body: MESSAGE[kind], burrowId, nodeId, kind });
+  sendPush(userId, {
+    title: "BurrowAI",
+    body: MESSAGE[kind],
+    burrowId,
+    ...(nodeId ? { nodeId } : {}),
+    kind,
+  });

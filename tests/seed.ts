@@ -5,9 +5,11 @@ import { migrate } from "../apps/api/src/migrate.ts";
 import { seal } from "../apps/api/src/secrets.ts";
 import { demoCredentials, fixtureBurrow, fixtureBurrows, fixtureNodes } from "./fixtures.ts";
 import { MOCK_API_KEY, MOCK_PROVIDER_URL } from "./mock-provider.ts";
+import { MOCK_TTS_KEY, MOCK_TTS_URL } from "./mock-tts.ts";
 
 // Every browser-facing spec runs against the HTTP mock, never a fake in the API.
 const mockKey = Buffer.from(seal(MOCK_API_KEY));
+const mockTtsKey = Buffer.from(seal(MOCK_TTS_KEY));
 
 export function seedDemo(dataDir: string) {
   mkdirSync(dataDir, { recursive: true });
@@ -20,15 +22,26 @@ export function seedDemo(dataDir: string) {
   db.exec("BEGIN");
   try {
     db.prepare(
-      `INSERT INTO users (id, email, created_at, model_base_url, model_name, model_api_key_enc)
-       VALUES (?, ?, ?, ?, 'mock/chat', ?)
+      `INSERT INTO users (id, email, created_at, model_base_url, model_name, model_api_key_enc,
+         tts_base_url, tts_model, tts_api_key_enc)
+       VALUES (?, ?, ?, ?, 'mock/chat', ?, ?, 'kokoro', ?)
        ON CONFLICT(id) DO UPDATE SET
          email = excluded.email, model_base_url = excluded.model_base_url,
          model_name = excluded.model_name, model_api_key_enc = excluded.model_api_key_enc,
          search_base_url = NULL, search_model = NULL, search_api_key_enc = NULL,
+         tts_base_url = excluded.tts_base_url, tts_model = excluded.tts_model,
+         tts_api_key_enc = excluded.tts_api_key_enc,
          theme = 'light', reading_size = 1, presets_linked = 0,
          selection_presets = NULL, followup_presets = NULL`,
-    ).run(fixtureBurrow.userId, demoCredentials.email, fixtureBurrow.createdAt, MOCK_PROVIDER_URL, mockKey);
+    ).run(
+      fixtureBurrow.userId,
+      demoCredentials.email,
+      fixtureBurrow.createdAt,
+      MOCK_PROVIDER_URL,
+      mockKey,
+      MOCK_TTS_URL,
+      mockTtsKey,
+    );
     // Fixtures are the only burrows: stale rows and their nodes cascade away.
     db.prepare("DELETE FROM burrows WHERE user_id = ?").run(fixtureBurrow.userId);
     const insertBurrow = db.prepare(

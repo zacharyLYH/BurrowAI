@@ -12,6 +12,9 @@ export const GAP_SYSTEM_PROMPT = read("gap-system.md");
 export const ROOT_DIRECTIVE = read("root.md");
 export const ALIGN_PROMPT = read("align.md");
 export const ALIGN_SYSTEM_PROMPT = read("align-system.md");
+export const RECAP_RULES = read("recap-rules.md");
+export const RECAP_WRITER_PROMPT = read("recap-writer.md");
+export const RECAP_CRITIC_PROMPT = read("recap-critic.md");
 
 // A prompt edit changes the hash, so a trace says which contract produced it.
 export const PROMPT_VERSION = "1";

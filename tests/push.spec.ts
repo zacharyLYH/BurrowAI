@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { fixtureBurrow, fixtureNodes } from "./fixtures.ts";
 import {
@@ -9,9 +10,18 @@ import {
   viewportMatrix,
 } from "./helpers.ts";
 import { clearPushEvents, pushEvents, waitForPush } from "./mock-push.ts";
-import { readSpans, readTraces, resetDemoBurrow } from "./db.ts";
+import { readBurrowTraces, readSpans, readTraces, resetDemoBurrow } from "./db.ts";
 
 const device = () => `https://push.test/${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+const hasFfmpeg = (() => {
+  try {
+    execFileSync("ffprobe", ["-version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
 
 const subscribe = (page: Page, endpoint: string) =>
   page.request.post("/api/push/subscription", {
@@ -154,6 +164,50 @@ test("completion sends one generic push after the answer is stored", async ({ pa
       (span) => span.name === "push.notify",
     );
   await expect.poll(async () => JSON.parse(notify()?.attrs_json ?? "{}").kind).toBe("completion");
+});
+
+test("a finished podcast sends one generic push", async ({ page }) => {
+  test.skip(!hasFfmpeg, "ffmpeg is required for recap audio");
+  const endpoint = device();
+  await subscribe(page, endpoint);
+
+  const started = await page.request.post(`/api/burrows/${fixtureBurrow.id}/recaps`);
+  expect(started.status()).toBe(202);
+  const recap = ((await started.json()) as { recap: { id: string } }).recap;
+  await expect
+    .poll(
+      async () => {
+        const listed = (await (
+          await page.request.get(`/api/burrows/${fixtureBurrow.id}/recaps`)
+        ).json()) as { recaps: { id: string; state: string }[] };
+        return listed.recaps.find((item) => item.id === recap.id)?.state ?? "missing";
+      },
+      { timeout: 30_000 },
+    )
+    .toBe("ready");
+
+  const push = await waitForPush((item) => item.payload.kind === "recap");
+  expect(push.payload).toMatchObject({
+    title: "BurrowAI",
+    body: "Your podcast is ready.",
+    burrowId: fixtureBurrow.id,
+    kind: "recap",
+  });
+  expect(push.payload.nodeId).toBeUndefined();
+  expect(JSON.stringify(push.payload)).not.toContain("TCP");
+
+  // The notification is a traced child of the recap run.
+  await expect
+    .poll(() => {
+      const trace = readBurrowTraces(fixtureBurrow.id).find((row) =>
+        row.attrs_json.includes(recap.id),
+      );
+      const notifySpan = trace
+        ? readSpans(trace.trace_id).find((span) => span.name === "push.notify")
+        : undefined;
+      return JSON.parse(notifySpan?.attrs_json ?? "{}").kind;
+    })
+    .toBe("recap");
 });
 
 test("failure sends one generic push after the card is stored", async ({ page }) => {

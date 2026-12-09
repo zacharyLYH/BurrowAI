@@ -4,17 +4,30 @@ import type { AuthContext, AuthEnv } from "../auth.ts";
 import {
   readProviderConfigs,
   readSettings,
+  readTtsConfig,
   writeModelConfig,
   writeSearchConfig,
   writeSettings,
+  writeTtsConfig,
 } from "../db.ts";
+import { verifySpeech } from "../audio.ts";
 import { chatCompletion, type ProviderConfig } from "../llm.ts";
 import { searchWeb } from "../search.ts";
 import { parseProvider, parseSettingsPatch } from "../validation.ts";
 
 export const settingsRoutes = new Hono<AuthEnv>();
 
-type ProviderKind = "model" | "search";
+type ProviderKind = "model" | "search" | "tts";
+
+const readProvider = (userId: string, kind: ProviderKind): ProviderConfig | null =>
+  kind === "tts" ? readTtsConfig(userId) : readProviderConfigs(userId)[kind];
+
+const writeProvider = (userId: string, kind: ProviderKind, config: ProviderConfig) =>
+  (kind === "model"
+    ? writeModelConfig
+    : kind === "search"
+      ? writeSearchConfig
+      : writeTtsConfig)(userId, config);
 
 const summarizeProvider = (providerConfig: ProviderConfig | null): ProviderSummary => ({
   configured: Boolean(providerConfig),
@@ -27,6 +40,10 @@ const verifyProviderReachable = async (
   providerKind: ProviderKind,
   providerConfig: ProviderConfig,
 ) => {
+  if (providerKind === "tts") {
+    await verifySpeech(providerConfig);
+    return;
+  }
   if (providerKind === "search") {
     const searchResponse = await searchWeb(
       providerConfig,
@@ -47,7 +64,7 @@ const verifyProviderReachable = async (
 
 const saveProviderRoute = (providerKind: ProviderKind) => async (c: AuthContext) => {
   const userId = c.get("userId");
-  const storedConfig = readProviderConfigs(userId)[providerKind];
+  const storedConfig = readProvider(userId, providerKind);
   const parsedProvider = parseProvider(await c.req.json<unknown>().catch(() => null));
   if ("error" in parsedProvider) return c.json({ error: parsedProvider.error }, 400);
   // A blank key keeps the stored one, so editing a URL need not resend secrets.
@@ -69,7 +86,7 @@ const saveProviderRoute = (providerKind: ProviderKind) => async (c: AuthContext)
     );
   }
 
-  (providerKind === "model" ? writeModelConfig : writeSearchConfig)(userId, providerConfig);
+  writeProvider(userId, providerKind, providerConfig);
   return c.json({ provider: summarizeProvider(providerConfig) });
 };
 
@@ -80,11 +97,13 @@ settingsRoutes.get("/", (c) => {
     settings: readSettings(userId),
     model: summarizeProvider(providerConfigs.model),
     search: summarizeProvider(providerConfigs.search),
+    tts: summarizeProvider(readTtsConfig(userId)),
   });
 });
 
 settingsRoutes.post("/model", saveProviderRoute("model"));
 settingsRoutes.post("/search", saveProviderRoute("search"));
+settingsRoutes.post("/tts", saveProviderRoute("tts"));
 
 settingsRoutes.patch("/", async (c) => {
   const parsedSettings = parseSettingsPatch(await c.req.json<unknown>().catch(() => null));

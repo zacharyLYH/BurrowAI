@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 import { MAILBOX_PORT, smtpEnv } from "./tests/mock-smtp.ts";
 import { PUSH_PORT, PUSH_RELAY } from "./tests/mock-push.ts";
 import { MOCK_PROVIDER_PORT } from "./tests/mock-provider.ts";
+import { TTS_PORT } from "./tests/mock-tts.ts";
 
 export default defineConfig({
   testDir: "./tests",
@@ -47,6 +48,12 @@ export default defineConfig({
       url: `http://127.0.0.1:${MOCK_PROVIDER_PORT}/health`,
       reuseExistingServer: !process.env.CI,
       env: { MOCK_LATENCY_MS: "500" },
+    },
+    {
+      // Speech is a local OpenAI-compatible endpoint; recap tests exercise it.
+      command: "node tests/mock-tts-server.ts",
+      url: `http://127.0.0.1:${TTS_PORT}/health`,
+      reuseExistingServer: !process.env.CI,
     },
     {
       command: "node tests/mock-push-server.ts",

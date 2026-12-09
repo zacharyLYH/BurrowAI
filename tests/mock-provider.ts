@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { contentText } from "../apps/api/src/llm.ts";
 import { ROOT_DIRECTIVE } from "../apps/api/src/prompts.ts";
-import { titleFromAsk } from "@burrowai/types";
+import { titleFromAsk, type RecapScript } from "@burrowai/types";
 
 export type MockToolCall = { id: string; function: { name: string; arguments: string } };
 export type MockMessage = {
@@ -58,8 +58,27 @@ export const assetUrl = (providerUrl: string, path: string) =>
   new URL(path, providerUrl).href;
 
 export const MOCK_PROVIDER_PORT = 9393;
-export const MOCK_PROVIDER_URL = `http://127.0.0.1:${MOCK_PROVIDER_PORT}/v1`;
+export const MOCK_PROVIDER_ORIGIN = `http://127.0.0.1:${MOCK_PROVIDER_PORT}`;
+export const MOCK_PROVIDER_URL = `${MOCK_PROVIDER_ORIGIN}/v1`;
 export const MOCK_API_KEY = "test-key";
+
+export type ProviderCall = { system: string; user: string };
+
+// Count calls across the process boundary for the round-limit test.
+export const mockProviderCalls = async () =>
+  (await (await fetch(`${MOCK_PROVIDER_ORIGIN}/calls`)).json()) as ProviderCall[];
+
+export const resetMockProvider = () =>
+  fetch(`${MOCK_PROVIDER_ORIGIN}/reset`, { method: "POST" });
+
+// The recap writer must clear the hard budget; 12 turns of ~59 words.
+export const recapScript = (marker = ""): RecapScript => ({
+  title: "TCP and QUIC, side by side",
+  turns: Array.from({ length: 12 }, (_, index) => ({
+    speaker: index % 2 ? "theo" : "mira",
+    text: `${marker ? `${marker} ` : ""}TCP reads loss as pressure, while QUIC reads packet numbers that never repeat. The shared mechanism is a window that grows on acknowledgement and shrinks when loss appears. Theo keeps the example concrete, and Mira connects it back to the branch you chose. The ending sends you to the card on congestion signals so the next step is yours.`,
+  })),
+});
 
 const SOURCES = [
   { title: "RFC 5681", url: "https://www.rfc-editor.org/rfc/rfc5681" },
@@ -170,6 +189,62 @@ const defaultReply = (latencyMs: number): MockReply => {
     if (call.maxResults !== undefined) return { content: "Search results were unavailable." };
     if (ask.includes("zztimeout")) return { delay: pastDeadline() };
     if (ask.includes("zzemptyreply")) return { message: { content: "" } };
+    const systemText = contentText(
+      call.messages.find((message) => message.role === "system")?.content,
+    );
+    if (systemText.includes("## Recap writer") || systemText.includes("## Recap critic")) {
+      const prompt = call.messages.map((message) => contentText(message.content)).join("\n");
+      if (systemText.includes("## Recap critic")) {
+        if (prompt.includes("zzrecapblock")) {
+          return {
+            content: JSON.stringify({
+              issues: [
+                {
+                  severity: "blocker",
+                  category: "grounding",
+                  turn: 3,
+                  problem: "Invented a TCP feature",
+                  fix: "Remove the claim",
+                },
+              ],
+            }),
+          };
+        }
+        if (prompt.includes("zzrecapmajor3")) {
+          return {
+            content: JSON.stringify({
+              issues: [
+                {
+                  severity: "major",
+                  category: "synthesis",
+                  turn: 2,
+                  problem: "This summarizes instead of connecting",
+                  fix: "Name the shared mechanism",
+                },
+              ],
+            }),
+          };
+        }
+        return { content: JSON.stringify({ issues: [] }) };
+      }
+      if (prompt.includes("zzrecapjsonfail")) {
+        return { content: "Sure! Here is the recap you asked for." };
+      }
+      // Keeps the job in drafting long enough to screenshot its progress.
+      if (prompt.includes("zzrecapslow")) {
+        return { content: JSON.stringify(recapScript()), delay: 6000 };
+      }
+      if (prompt.includes("zzrecapbadjson") && !failedOnce.has("recap-repair")) {
+        failedOnce.add("recap-repair");
+        return { content: "not json" };
+      }
+      const marker = prompt.includes("zzttsalwaysfail")
+        ? "zzttsalwaysfail"
+        : prompt.includes("zzttsfail")
+          ? "zzttsfail"
+          : "";
+      return { content: JSON.stringify(recapScript(marker)) };
+    }
     if (ask.includes("zzreasoning")) return { message: { content: "", reasoning: "thinking" } };
     if (ask.includes("zzrefusal")) return { message: { content: "", refusal: "I cannot help" } };
     if (ask.includes("zzarray")) {
@@ -222,6 +297,24 @@ export async function startMockProvider(
   const server = createServer(async (request, response) => {
     if (request.url === "/health") {
       response.writeHead(200).end("ok");
+      return;
+    }
+    if (request.url === "/calls") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify(
+          calls.map((call) => ({
+            system: contentText(call.messages.find((message) => message.role === "system")?.content),
+            user: lastUserText(call.messages),
+          })),
+        ),
+      );
+      return;
+    }
+    if (request.url === "/reset" && request.method === "POST") {
+      calls.length = 0;
+      alignCalls.length = 0;
+      response.writeHead(204).end();
       return;
     }
     if (request.method === "GET" && request.url) {

@@ -33,15 +33,16 @@ test("the desktop toolbar is one continuous pill", async ({ page }) => {
   await expectSeparatedItems(page);
 });
 
-test("the toolbar starts with the sidebar toggle, then new burrow", async ({ page }) => {
+test("the toolbar starts with catch up, then the sidebar toggle and new burrow", async ({ page }) => {
   await open(page);
   const order = await page.locator(".db-toolbar-group").evaluate((group) =>
     [...group.querySelectorAll("[data-testid]")]
       .filter((element) => element.getAttribute("data-testid") !== null)
-      .slice(0, 2)
+      .slice(0, 3)
       .map((element) => element.getAttribute("data-testid")),
   );
-  expect(order).toEqual(["open-burrows", "toolbar-new-burrow"]);
+  // Catch up leads because it is the burrow's main action, and speech is seeded.
+  expect(order).toEqual(["toolbar-catch-up", "open-burrows", "toolbar-new-burrow"]);
 
   await page.getByTestId("toolbar-new-burrow").click();
   await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
