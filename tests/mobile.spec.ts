@@ -164,6 +164,19 @@ test("a real long-press selection opens the ask step, not the popover", async ({
     .toBeGreaterThan(8);
 });
 
+test("the ask popover survives the keyboard pan that follows focus", async ({ page }) => {
+  await open(page);
+  await selectPassage(page, rootId);
+  await openPassageAsk(page, { touch: true });
+
+  // The input takes focus, so iOS opens the keyboard and pans the layout
+  // viewport to clear it. That pan fires a scroll event; it is not a canvas pan
+  // and must not dismiss the dialog the tap just opened.
+  await expect(page.getByTestId("ask-input")).toBeFocused();
+  await page.evaluate(() => window.dispatchEvent(new Event("scroll")));
+  await expect(page.getByTestId("ask-popover")).toBeVisible();
+});
+
 test("the settings sheet clears the bottom safe area", async ({ page }) => {
   await open(page);
   await page.addStyleTag({ content: ":root{--db-safe-bottom:34px}" });

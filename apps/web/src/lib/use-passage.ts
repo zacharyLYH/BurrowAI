@@ -156,7 +156,13 @@ export function usePassageSelection() {
       window.clearTimeout(settleTimer);
       settleTimer = window.setTimeout(commitSelection, 0);
     };
-    const dismissOnScroll = () => dismissPassage();
+    // Scrolling dismisses the confirm pill, but not the ask popover: focusing
+    // its input opens the keyboard and pans the page on a phone, and treating
+    // that pan as a canvas scroll unmounts the dialog the tap just opened.
+    const dismissOnScroll = () =>
+      setPendingPassage((currentPassage) =>
+        currentPassage?.step === "confirm" ? null : currentPassage,
+      );
 
     document.addEventListener("selectionchange", handleSelectionChange);
     document.addEventListener("pointerdown", handlePointerDown, true);
