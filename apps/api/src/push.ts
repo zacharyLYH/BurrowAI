@@ -1,6 +1,6 @@
 import { sendNotification, setVapidDetails } from "web-push";
 import type { PushPayload } from "@burrowai/types";
-import { deletePushSubscription, listPushSubscriptions } from "./db.ts";
+import { deletePushSubscription, getBurrow, listPushSubscriptions } from "./db.ts";
 import { trace } from "./trace.ts";
 
 const vapidPublicKey = process.env.VAPID_PUBLIC_KEY;
@@ -71,7 +71,8 @@ export const notify = (
   nodeId?: string,
 ) =>
   sendPush(userId, {
-    title: "BurrowAI",
+    // The title names the burrow, so several running burrows stay distinguishable.
+    title: getBurrow(userId, burrowId)?.burrow.title || "BurrowAI",
     body: MESSAGE[kind],
     burrowId,
     ...(nodeId ? { nodeId } : {}),

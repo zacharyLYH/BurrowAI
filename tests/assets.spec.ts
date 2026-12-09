@@ -12,7 +12,7 @@ import {
 } from "@burrowai/types";
 import { fixtureBurrow } from "./fixtures.ts";
 import { countAssets, readAssets, readNodeRow, resetDemoBurrow } from "./db.ts";
-import { card, signIn } from "./helpers.ts";
+import { card, openBurrows, signIn } from "./helpers.ts";
 import {
   assetUrl,
   isAnswerReviewCall,
@@ -355,6 +355,7 @@ test("a first ask that never starts says why the burrow is empty", async ({ page
   await connect(page, "model");
 
   await page.goto("/app");
+  await openBurrows(page);
   await page.getByTestId("new-burrow").click();
   await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
   await page.getByTestId("new-burrow-input").fill("Start with a fake diagram");
@@ -554,6 +555,7 @@ test("the initial composer attaches files before the burrow exists", async ({ pa
   provider.setReply((call) => answerReply(call));
 
   await page.goto("/app");
+  await openBurrows(page);
   await page.getByTestId("new-burrow").click();
   await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
   await page.getByTestId("new-burrow-input").fill("Start with a diagram");

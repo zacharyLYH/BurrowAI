@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { ShineBorder } from "@/components/ui/shine-border";
 import { haptics } from "@/lib/haptics";
 import { CARD_WIDTH } from "@/lib/layout";
 import { useLiveContent } from "@/lib/live-content";
@@ -346,7 +347,7 @@ function CardMenu({
   );
 }
 
-export const NodeCard = memo(function NodeCard({ data: cardPayload }: NodeProps<CardFlowNode>) {
+export const NodeCard = memo(function NodeCard({ data: cardPayload, selected }: NodeProps<CardFlowNode>) {
   const { item: cardNode, presets: followUpPresets } = cardPayload;
   const liveAnswer = useLiveContent(cardNode.id);
   const renderedText = liveAnswer.text || cardNode.markdown;
@@ -381,6 +382,7 @@ export const NodeCard = memo(function NodeCard({ data: cardPayload }: NodeProps<
       data-status={cardStatus}
       data-pinned={cardNode.pinned ? "true" : "false"}
       data-root={cardNode.parentId === null ? "true" : "false"}
+      data-focused={selected ? "true" : "false"}
       className="db-card relative flex h-full w-full flex-col rounded-xl"
       initial={isNewlyCreated ? { scale: 0.9 } : false}
       animate={
@@ -400,6 +402,13 @@ export const NodeCard = memo(function NodeCard({ data: cardPayload }: NodeProps<
         boxShadow: { duration: 0.6, ease: "easeOut" },
       }}
     >
+      {selected && (
+        <ShineBorder
+          borderWidth={2}
+          duration={9}
+          shineColor={["#34d399", "#38bdf8", "#a78bfa"]}
+        />
+      )}
       <NodeResizer
         minWidth={CARD_WIDTH}
         minHeight={160}

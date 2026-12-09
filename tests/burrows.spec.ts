@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { fixtureBurrow, fixtureBurrows } from "./fixtures.ts";
 import type { Burrow } from "@burrowai/types";
 import { resetDemoBurrow } from "./db.ts";
-import { cards, open, signIn } from "./helpers.ts";
+import { cards, open, openBurrows, signIn } from "./helpers.ts";
 import { latestCode } from "./mock-smtp.ts";
 
 test.beforeEach(() => resetDemoBurrow());
@@ -17,6 +17,22 @@ const startBurrow = async (page: import("@playwright/test").Page, question: stri
   await page.getByTestId("new-burrow-input").fill(question);
   await page.getByTestId("new-burrow-submit").click();
 };
+
+test("desktop starts with the sidebar closed and the header can collapse it", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/app");
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  const sidebar = page.getByTestId("burrow-sidebar");
+  await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+
+  await page.getByTestId("open-burrows").click();
+  await expect(sidebar).toHaveAttribute("data-state", "expanded");
+  await page.waitForTimeout(250);
+  await page.getByTestId("sidebar-collapse").click();
+  await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+});
 
 test("lists, starts a burrow, switches and remembers the selected burrow", async ({ page }) => {
   await open(page);
@@ -47,6 +63,7 @@ test("lists, starts a burrow, switches and remembers the selected burrow", async
   await page.reload();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await expect(page.getByTestId("burrow-title")).toHaveText(fixtureBurrow.title);
+  await openBurrows(page);
 
   await row(page, "What is a signal?").click();
   await expect(cards(page)).toHaveCount(1);
@@ -56,6 +73,7 @@ test("lists, starts a burrow, switches and remembers the selected burrow", async
 
   await page.goto("/app?burrow=burrow_second");
   await expect(page.getByTestId("empty-canvas")).toBeVisible();
+  await openBurrows(page);
   await row(page, fixtureBurrow.title).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await page.reload();
@@ -136,6 +154,7 @@ test("a new burrow wears its root's generated title", async ({ page }) => {
   await expect(page.getByTestId("burrow-title")).toHaveText("Congestion signals");
   // It is stored, not just rendered locally.
   await page.reload();
+  await openBurrows(page);
   await expect(row(page, "Congestion signals")).toBeVisible();
 });
 
@@ -168,6 +187,7 @@ test("a generated title that collides leaves the burrow name alone", async ({ pa
     data: { title: "Congestion signals" },
   });
   await page.reload();
+  await openBurrows(page);
 
   await startBurrow(page, "zztitle: how do congestion signals work?");
   await expect(cards(page).first()).toHaveAttribute("data-status", "answered", { timeout: 15000 });
@@ -177,6 +197,7 @@ test("a generated title that collides leaves the burrow name alone", async ({ pa
     "page",
   );
   await page.reload();
+  await openBurrows(page);
   await expect(row(page, "zztitle: how do congestion signals work?")).toBeVisible();
 });
 
@@ -259,6 +280,7 @@ test("deleting the last burrow leaves a fresh one, never a dead end", async ({ p
     expect((await page.request.delete(`/api/burrows/${burrow.id}`)).status()).toBe(204);
   }
   await page.reload();
+  await openBurrows(page);
   await expect(list(page).locator('[data-testid^="burrow-row-"]')).toHaveCount(1);
 
   await page.getByTestId(`burrow-menu-${fixtureBurrow.id}`).click();

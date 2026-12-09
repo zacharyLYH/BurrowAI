@@ -1,6 +1,7 @@
 import type { RecapJob, RecapJobState, RecapScript } from "@burrowai/types";
 import { assembleRecap, removeRecapAudio, sweepRecapFiles, synthesizeTurn } from "./audio.ts";
 import {
+  allRecapIds,
   createRecap,
   deleteRecapRow,
   getBurrow,
@@ -272,10 +273,11 @@ export function startRecap(userId: string, email: string, burrowId: string): Sta
   return { job };
 }
 
-// Boot: temp files are never playable, and unfinished rows are requeued from
-// the database. A scripted row only rebuilds audio; an empty row starts over.
+// Boot: temp files are never playable, audio without a row is unreachable, and
+// unfinished rows are requeued from the database. A scripted row only rebuilds
+// audio; an empty row starts over.
 export function resumeRecaps() {
-  sweepRecapFiles();
+  sweepRecapFiles(allRecapIds());
   const unfinished = incompleteRecaps();
   const newestPerBurrow = new Map<string, (typeof unfinished)[number]>();
   for (const recap of unfinished) newestPerBurrow.set(recap.burrowId, recap);

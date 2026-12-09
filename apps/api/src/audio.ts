@@ -30,7 +30,13 @@ export async function synthesizeTurn(
   attempts = TTS_ATTEMPTS,
 ): Promise<Buffer> {
   const base = await safeEndpoint(config.baseUrl);
-  const target = new URL(`${base.href.replace(/\/+$/, "")}/audio/speech`);
+  // Older rows may store the full endpoint; never append the path twice.
+  const baseHref = base.href.replace(/\/+$/, "");
+  const target = new URL(
+    base.pathname.replace(/\/+$/, "").endsWith("/audio/speech")
+      ? baseHref
+      : `${baseHref}/audio/speech`,
+  );
   let lastError: unknown;
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
@@ -172,8 +178,10 @@ export function removeRecapAudio(recapId: string) {
   rmSync(join(recapsDir, `.tmp-${recapId}`), { recursive: true, force: true });
 }
 
-// Boot sweep: a killed process leaves only temp dirs and half files.
-export function sweepRecapFiles() {
+// Boot sweep: temp files are never playable, and a final MP3 is only kept when
+// its recap row still exists. A killed process leaves temp files; a deleted row
+// can leave its asset behind.
+export function sweepRecapFiles(recapIds: ReadonlySet<string>) {
   let entries: string[] = [];
   try {
     entries = readdirSync(recapsDir);
@@ -184,6 +192,8 @@ export function sweepRecapFiles() {
     if (entry.startsWith(".tmp-")) {
       rmSync(join(recapsDir, entry), { recursive: true, force: true });
     } else if (entry.endsWith(".part")) {
+      rmSync(join(recapsDir, entry), { force: true });
+    } else if (entry.endsWith(".mp3") && !recapIds.has(entry.slice(0, -4))) {
       rmSync(join(recapsDir, entry), { force: true });
     }
   }

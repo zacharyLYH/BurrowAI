@@ -71,13 +71,45 @@ export const mockProviderCalls = async () =>
 export const resetMockProvider = () =>
   fetch(`${MOCK_PROVIDER_ORIGIN}/reset`, { method: "POST" });
 
-// The recap writer must clear the hard budget; 12 turns of ~59 words.
+// The recap writer must clear the hard budget in the product's shape: Mira
+// asks, Theo answers high level first, one optional follow-up per idea.
+const RECAP_QA: ReadonlyArray<readonly [question: string, answer: string]> = [
+  [
+    "So what is TCP actually doing when the network gets busy?",
+    "It probes for room, then backs off the moment loss shows up. The window grows as acknowledgements come back and shrinks when a packet disappears. That is the whole bargain: probe until something breaks, then treat the break as a message that the pipe is full. TCP is not measuring the pipe directly. It reads loss as pressure, and the window is how it turns that reading into a slower sending rate. Everything else in congestion control is decoration around that loop. The size of the window is the only lever it has.",
+  ],
+  [
+    "Wait, why does the window double every round trip in slow start?",
+    "Because one acknowledgement covers two segments once the pipe is full, so each ACK grows the window by one. A full round trip of ACKs therefore doubles it. The name is misleading: nothing starts slowly in the sense of a slow rate. It starts carefully and then compounds, which is why it feels fast until the first loss lands. That first loss ends slow start and hands the connection to congestion avoidance, where growth gets much more cautious.",
+  ],
+  [
+    "And that is when CUBIC takes over?",
+    "On long fat networks, yes. CUBIC refills the window along a cubic curve after a loss, so it recovers faster when the bandwidth-delay product is large. On a short link the curve barely matters, because the window refills before the shape of the curve shows. The point is that the right growth shape depends on how much pipe you are trying to fill. A long fat network leaves a lot of pipe empty after a loss, and CUBIC is built to fill it back in.",
+  ],
+  [
+    "So is QUIC just TCP with a different name?",
+    "No, the congestion ideas are deliberately familiar. QUIC reuses Reno and CUBIC, but runs them in userspace, so a new algorithm ships with the application instead of waiting on a kernel release. What changes around the algorithm matters more. Packet numbers, stream-level blocking and connection migration all sit outside the control loop, and each one removes a problem TCP had to live with. The control loop is the same; the plumbing around it is new. That split is why a browser can race QUIC beside TCP and keep whichever handshake wins.",
+  ],
+  [
+    "What do packet numbers change about loss detection?",
+    "TCP can get confused when an acknowledgement goes missing. It cannot tell whether the ACK or the packet was lost, so it sometimes waits for a timeout before reacting. QUIC numbers packets that never repeat, so it can see the gap and react without guessing. The congestion response is similar, but the detection is cleaner and faster. That matters most on a lossy path, where acknowledgements go missing often enough that TCP spends its time waiting instead of sending.",
+  ],
+  [
+    "And head-of-line blocking, is that the same story?",
+    "Related, but at a different layer. In TCP one lost packet stalls the whole connection, so every multiplexed request waits behind it. QUIC moves that queue to the stream level, so only the stream that lost data stalls. The connection keeps making progress on everything else, which is why a single loss hurts less. It does not make loss free, it just stops one stream from taxing all the others. That is the difference between a shared queue and a per-stream one.",
+  ],
+  [
+    "Last one, what happens when my phone switches from Wi-Fi to cellular?",
+    "A TCP connection is tied to the address pair, so the switch usually breaks it and you start over. QUIC identifies the connection by an ID, so it can migrate and keep the congestion state it already earned. That is the quiet payoff of the whole design: the connection survives the network changing underneath it. The card on migration is where this goes from a neat trick to a real mobile win. You keep your window instead of paying for a new handshake.",
+  ],
+];
+
 export const recapScript = (marker = ""): RecapScript => ({
   title: "TCP and QUIC, side by side",
-  turns: Array.from({ length: 12 }, (_, index) => ({
-    speaker: index % 2 ? "theo" : "mira",
-    text: `${marker ? `${marker} ` : ""}TCP reads loss as pressure, while QUIC reads packet numbers that never repeat. The shared mechanism is a window that grows on acknowledgement and shrinks when loss appears. Theo keeps the example concrete, and Mira connects it back to the branch you chose. The ending sends you to the card on congestion signals so the next step is yours.`,
-  })),
+  turns: RECAP_QA.flatMap(([question, answer], index) => [
+    { speaker: "mira" as const, text: index === 0 && marker ? `${marker} ${question}` : question },
+    { speaker: "theo" as const, text: answer },
+  ]),
 });
 
 const RICH_BODY = [

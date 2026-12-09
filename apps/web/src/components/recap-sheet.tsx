@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { RecapScript } from "@burrowai/types";
 import { Bubble, BubbleContent, BubbleGroup } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -102,7 +102,6 @@ export function RecapSheet({
   const { recaps, job, error, loadError, create, remove } = useRecaps(burrowId);
   const [selectedId, setSelectedId] = useState("");
   const [script, setScript] = useState<RecapScript | null>(null);
-  const started = useRef(false);
 
   const selected = recaps.find((recap) => recap.id === selectedId) ?? recaps[0] ?? null;
   const selectedIdResolved = selected?.id;
@@ -114,13 +113,6 @@ export function RecapSheet({
     job?.state === "failed" && job.recapId === selected?.id
       ? job.detail
       : error || selected?.error || "";
-
-  // Opening the sheet is the user's confirmation; start exactly one generation.
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    void create();
-  }, [create]);
 
   // The list carries state only; the transcript comes from the row itself.
   useEffect(() => {
@@ -152,15 +144,17 @@ export function RecapSheet({
         <header className="db-sheet-head">
           <SheetTitle className="text-sm font-semibold">Recaps</SheetTitle>
           <div className="flex items-center gap-1">
-            <Button
-              data-testid="recap-create"
-              size="xs"
-              variant="outline"
-              disabled={isLive}
-              onClick={() => void create()}
-            >
-              Generate again
-            </Button>
+            {selected && (
+              <Button
+                data-testid="recap-create"
+                size="xs"
+                variant="outline"
+                disabled={isLive}
+                onClick={() => void create()}
+              >
+                Generate again
+              </Button>
+            )}
             <SheetClose asChild>
               <Button aria-label="Close recaps" data-testid="close-recaps" size="xs" variant="ghost">
                 ×
@@ -173,6 +167,18 @@ export function RecapSheet({
           <p className="db-hint">
             Each generation reads the whole burrow and adds a new recap. Nothing is replaced.
           </p>
+
+          {!isLive && !selected && (
+            <Card data-testid="recap-start-card" className="gap-2 p-3">
+              <p className="text-xs text-muted-foreground">
+                Catch up reads the whole burrow, connects the branches, and saves a new audio
+                recap. It can take a few minutes; you can keep working.
+              </p>
+              <Button data-testid="recap-start" size="sm" onClick={() => void create()}>
+                Start catch up
+              </Button>
+            </Card>
+          )}
 
           {shownError && (
             <div
@@ -310,11 +316,6 @@ export function RecapSheet({
             </Card>
           )}
 
-          {!selected && !isLive && !shownError && (
-            <Card data-testid="recap-empty" className="p-3 text-xs text-muted-foreground">
-              No recaps yet. Catch up turns this burrow into a short two-host audio recap.
-            </Card>
-          )}
         </div>
       </SheetContent>
     </Sheet>

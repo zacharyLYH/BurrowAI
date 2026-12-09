@@ -13,12 +13,12 @@ import {
   resetDemoBurrow,
 } from "./db.ts";
 import { fixtureBurrow, fixtureNodes } from "./fixtures.ts";
-import { mockProviderCalls, resetMockProvider } from "./mock-provider.ts";
+import { mockProviderCalls, recapScript, resetMockProvider } from "./mock-provider.ts";
 import { resetTts, ttsRequests } from "./mock-tts.ts";
 
 // Runs against the same API the browser uses, so the job is truly out of band.
 const API = "http://localhost:8787";
-const TURNS = 12;
+const TURNS = recapScript().turns.length;
 const hasFfmpeg = (() => {
   try {
     execFileSync("ffprobe", ["-version"], { stdio: "ignore" });

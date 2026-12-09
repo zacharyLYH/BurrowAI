@@ -1,9 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { INSTALL_STEPS, InstallSteps } from "@/components/install";
+import { AnimatedShinyText } from "@/components/ui/animated-shiny-text";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Iphone } from "@/components/ui/iphone";
 import { Marquee } from "@/components/ui/marquee";
+import { ProgressiveBlur } from "@/components/ui/progressive-blur";
+import { Safari } from "@/components/ui/safari";
 import { cn } from "@/lib/utils";
 
 const primary =
@@ -229,92 +233,74 @@ function VideoSurface({
   );
 }
 
+function ExpandBadge({ topClass = "top-3" }: { topClass?: string }) {
+  return (
+    <span
+      className={cn(
+        "absolute right-3 inline-flex items-center gap-1.5 rounded-md bg-black/70 px-2 py-1 text-[11px] font-medium text-white opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100",
+        topClass,
+      )}
+    >
+      <ExpandIcon className="size-3.5" />
+      Expand
+    </span>
+  );
+}
+
 function BrowserFrame({ onOpen }: { onOpen: (video: Video) => void }) {
+  const video = WALKTHROUGH.desktop;
   return (
     <figure data-testid="walkthrough-desktop" className="min-w-0">
-      <div className="overflow-hidden rounded-xl border bg-card shadow-lg">
-        <div className="flex items-center gap-2 border-b bg-muted/60 px-3 py-2">
-          <span className="flex gap-1.5" aria-hidden>
-            <span className="size-2 rounded-full bg-muted-foreground/30" />
-            <span className="size-2 rounded-full bg-muted-foreground/30" />
-            <span className="size-2 rounded-full bg-muted-foreground/30" />
-          </span>
-          <span className="mx-auto rounded-md border bg-background px-3 py-0.5 text-[10px] text-muted-foreground">
-            burrowai.dev
-          </span>
-          <span className="w-9" aria-hidden />
-        </div>
-        <VideoSurface
-          video={WALKTHROUGH.desktop}
-          testId="walkthrough-desktop-video"
-          expandTestId="walkthrough-desktop-expand"
-          controls
-          onOpen={onOpen}
+      <div className="group relative">
+        <Safari
+          url="burrowai.dev"
+          videoSrc={video.src}
+          videoTestId="walkthrough-desktop-video"
+          videoLabel={video.label}
+          videoPoster={video.poster}
+          videoControls
+          captions={video.captions}
         />
+        <button
+          type="button"
+          data-testid="walkthrough-desktop-expand"
+          onClick={() => onOpen(video)}
+          aria-label={`Open ${video.label} wide`}
+          className="absolute inset-x-0 bottom-12 top-[7%] z-20 cursor-zoom-in focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500"
+        >
+          <ExpandBadge />
+        </button>
       </div>
       <figcaption className="mt-2 text-center text-xs text-muted-foreground">Desktop</figcaption>
     </figure>
   );
 }
 
-function PhoneStatusIcons() {
-  return (
-    <span className="flex items-center gap-[3px]">
-      <svg viewBox="0 0 18 12" className="h-3 w-[18px] fill-current" aria-hidden>
-        <rect x="0" y="7" width="3" height="5" rx="0.8" />
-        <rect x="5" y="5" width="3" height="7" rx="0.8" />
-        <rect x="10" y="3" width="3" height="9" rx="0.8" />
-        <rect x="15" y="1" width="3" height="11" rx="0.8" />
-      </svg>
-      <svg viewBox="0 0 16 12" className="h-3 w-4 fill-current" aria-hidden>
-        <path d="M8 9.5a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8Zm0-3.2a4.6 4.6 0 0 1 3.3 1.4l-1.1 1.1a3 3 0 0 0-4.4 0L4.7 7.7A4.6 4.6 0 0 1 8 6.3Zm0-3.2a7.8 7.8 0 0 1 5.6 2.3l-1.1 1.1a6.2 6.2 0 0 0-9 0L2.4 5.4A7.8 7.8 0 0 1 8 3.1Z" />
-      </svg>
-      <span className="flex h-3 w-6 items-center rounded-[3px] border border-current p-[1px]">
-        <span className="h-full w-4 rounded-[1.5px] bg-current" />
-      </span>
-    </span>
-  );
-}
-
 function PhoneFrame({ onOpen }: { onOpen: (video: Video) => void }) {
+  const video = WALKTHROUGH.mobile;
   return (
     <figure
       data-testid="walkthrough-mobile"
       className="mx-auto w-full max-w-[280px] md:mx-0 md:justify-self-end"
     >
-      <div className="relative rounded-[2.75rem] bg-zinc-950 p-[3px] shadow-2xl ring-1 ring-black/10">
-        <div className="relative overflow-hidden rounded-[2.6rem] bg-black">
-          <VideoSurface
-            video={WALKTHROUGH.mobile}
-            testId="walkthrough-mobile-video"
-            expandTestId="walkthrough-mobile-expand"
-            controls
-            // Clears the 32px status bar and the Dynamic Island.
-            chromeTop={42}
-            onOpen={onOpen}
-          />
-          <div
-            className="pointer-events-none absolute inset-0 text-black/90"
-            data-testid="walkthrough-mobile-chrome"
-            aria-hidden
-          >
-            <div
-              data-testid="walkthrough-mobile-status"
-              className="absolute inset-x-0 top-0 flex h-8 items-center justify-between px-5 pt-1 text-[10px] font-semibold tracking-tight"
-            >
-              <span>9:41</span>
-              <PhoneStatusIcons />
-            </div>
-            <span
-              data-testid="walkthrough-mobile-island"
-              className="absolute left-1/2 top-[9px] h-[26px] w-[90px] -translate-x-1/2 rounded-full bg-zinc-950"
-            />
-            <span
-              data-testid="walkthrough-mobile-home"
-              className="absolute bottom-[7px] left-1/2 h-[5px] w-[96px] -translate-x-1/2 rounded-full bg-black/80"
-            />
-          </div>
-        </div>
+      <div className="group relative">
+        <Iphone
+          videoSrc={video.src}
+          videoTestId="walkthrough-mobile-video"
+          videoLabel={video.label}
+          videoPoster={video.poster}
+          videoControls
+          captions={video.captions}
+        />
+        <button
+          type="button"
+          data-testid="walkthrough-mobile-expand"
+          onClick={() => onOpen(video)}
+          aria-label={`Open ${video.label} wide`}
+          className="absolute bottom-14 left-[5%] right-[5%] top-[4%] z-20 cursor-zoom-in rounded-[2.4rem] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500"
+        >
+          <ExpandBadge topClass="top-10" />
+        </button>
       </div>
       <figcaption className="mt-2 text-center text-xs text-muted-foreground">Mobile</figcaption>
     </figure>
@@ -568,32 +554,35 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
   const [preview, setPreview] = useState<Video | null>(null);
   return (
     <div data-testid="landing" className="db-page-safe min-h-dvh bg-background">
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-5">
-        <a href="/" className="flex items-center gap-2.5">
-          <img
-            src="/burrowai_logo.png"
-            alt=""
-            className="size-9 rounded-lg object-contain"
-            width={36}
-            height={36}
-          />
-          <span className="text-sm font-semibold tracking-tight">BurrowAI</span>
-        </a>
-        <nav className="flex items-center gap-3 text-sm">
-          {signedIn ? (
-            <a href="/app" data-testid="open-workspace" className={secondary}>
-              Open workspace
-            </a>
-          ) : (
-            <a
-              href="/sign-in"
-              data-testid="landing-signin"
-              className="font-medium underline-offset-4 hover:underline"
-            >
-              Sign in
-            </a>
-          )}
-        </nav>
+      <header className="sticky top-0 z-30 border-b border-border/40 bg-background/70 backdrop-blur-md">
+        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-4 md:py-5">
+          <a href="/" className="flex items-center gap-2.5">
+            <img
+              src="/burrowai_logo.png"
+              alt=""
+              className="size-9 rounded-lg object-contain"
+              width={36}
+              height={36}
+            />
+            <span className="text-sm font-semibold tracking-tight">BurrowAI</span>
+          </a>
+          <nav className="flex items-center gap-3 text-sm">
+            {signedIn ? (
+              <a href="/app" data-testid="open-workspace" className={secondary}>
+                Open workspace
+              </a>
+            ) : (
+              <a
+                href="/sign-in"
+                data-testid="landing-signin"
+                className="font-medium underline-offset-4 hover:underline"
+              >
+                Sign in
+              </a>
+            )}
+          </nav>
+        </div>
+        <ProgressiveBlur position="bottom" height="56px" className="top-full bottom-auto" />
       </header>
 
       <main className="mx-auto w-full max-w-5xl px-4 pb-16">
@@ -612,11 +601,15 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
             {signedIn ? (
               <a href="/app" data-testid="landing-open" className={primary}>
-                Continue to workspace
+                <AnimatedShinyText shimmerColor="var(--primary-foreground)">
+                  Continue to workspace
+                </AnimatedShinyText>
               </a>
             ) : (
               <a href="/sign-in" data-testid="landing-signup" className={primary}>
-                Start a burrow
+                <AnimatedShinyText shimmerColor="var(--primary-foreground)">
+                  Start a burrow
+                </AnimatedShinyText>
               </a>
             )}
           </div>

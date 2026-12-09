@@ -30,7 +30,7 @@ export function useSidebar() {
 }
 
 export function SidebarProvider({
-  defaultOpen = true,
+  defaultOpen = false,
   className,
   style,
   children,

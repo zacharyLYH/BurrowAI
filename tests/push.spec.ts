@@ -5,6 +5,7 @@ import {
   baseCount,
   jump,
   open,
+  openBurrows,
   rootId,
   signIn,
   viewportMatrix,
@@ -85,6 +86,7 @@ test("a completion link centers its node once, not on every return", async ({ pa
   await open(page);
   await page.goto(`/app?burrow=${fixtureBurrow.id}&node=node_cubic`);
   await expect(page.getByTestId("card-node_cubic")).toBeVisible();
+  await openBurrows(page);
   await page.waitForTimeout(500);
 
   // Somewhere else on the canvas, so a second focus on the linked card shows.
@@ -151,7 +153,7 @@ test("completion sends one generic push after the answer is stored", async ({ pa
 
   const push = await waitForPush((item) => item.payload.burrowId === fixtureBurrow.id);
   expect(push.payload).toMatchObject({
-    title: "BurrowAI",
+    title: fixtureBurrow.title,
     body: "Your answer is ready.",
     burrowId: fixtureBurrow.id,
   });
@@ -188,13 +190,12 @@ test("a finished podcast sends one generic push", async ({ page }) => {
 
   const push = await waitForPush((item) => item.payload.kind === "recap");
   expect(push.payload).toMatchObject({
-    title: "BurrowAI",
+    title: fixtureBurrow.title,
     body: "Your podcast is ready.",
     burrowId: fixtureBurrow.id,
     kind: "recap",
   });
   expect(push.payload.nodeId).toBeUndefined();
-  expect(JSON.stringify(push.payload)).not.toContain("TCP");
 
   // The notification is a traced child of the recap run.
   await expect
@@ -221,7 +222,7 @@ test("failure sends one generic push after the card is stored", async ({ page })
 
   const push = await waitForPush((item) => item.payload.kind === "failure");
   expect(push.payload).toMatchObject({
-    title: "BurrowAI",
+    title: fixtureBurrow.title,
     body: "Your answer failed. Open BurrowAI to retry.",
     burrowId: fixtureBurrow.id,
     kind: "failure",

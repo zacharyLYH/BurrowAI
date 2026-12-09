@@ -29,6 +29,24 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 type RenameBurrowHandler = (id: string, title: string) => Promise<string | null>;
 
+function CollapseIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="size-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M4 5v14" />
+      <path d="m15 6-6 6 6 6" />
+    </svg>
+  );
+}
+
 type BurrowSidebarProps = {
   burrows: Burrow[];
   selectedBurrowId: string;
@@ -48,7 +66,7 @@ export function BurrowSidebar({
   onRenameBurrow,
   onDeleteBurrow,
 }: BurrowSidebarProps) {
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile, toggleSidebar } = useSidebar();
   const [renamingBurrowId, setRenamingBurrowId] = useState<string | null>(null);
   const [renameTitleDraft, setRenameTitleDraft] = useState("");
   const [pendingDeleteBurrow, setPendingDeleteBurrow] = useState<Burrow | null>(null);
@@ -118,6 +136,21 @@ export function BurrowSidebar({
               </Button>
             </TooltipTrigger>
             <TooltipContent>New burrow</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                data-testid="sidebar-collapse"
+                aria-label="Collapse sidebar"
+                size="xs"
+                variant="ghost"
+                className="size-7 shrink-0 p-0"
+                onClick={toggleSidebar}
+              >
+                <CollapseIcon />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Collapse sidebar</TooltipContent>
           </Tooltip>
         </div>
       </SidebarHeader>

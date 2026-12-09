@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -58,6 +58,24 @@ const waitForReady = async (recapId: string) => {
   await expect.poll(() => api.recapJob(fixtureBurrow.id)).toBeNull();
 };
 
+const recapAudioPath = (recapId: string) => join(dataDir, "recaps", `${recapId}.mp3`);
+
+test("boot deletes audio whose recap row is gone and keeps live audio", async () => {
+  const recap = database.createRecap(fixtureBurrow.userId, fixtureBurrow.id)!;
+  const live = recapAudioPath(recap.id);
+  const orphan = recapAudioPath("orphan");
+  mkdirSync(join(dataDir, "recaps"), { recursive: true });
+  writeFileSync(live, "audio");
+  writeFileSync(orphan, "audio");
+  database.setRecapAudio(recap.id, live);
+
+  api.resumeRecaps();
+
+  expect(existsSync(live)).toBe(true);
+  expect(existsSync(orphan)).toBe(false);
+  expect(database.recapById(recap.id)?.audioPath).toBe(live);
+});
+
 test("boot rebuilds audio from an accepted script without calling the model", async () => {
   const recap = database.createRecap(fixtureBurrow.userId, fixtureBurrow.id)!;
   database.setRecapScript(recap.id, JSON.stringify(recapScript()));
@@ -94,5 +112,7 @@ test("boot regenerates the script when the crash left an empty draft", async () 
   const calls = await mockProviderCalls();
   expect(calls.filter((entry) => entry.system.includes("## Recap writer"))).toHaveLength(1);
   expect(calls.filter((entry) => entry.system.includes("## Recap critic"))).toHaveLength(1);
-  expect(JSON.parse(database.recapById(recap.id)!.script).turns).toHaveLength(12);
+  expect(JSON.parse(database.recapById(recap.id)!.script).turns).toHaveLength(
+    recapScript().turns.length,
+  );
 });

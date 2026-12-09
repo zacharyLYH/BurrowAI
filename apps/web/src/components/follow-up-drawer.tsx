@@ -5,6 +5,7 @@ import type { Node as BurrowNode, Preset } from "@burrowai/types";
 import { AskPresetButtons, useAskDraft } from "@/components/ask-composer";
 import { AttachmentPicker } from "@/components/attach-dialog";
 import { PredictionField } from "@/components/prediction";
+import { BorderBeam } from "@/components/ui/border-beam";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { haptics } from "@/lib/haptics";
@@ -155,11 +156,18 @@ export function FollowUpDrawer({
     >
       <div className="db-follow-up-clip">
         <motion.div
-          className="db-follow-up-panel p-2"
+          className="db-follow-up-panel relative p-2"
           initial={false}
           animate={isOpen ? { y: 0, opacity: 1 } : { y: "-100%", opacity: 0 }}
           transition={{ type: "spring", stiffness: 400, damping: 40 }}
         >
+          <BorderBeam
+            size={70}
+            duration={6}
+            borderWidth={1}
+            colorFrom="#34d399"
+            colorTo="#38bdf8"
+          />
           <Textarea
             ref={questionField}
             data-testid={`drawer-input-${cardNode.id}`}

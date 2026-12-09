@@ -631,6 +631,11 @@ export function recapAudioPaths(burrowId: string): string[] {
   );
 }
 
+// Boot sweep uses this to tell a live asset from one whose row is gone.
+export function allRecapIds(): Set<string> {
+  return new Set((db.prepare("SELECT id FROM recaps").all() as { id: string }[]).map((row) => row.id));
+}
+
 export function patchNode(
   userId: string,
   id: string,

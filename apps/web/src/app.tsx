@@ -216,13 +216,13 @@ export function App({
   const [newBurrowDialogOpen, setNewBurrowDialogOpen] = useState(false);
   const [recapBurrowId, setRecapBurrowId] = useState<string | null>(null);
   const [isModelConfigured, setIsModelConfigured] = useState<boolean>();
-  const [isSpeechConfigured, setIsSpeechConfigured] = useState(false);
+  const [isSpeechConfigured, setIsSpeechConfigured] = useState<boolean>();
   const [modelPromptDismissed, setModelPromptDismissed] = useState(false);
 
   useEffect(() => {
     void loadSettings().then((providerAvailability) => {
       setIsModelConfigured(providerAvailability?.model);
-      setIsSpeechConfigured(Boolean(providerAvailability?.tts));
+      setIsSpeechConfigured(providerAvailability?.tts);
     });
   }, []);
 
@@ -403,7 +403,7 @@ function Workspace({
   shouldPromptForModel: boolean;
   onDismissModelPrompt: () => void;
   onModelSaved: () => void;
-  hasSpeech: boolean;
+  hasSpeech?: boolean;
   onCatchUp: () => void;
   onSpeechSaved: () => void;
   initialFocusCardId: string | null;
@@ -423,8 +423,9 @@ function Workspace({
   const [catchUpStage, setCatchUpStage] = useState<CatchUpStage>("closed");
   const closeOverlay = () => setOverlay(null);
   const openSettingsOverlay = (section?: string) => setOverlay({ name: "settings", section });
-  // Catch up always invites the click; a missing voice routes to its settings.
-  const requestCatchUp = () => setCatchUpStage(hasSpeech ? "confirm" : "speech");
+  // Catch up opens its sidebar; only a confirmed missing voice detours.
+  const requestCatchUp = () =>
+    hasSpeech === false ? setCatchUpStage("speech") : onCatchUp();
   const toggleOverlay = (overlayName: OverlayName) =>
     setOverlay((current) => (current?.name === overlayName ? null : { name: overlayName }));
 
@@ -539,13 +540,7 @@ function Workspace({
 
       <CatchUpDialog
         stage={catchUpStage}
-        nodeCount={burrowState.nodes.length}
-        burrowTitle={burrowTitle}
         onClose={() => setCatchUpStage("closed")}
-        onConfirm={() => {
-          setCatchUpStage("closed");
-          onCatchUp();
-        }}
         onOpenSpeechSettings={() => {
           setCatchUpStage("closed");
           openSettingsOverlay("providers");

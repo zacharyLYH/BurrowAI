@@ -42,12 +42,38 @@ export async function signInContext(context: BrowserContext) {
   await login(context.request);
 }
 
+export async function openBurrows(page: Page) {
+  // The desktop panel is always mounted; the mobile sheet only exists while open.
+  if (!(await page.evaluate(() => window.matchMedia("(min-width: 768px)").matches))) return;
+  const sidebar = page.getByTestId("burrow-sidebar");
+  // A reload can finish before React mounts; wait for the shell first.
+  await sidebar.waitFor({ state: "attached" });
+  if ((await sidebar.getAttribute("data-state")) === "collapsed") {
+    await page.getByTestId("open-burrows").click();
+    await expect(sidebar).toHaveAttribute("data-state", "expanded");
+    // The panel slides in; wait for it to sit where clicks can land.
+    await page.waitForTimeout(250);
+  }
+}
+
+export async function closeBurrows(page: Page) {
+  const sidebar = page.getByTestId("burrow-sidebar");
+  if (!(await page.evaluate(() => window.matchMedia("(min-width: 768px)").matches))) return;
+  if ((await sidebar.getAttribute("data-state")) === "expanded") {
+    await page.getByTestId("sidebar-collapse").click();
+    await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+    await page.waitForTimeout(250);
+  }
+}
+
 export async function open(page: Page, count = baseCount) {
   await signIn(page);
   await page.goto("/app");
   await expect(page.locator(".react-flow__node")).toHaveCount(count);
   // One edge per non-root node, anchored to the card's DOM handles.
   await expect(page.locator(".react-flow__edge")).toHaveCount(count - 1);
+  // Most workspace specs need the burrow list; the default is closed.
+  await openBurrows(page);
   // Viewport restore and the first stream of fixtures settle.
   await page.waitForTimeout(300);
 }

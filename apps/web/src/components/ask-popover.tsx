@@ -3,6 +3,7 @@ import type { Preset } from "@burrowai/types";
 import { AskPresetButtons, useAskDraft } from "@/components/ask-composer";
 import { PredictionField } from "@/components/prediction";
 import { PILL_SIZE, POPOVER_WIDTH } from "@/lib/use-passage";
+import { BorderBeam } from "@/components/ui/border-beam";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -80,6 +81,7 @@ export function AskPopover({
         style={{ ...placementStyle, top: clampedTop, width: POPOVER_WIDTH }}
         className="fixed z-50 gap-0 rounded-lg p-3 shadow-lg"
       >
+        <BorderBeam size={90} duration={7} borderWidth={1} colorFrom="#34d399" colorTo="#38bdf8" />
         <p className="mb-2 line-clamp-2 text-xs text-muted-foreground">"{quotedPassage}"</p>
         <Input
           autoFocus

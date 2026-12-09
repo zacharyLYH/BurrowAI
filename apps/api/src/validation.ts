@@ -253,7 +253,12 @@ export const parseProvider = (value: unknown): { body: ProviderInput } | { error
   if (!model) return { error: "model is required" };
   if (model.length > 200) return { error: "model is too long" };
   if (apiKey.length > 4096) return { error: "apiKey is too long" };
-  const baseUrl = rawUrl.replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "");
+  // Accept a pasted endpoint URL as the base: the request builders append their
+  // own path, so keeping /chat/completions or /audio/speech would double it.
+  const baseUrl = rawUrl
+    .replace(/\/+$/, "")
+    .replace(/\/(?:chat\/completions|audio\/speech)$/, "")
+    .replace(/\/+$/, "");
   return { body: { baseUrl, model, ...(apiKey ? { apiKey } : {}) } };
 };
 

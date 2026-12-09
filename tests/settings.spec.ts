@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { clearProviders, readSettingsRow, resetDemoBurrow } from "./db.ts";
 import { ask, open, signIn, signInContext } from "./helpers.ts";
 import { MOCK_API_KEY, MOCK_PROVIDER_URL } from "./mock-provider.ts";
+import { MOCK_TTS_KEY, MOCK_TTS_URL, resetTts, ttsRequests } from "./mock-tts.ts";
 
 test.beforeEach(() => resetDemoBurrow());
 
@@ -55,6 +56,29 @@ test("adding a model through settings verifies structured output, then answers",
 
   const card = await ask(page, "What is additive increase?");
   await expect(card).toHaveAttribute("data-status", "answered", { timeout: 15_000 });
+});
+
+test("a full speech endpoint verifies every time without doubling its path", async ({
+  page,
+}) => {
+  await signIn(page);
+  await resetTts();
+  const speechEndpoint = `${MOCK_TTS_URL}/audio/speech`;
+
+  // The endpoint is pasted from the provider docs. Every save must probe
+  // /v1/audio/speech exactly once; a doubled path never reaches the provider.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const saved = await page.request.post("/api/settings/tts", {
+      data: { baseUrl: speechEndpoint, model: "kokoro", apiKey: MOCK_TTS_KEY },
+    });
+    expect(saved.status(), await saved.text()).toBe(200);
+  }
+
+  expect(await ttsRequests()).toHaveLength(3);
+  const settings = (await (await page.request.get("/api/settings")).json()) as {
+    tts: { baseUrl: string };
+  };
+  expect(settings.tts.baseUrl).toBe(MOCK_TTS_URL);
 });
 
 test("a failed provider read reports unknown, not not-registered", async ({ page }) => {

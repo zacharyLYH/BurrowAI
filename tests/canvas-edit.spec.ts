@@ -1,7 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { fixtureBurrow } from "./fixtures.ts";
 import { readNodeRow, readViewport, resetDemoBurrow } from "./db.ts";
-import { baseCount, burrowNodes, card, drag, head, open, rootId, viewportMatrix } from "./helpers.ts";
+import {
+  baseCount,
+  burrowNodes,
+  card,
+  closeBurrows,
+  drag,
+  head,
+  open,
+  rootId,
+  viewportMatrix,
+} from "./helpers.ts";
 
 test.beforeEach(() => resetDemoBurrow());
 
@@ -156,6 +166,7 @@ test("a content-sized card resizes from its measured box", async ({ page }) => {
 
 test("resizing from the top-left keeps the new anchor", async ({ page }) => {
   await open(page);
+  await closeBurrows(page);
   const root = card(page, rootId);
   const before = await root.boundingBox();
   if (!before) throw new Error("no card");

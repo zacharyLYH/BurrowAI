@@ -7,24 +7,22 @@ test.beforeEach(() => resetDemoBurrow());
 
 const startRecap = async (page: import("@playwright/test").Page) => {
   await page.getByTestId("toolbar-catch-up").click();
-  await page.getByTestId("recap-confirm-start").click();
   await expect(page.getByTestId("recaps")).toBeVisible();
+  await page.getByTestId("recap-start").click();
 };
 
-test("catch up confirms the whole burrow, then shows progress, player and transcript", async ({
+test("catch up opens the sidebar before starting, then shows progress, player and transcript", async ({
   page,
 }) => {
   await open(page);
 
-  // Catch up explains itself and waits for an explicit acknowledgment.
+  // The toolbar only opens the sidebar; starting lives in the sidebar.
   await page.getByTestId("toolbar-catch-up").click();
-  await expect(page.getByTestId("recap-confirm")).toBeVisible();
-  await expect(page.getByTestId("recap-confirm")).toContainText("whole burrow");
-  await expect(page.getByTestId("recap-confirm")).toContainText("4 cards");
-  await page.getByTestId("recap-confirm-cancel").click();
-  await expect(page.getByTestId("recaps")).toHaveCount(0);
+  await expect(page.getByTestId("recaps")).toBeVisible();
+  await expect(page.getByTestId("recap-start-card")).toContainText("whole burrow");
+  await expect(page.getByTestId("recap-progress")).toHaveCount(0);
 
-  await startRecap(page);
+  await page.getByTestId("recap-start").click();
   await expect(page.getByTestId("recap-progress")).toBeVisible();
   const player = page.getByTestId("recap-player");
   await expect(player).toBeVisible({ timeout: 30_000 });
@@ -32,7 +30,10 @@ test("catch up confirms the whole burrow, then shows progress, player and transc
 
   await page.getByTestId("recap-transcript").locator("summary").click();
   await expect(page.getByTestId("recap-transcript")).toContainText(
-    "TCP reads loss as pressure",
+    "So what is TCP actually doing when the network gets busy?",
+  );
+  await expect(page.getByTestId("recap-transcript")).toContainText(
+    "It probes for room, then backs off",
   );
   await expect(page.getByTestId("recap-error")).toHaveCount(0);
 
@@ -51,7 +52,7 @@ test("catch up confirms the whole burrow, then shows progress, player and transc
   );
 });
 
-test("catch up is always visible; it asks for speech, then confirms", async ({ page }) => {
+test("catch up asks for speech when missing, then opens the sidebar", async ({ page }) => {
   clearTts();
   await signIn(page);
   const settingsLoaded = page.waitForResponse((response) =>
@@ -82,9 +83,34 @@ test("catch up is always visible; it asks for speech, then confirms", async ({ p
   await expect(page.getByTestId("settings")).toHaveCount(0);
 
   await page.getByTestId("toolbar-catch-up").click();
-  await expect(page.getByTestId("recap-confirm")).toBeVisible();
-  await page.getByTestId("recap-confirm-start").click();
   await expect(page.getByTestId("recaps")).toBeVisible();
+  await page.getByTestId("recap-start").click();
+  await expect(page.getByTestId("recap-player")).toBeVisible({ timeout: 30_000 });
+});
+
+test("reopening catch up during a run shows progress, never starts another", async ({
+  page,
+}) => {
+  addCard("zzrecapslow");
+  await open(page, baseCount + 1);
+  let starts = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/recaps$/.test(request.url())) starts += 1;
+  });
+
+  await page.getByTestId("toolbar-catch-up").click();
+  await expect(page.getByTestId("recaps")).toBeVisible();
+  await page.getByTestId("recap-start").click();
+  await expect(page.getByTestId("recap-progress")).toBeVisible();
+
+  // Leave the sheet while the job runs, then open it from the toolbar again.
+  await page.getByTestId("close-recaps").click();
+  await expect(page.getByTestId("recaps")).toHaveCount(0);
+  await page.getByTestId("toolbar-catch-up").click();
+  await expect(page.getByTestId("recaps")).toBeVisible();
+  await expect(page.getByTestId("recap-progress")).toBeVisible();
+  expect(starts).toBe(1);
+  // Let the slow job finish so the next spec starts from a quiet server.
   await expect(page.getByTestId("recap-player")).toBeVisible({ timeout: 30_000 });
 });
 

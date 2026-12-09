@@ -8,7 +8,13 @@
 - Select 3 to 5 anchor ideas from the whole burrow. Not one turn per card.
 - At least two real connections across branches: shared mechanism, tension, contradiction, analogy or dependency.
 - Use the listener's own path when available: prediction, gap, branch choice, follow-up.
-- Cold open. No "welcome back to the podcast", no housekeeping, no outro thanks.
+- Cold open on Mira's question. No "welcome back to the podcast", no housekeeping, no outro thanks.
 - End by sending the listener back to one specific card.
-- 2 to 3 sentences per turn. Alternate speakers in spirit; no long monologues.
+- Question and answer, never two narrators. Mira asks. Theo answers. Every Mira turn is a question; every Theo turn answers the question Mira just asked.
+- Theo answers high level first: the plain sentence comes before the mechanism, the example or the number.
+- Mira asks the simple version, in one sentence, and names the subject instead of saying "that" or "this". She never explains and never adds a fact.
+- Mira's questions are naive, not ignorant: she asks for the plain version of a real idea from the burrow, never "what is a packet" from zero.
+- Theo never asks a question, and never answers a question he asked himself.
+- A follow-up is optional. At most one drill-down per answer; otherwise Mira moves to the next idea. Do not turn every answer into a two-step interview.
+- Mira usually speaks one sentence. Theo usually speaks two or three. Never let either host monologue.
 - No stage directions, fake laughter, crosstalk or overlapping speech.

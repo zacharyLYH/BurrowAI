@@ -183,25 +183,25 @@ test("metadata, sitemap, robots and production assets are published", async ({ p
   }
 });
 
-test("the mobile frame wears iPhone chrome", async ({ page }) => {
+test("the walkthrough frames wear Safari and iPhone chrome", async ({ page }) => {
   await page.goto("/");
 
-  const frame = page.getByTestId("walkthrough-mobile");
-  const video = page.getByTestId("walkthrough-mobile-video");
-  const status = page.getByTestId("walkthrough-mobile-status");
-  const island = page.getByTestId("walkthrough-mobile-island");
-  const home = page.getByTestId("walkthrough-mobile-home");
+  const desktop = page.getByTestId("walkthrough-desktop");
+  const desktopVideo = page.getByTestId("walkthrough-desktop-video");
+  const phone = page.getByTestId("walkthrough-mobile");
+  const phoneVideo = page.getByTestId("walkthrough-mobile-video");
 
-  await expect(frame).toBeVisible();
-  await expect(video).toBeVisible();
-  await expect(status).toContainText("9:41");
-  await expect(island).toBeVisible();
-  await expect(home).toBeVisible();
+  await expect(desktop).toBeVisible();
+  await expect(phone).toBeVisible();
+  await expect(desktopVideo).toBeVisible();
+  await expect(phoneVideo).toBeVisible();
+  await expect(desktop.locator('svg[viewBox="0 0 1203 753"]')).toHaveCount(1);
+  await expect(phone.locator('svg[viewBox="0 0 433 882"]')).toHaveCount(1);
 
-  const frameBox = await frame.boundingBox();
-  const videoBox = await video.boundingBox();
-  if (!frameBox || !videoBox) throw new Error("missing frame");
-  expect(videoBox.x).toBeGreaterThanOrEqual(frameBox.x - 1);
-  expect(videoBox.y).toBeGreaterThanOrEqual(frameBox.y - 1);
-  expect(videoBox.width).toBeLessThanOrEqual(frameBox.width + 1);
+  const phoneBox = await phone.boundingBox();
+  const videoBox = await phoneVideo.boundingBox();
+  if (!phoneBox || !videoBox) throw new Error("missing frame");
+  expect(videoBox.x).toBeGreaterThanOrEqual(phoneBox.x - 1);
+  expect(videoBox.y).toBeGreaterThanOrEqual(phoneBox.y - 1);
+  expect(videoBox.width).toBeLessThanOrEqual(phoneBox.width + 1);
 });

@@ -2,12 +2,24 @@ import { expect, test } from "@playwright/test";
 import { fixtureNodes } from "./fixtures.ts";
 import { CARD_WIDTH } from "@burrowai/types";
 import { readNodeRow, readViewport, resetDemoBurrow } from "./db.ts";
-import { ask, card, drag, head, open, rootId, signInContext, viewportMatrix } from "./helpers.ts";
+import {
+  ask,
+  card,
+  closeBurrows,
+  drag,
+  head,
+  open,
+  rootId,
+  signInContext,
+  viewportMatrix,
+} from "./helpers.ts";
 
 test.beforeEach(() => resetDemoBurrow());
 
 test("a drag writes flow coordinates that stay put across reloads", async ({ page }) => {
   await open(page);
+  // Compare boxes with the same sidebar state before and after reload.
+  await closeBurrows(page);
   const before = await card(page, rootId).boundingBox();
   if (!before) throw new Error("no card");
 

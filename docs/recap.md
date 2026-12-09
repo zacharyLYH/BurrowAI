@@ -16,8 +16,10 @@ recap.
 
 - **Recap** — the generated audio artifact and its stored script.
 - **Host** — one of two fixed scripted personas:
-  - **Mira** — female, curious. Asks what the listener would ask, connects ideas.
-  - **Theo** — male, grounded. Gives the example, corrects the misconception.
+  - **Mira** — female, the listener's stand-in. Asks the simple, blunt version of
+    the question; never explains or adds a fact.
+  - **Theo** — male, knows the burrow. Answers high level first, then the
+    example or detail. Never asks a question.
 - **Turn** — one spoken utterance by one host.
 - **Writer** — agent that drafts and revises the dialogue.
 - **Critic** — separate agent, fresh context each round, that reviews the script.
@@ -25,10 +27,11 @@ recap.
 
 ## Product flow
 
-1. In a burrow, the user picks **Catch up** in the toolbar. Plain language
-   explains that the whole burrow becomes a podcast, and generation waits for
-   an explicit confirmation. With no Speech provider, the same prompt offers a
-   shortcut into Settings → Providers → Speech.
+1. In a burrow, the user picks **Catch up** in the toolbar. That opens the
+   recap sidebar, where plain language explains the whole-burrow podcast and a
+   **Start catch up** button begins the next generation. With no Speech
+   provider, the toolbar opens a prompt with a shortcut into Settings →
+   Providers → Speech instead.
 2. The API snapshots the burrow and starts a background recap job.
 3. Writer drafts the dialogue.
 4. Critic reviews in a fresh context and returns issues.
@@ -163,7 +166,8 @@ whole script.
 
 - **Blocker** — unsupported claim, invented fact, unsafe content.
 - **Major** — fails the job: summary instead of synthesis, wrong persona,
-  visual reference, over budget, no takeaway.
+  visual reference, over budget, no takeaway, or two narrators instead of a
+  question-and-answer conversation.
 - **Minor** — style nit, repetition, one awkward line.
 
 Pass when there are no blockers and no majors. Minors may ship.
@@ -190,9 +194,22 @@ Shared by writer and critic in `recap-rules.md`, so they cannot drift.
   contradiction, analogy, or dependency.
 - Use the user's own path when available: prediction, gap, branch choice,
   follow-up.
-- Cold open, no “welcome back to the podcast”, no housekeeping, no outro thanks.
+- Cold open on Mira's question. No “welcome back to the podcast”, no housekeeping,
+  no outro thanks.
 - End by sending the listener back to one specific card.
-- 2–3 sentences per turn. Alternate speakers in spirit; no long monologues.
+- Question and answer, never two narrators. Mira asks. Theo answers. Every Mira
+  turn is a question; every Theo turn answers the question Mira just asked.
+- Theo answers high level first: the plain sentence comes before the mechanism,
+  the example or the number.
+- Mira asks the simple version, in one sentence, and names the subject instead of
+  saying “that” or “this”. She never explains and never adds a fact.
+- Mira's questions are naive, not ignorant: she asks for the plain version of a
+  real idea from the burrow, never “what is a packet” from zero.
+- Theo never asks a question, and never answers a question he asked himself.
+- A follow-up is optional. At most one drill-down per answer; otherwise Mira
+  moves to the next idea. Not every answer becomes a two-step interview.
+- Mira usually speaks one sentence. Theo usually speaks two or three. Never let
+  either host monologue.
 - No stage directions, fake laughter, crosstalk, or overlapping speech.
 
 ## Orchestration
@@ -243,7 +260,9 @@ restart, in-memory jobs die and boot recovery reads the durable rows: an empty
 script starts the writer/critic again, an accepted script only rebuilds the
 audio. Boot keeps the newest incomplete row per burrow (one job per burrow),
 deletes superseded empty drafts, leaves older accepted scripts visible, skips
-failed rows, and sweeps temp files. Recovery never reads traces.
+failed rows, and sweeps temp files and any MP3 whose recap row is gone. An
+incomplete row is resumable; an asset without a row is unreachable and deleted.
+Recovery never reads traces.
 
 The client polls or follows the existing progress stream for the in-memory job
 state. The database is not the progress journal; traces are.
@@ -262,9 +281,10 @@ Content-Type: application/json
 
 - One request per turn. Voice from `speaker`: `mira → af_heart`,
   `theo → am_michael`.
-- Non-streaming: wait for the complete WAV per turn. A turn is 2–3 sentences, so
-  the clip is short and the local model returns it quickly. Streaming buys
-  nothing here and complicates assembly, retries and gap insertion.
+- Non-streaming: wait for the complete WAV per turn. A turn is one question or a
+  two-to-three sentence answer, so the clip is short and the local model returns
+  it quickly. Streaming buys nothing here and complicates assembly, retries and
+  gap insertion.
 - State `stream: false` explicitly; do not rely on the runtime default.
 - `response_format: "wav"` for lossless turn-level assembly.
 - 30 s timeout per turn, 2 retries, sequential.
@@ -391,10 +411,10 @@ never public. One active generation per burrow; many recaps may exist at rest.
 ## UI
 
 - **Catch up** sits front and center in the toolbar, not on the canvas as a
-  node, and is always visible. Its prompt explains the whole-burrow podcast in
-  plain words and requires an explicit Generate acknowledgement. Missing
-  speech routes the user into Settings; live progress shows a skeleton of the
-  script being written.
+  node, and is always visible. It opens the recap sidebar; starting and
+  regenerating both live there, next to earlier recaps and live progress.
+  Missing speech routes the user into Settings; live progress shows a skeleton
+  of the script being written.
 - Every generation is contained in a card. The player holds the newest, and
   earlier audio lives in an **Earlier recaps** list where each row can be
   replayed or deleted (destructive); the transcript follows in its own card.
@@ -469,11 +489,13 @@ Integration:
 - mock TTS returns known WAVs; assert turn count, gaps, final duration;
 - one failed TTS turn retries without re-synthesizing the rest;
 - two generations create two rows and two MP3s, neither overwritten;
-- deleted burrow cleans up every recap audio file.
+- deleted burrow cleans up every recap audio file;
+- boot sweep deletes an MP3 whose recap row is gone and keeps one whose row
+  remains.
 
 Playwright:
 
-- Catch up → progress → player → transcript;
+- Catch up → sidebar → start → progress → player → transcript;
 - generate again → second recap appears in the list;
 - failure state with retry.
 

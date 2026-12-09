@@ -150,8 +150,8 @@ test("timed out card explains itself", async ({ page }) => {
 test("recaps sheet", async ({ page }) => {
   await open(page);
   await page.getByTestId("toolbar-catch-up").click();
-  await page.getByTestId("recap-confirm-start").click();
   await expect(page.getByTestId("recaps")).toBeVisible();
+  await page.getByTestId("recap-start").click();
   await expect(page.getByTestId("recap-player")).toBeVisible({ timeout: 30_000 });
 
   // A second generation fills the earlier list; the player holds the latest.
@@ -170,7 +170,8 @@ test("recap failure explains itself", async ({ page }) => {
   addCard("zzrecapblock");
   await open(page, baseCount + 1);
   await page.getByTestId("toolbar-catch-up").click();
-  await page.getByTestId("recap-confirm-start").click();
+  await expect(page.getByTestId("recaps")).toBeVisible();
+  await page.getByTestId("recap-start").click();
   await expect(page.getByTestId("recap-error")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("recap-error")).toContainText("Recap failed review");
   await expect(page.getByTestId("recap-retry")).toBeVisible();
@@ -178,11 +179,12 @@ test("recap failure explains itself", async ({ page }) => {
   await shot(page, "recap-failure.png");
 });
 
-test("catch up confirmation", async ({ page }) => {
+test("catch up opens its sidebar", async ({ page }) => {
   await open(page);
   await page.getByTestId("toolbar-catch-up").click();
-  await expect(page.getByTestId("recap-confirm")).toBeVisible();
-  await shot(page, "recap-confirm.png");
+  await expect(page.getByTestId("recaps")).toBeVisible();
+  await expect(page.getByTestId("recap-start-card")).toBeVisible();
+  await shot(page, "catch-up-sidebar.png");
 });
 
 test("catch up with no speech provider", async ({ page }) => {
@@ -197,7 +199,8 @@ test("catch up while generating", async ({ page }) => {
   addCard("zzrecapslow");
   await open(page, baseCount + 1);
   await page.getByTestId("toolbar-catch-up").click();
-  await page.getByTestId("recap-confirm-start").click();
+  await expect(page.getByTestId("recaps")).toBeVisible();
+  await page.getByTestId("recap-start").click();
   await expect(page.getByTestId("recap-progress")).toBeVisible();
   await page.waitForTimeout(300);
   await shot(page, "recap-generating.png");
@@ -218,7 +221,7 @@ test("burrows sidebar expanded", async ({ page }) => {
 
 test("burrows sidebar collapsed", async ({ page }) => {
   await open(page);
-  await page.getByTestId("open-burrows").click();
+  await page.getByTestId("sidebar-collapse").click();
   await expect(page.getByTestId("burrow-sidebar")).toHaveAttribute("data-state", "collapsed");
   await expect(page.getByTestId(`prompt-${rootId}`)).toBeVisible();
   await shot(page, "burrows-collapsed.png");
@@ -528,8 +531,8 @@ test.describe("mobile", () => {
   test("recaps sheet", async ({ page }) => {
     await open(page);
     await page.getByTestId("toolbar-catch-up").tap();
-    await page.getByTestId("recap-confirm-start").tap();
     await expect(page.getByTestId("recaps")).toBeVisible();
+    await page.getByTestId("recap-start").tap();
     await expect(page.getByTestId("recap-player")).toBeVisible({ timeout: 30_000 });
     await page.getByTestId("recap-transcript").locator("summary").tap();
     await page.waitForTimeout(300);
@@ -540,7 +543,8 @@ test.describe("mobile", () => {
     addCard("zzrecapblock");
     await open(page, baseCount + 1);
     await page.getByTestId("toolbar-catch-up").tap();
-    await page.getByTestId("recap-confirm-start").tap();
+    await expect(page.getByTestId("recaps")).toBeVisible();
+    await page.getByTestId("recap-start").tap();
     await expect(page.getByTestId("recap-error")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("recap-error")).toContainText("Recap failed review");
     await expect(page.getByTestId("recap-retry")).toBeVisible();
