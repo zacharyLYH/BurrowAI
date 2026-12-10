@@ -159,6 +159,25 @@ export function clearTts() {
   }
 }
 
+// Removes the marker card that makes the mock provider fail, so a retry can
+// succeed after the first attempt was meant to fail.
+export function removeCardsWithMarkdown(
+  markdown: string,
+  burrowId = fixtureBurrow.id,
+) {
+  const db = new DatabaseSync(TEST_DB_PATH);
+  db.exec("PRAGMA busy_timeout = 5000");
+  db.exec("PRAGMA foreign_keys = ON");
+  try {
+    db.prepare("DELETE FROM nodes WHERE burrow_id = ? AND markdown = ?").run(
+      burrowId,
+      markdown,
+    );
+  } finally {
+    db.close();
+  }
+}
+
 // Matches the API's DATA_DIR layout (db at the root, audio beside it).
 export const recapAudioPath = (recapId: string) =>
   join(dirname(TEST_DB_PATH), "recaps", `${recapId}.mp3`);

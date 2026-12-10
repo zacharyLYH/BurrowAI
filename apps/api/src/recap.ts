@@ -2,9 +2,11 @@ import type { Node, RecapJob, RecapJobState, RecapScript } from "@burrowai/types
 import { assembleRecap, removeRecapAudio, sweepRecapFiles, synthesizeTurn } from "./audio.ts";
 import {
   allRecapIds,
+  clearRecapError,
   createRecap,
   deleteRecapRow,
   getBurrow,
+  getRecap,
   incompleteRecaps,
   readProviderConfigs,
   readTtsConfig,
@@ -43,6 +45,7 @@ type Job = {
   email: string;
   state: RecapJobState;
   detail: string;
+  trigger: "recap" | "retry";
   abort: AbortController;
   // Present on boot: the accepted script is reused, so only audio is rebuilt.
   resumeScript?: string;
@@ -230,13 +233,13 @@ async function produce(job: Job, runTrace: Trace): Promise<void> {
   if (!recapById(recapId)) throw new Error("Burrow deleted");
   // Boundary two: a non-null path means playable, never a half file.
   setRecapAudio(recapId, audioPath);
-  void notify("recap", userId, burrowId).catch(() => undefined);
+  void notify("recap", userId, burrowId, { recapId }).catch(() => undefined);
 }
 
 function launch(job: Job) {
   jobs.set(job.burrowId, job);
   void trace.run(
-    { name: "recap", trigger: "recap", email: job.email, burrowId: job.burrowId },
+    { name: "recap", trigger: job.trigger, email: job.email, burrowId: job.burrowId },
     async (runTrace) => {
       // Link the row before any model call, so a failure still points at it.
       runTrace.set({ recap: job.recapId, ...(job.resumeScript ? { resumed: true } : {}) });
@@ -260,6 +263,11 @@ function launch(job: Job) {
           // Keep the row, even an empty draft: "no row" means never asked, so a
           // failed attempt must stay visible with its reason after a restart.
           setRecapError(job.recapId, reason);
+          // A failure is terminal for a background job, so it gets the same
+          // best-effort push as a finished podcast. Cancels stay silent.
+          void notify("recap-failure", job.userId, job.burrowId, {
+            recapId: job.recapId,
+          }).catch(() => undefined);
           runTrace.fail(error);
         }
       }
@@ -285,7 +293,48 @@ export function startRecap(userId: string, email: string, burrowId: string): Sta
     email,
     state: "drafting",
     detail: "Writing the script",
+    trigger: "recap",
     abort: new AbortController(),
+  };
+  launch(job);
+  return { job };
+}
+
+// Retry reuses the failed row instead of adding another one, so the sheet's
+// single entry moves from "failed" to live progress and back to ready. An
+// accepted script only rebuilds audio; an empty draft runs the model again.
+export function retryRecap(
+  userId: string,
+  email: string,
+  burrowId: string,
+  recapId: string,
+): StartedRecap {
+  const view = getBurrow(userId, burrowId);
+  if (!view) return { error: "burrow not found", status: 404 };
+  const stored = getRecap(userId, burrowId, recapId);
+  if (!stored) return { error: "recap not found", status: 404 };
+  if (stored.audioPath) return { error: "This recap is already ready.", status: 409 };
+  if (!stored.error) return { error: "This recap has not failed.", status: 409 };
+  const running = jobs.get(burrowId);
+  if (running && running.state !== "failed") {
+    return { error: "A recap is already generating.", status: 409 };
+  }
+  // A scripted failure only needs speech, even if the burrow shrank since.
+  if (!stored.script && view.nodes.length < 2) {
+    return { error: "Not enough burrow to recap.", status: 400 };
+  }
+
+  clearRecapError(recapId);
+  const job: Job = {
+    recapId,
+    burrowId,
+    userId,
+    email,
+    state: stored.script ? "synthesizing" : "drafting",
+    detail: stored.script ? "Resuming the audio" : "Writing the script",
+    trigger: "retry",
+    abort: new AbortController(),
+    ...(stored.script ? { resumeScript: stored.script } : {}),
   };
   launch(job);
   return { job };
@@ -316,6 +365,7 @@ export function resumeRecaps() {
       email: recap.email,
       state: recap.script ? "synthesizing" : "drafting",
       detail: recap.script ? "Resuming the audio" : "Writing the script",
+      trigger: "recap",
       abort: new AbortController(),
       ...(recap.script ? { resumeScript: recap.script } : {}),
     });

@@ -231,7 +231,7 @@ async function executeAnswerRun(run: Run, node: Node) {
   const sendTerminalNotice = (kind: "completion" | "failure") => {
     if (noticeSent) return;
     noticeSent = true;
-    void notify(kind, run.userId, node.burrowId, node.id).catch(() => undefined);
+    void notify(kind, run.userId, node.burrowId, { nodeId: node.id }).catch(() => undefined);
   };
 
   try {

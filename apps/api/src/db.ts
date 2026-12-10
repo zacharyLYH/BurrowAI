@@ -595,6 +595,12 @@ export function setRecapError(id: string, error: string) {
   db.prepare("UPDATE recaps SET error = ? WHERE id = ?").run(error, id);
 }
 
+// Retry reuses the failed row: clearing the error makes it incomplete again, so
+// a crash during the retry is picked up by boot recovery instead of staying failed.
+export function clearRecapError(id: string) {
+  db.prepare("UPDATE recaps SET error = '' WHERE id = ?").run(id);
+}
+
 export function deleteRecap(userId: string, burrowId: string, recapId: string) {
   const recap = getRecap(userId, burrowId, recapId);
   if (!recap) return null;

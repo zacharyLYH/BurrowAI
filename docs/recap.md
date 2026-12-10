@@ -377,9 +377,11 @@ Insert the row when the user asks. If the job fails before the script is
 accepted, keep the row and write `error`; there is no draft to publish, but the
 attempt stays visible. If it fails after the script is accepted, keep the row
 with `audio_path IS NULL` and `error` so the reason is visible and a TTS-only
-retry remains possible. A cancelled attempt with no accepted script still
-deletes its row. If the process dies mid-job, boot resumes only rows with an
-empty `error`.
+retry remains possible. A retry reuses that row: it clears `error` and runs the
+same job again, so the sheet's one entry moves from failed back through progress
+to ready. A cancelled attempt with no accepted script still deletes its row. If
+the process dies mid-job, boot resumes only rows with an empty `error`; a retry
+cleared its error before launching, so it is resumable too.
 
 Derived state per row:
 
@@ -399,6 +401,8 @@ silently overwrite an existing recap.
 ## API
 
 - `POST /api/burrows/:id/recaps` — create a new recap. Returns `202`.
+- `POST /api/burrows/:id/recaps/:recapId/retry` — reuse a failed recap row and
+  run it again. Returns `202`; `409` when the row is ready or a job is live.
 - `GET /api/burrows/:id/recaps` — list, newest first, with derived state and live
   job state when one exists.
 - `GET /api/burrows/:id/recaps/:recapId` — one recap and its script.
@@ -418,6 +422,7 @@ never public. One active generation per burrow; many recaps may exist at rest.
 - Every generation is contained in a card. The player holds the newest, and
   earlier audio lives in an **Earlier recaps** list where each row can be
   replayed or deleted (destructive); the transcript follows in its own card.
+  Retrying a failure reuses its card instead of adding another entry.
 - The Speech provider lives in the Settings sidebar beside the language model
   and web search; users type its endpoint, model and key there. Any
   OpenAI-compatible speech endpoint and model name works (default `kokoro`).
@@ -447,8 +452,13 @@ script was, and exactly what the critic objected to. The script itself stays in
 the recap row.
 
 Completion sends one generic push through `push.notify` with `kind: "recap"`
-and the burrow id (no title, question or script content). The trace stores the
-push outcome as a child span. Failures do not push.
+and the burrow id (no title, question or script content). A terminal failure
+sends `kind: "recap-failure"` with the same generic shape, so a background job
+that dies never leaves the user waiting for audio. Both carry `recapId`, which
+scopes the notification tag to that recap and is the deep link back to it:
+clicking the notification opens the Recaps sheet with the recap selected. The
+trace stores the push outcome as a child span. User-initiated cancels and
+deletes push nothing.
 
 ## Limits and failure handling
 
@@ -486,6 +496,10 @@ Integration:
   provider attempts and repair attempts under the right agent;
 - a major that never clears shows three alternating rounds and an error root;
 - a finished recap sends one generic `kind: "recap"` push, traced on the run;
+- a failed recap sends one generic `kind: "recap-failure"` push with its
+  `recapId`, traced on the run, and a retry reuses the same row;
+- a recap notification link opens the sheet with that recap selected;
+- a retry that succeeds turns the same failed row into a ready recap;
 - mock TTS returns known WAVs; assert turn count, gaps, final duration;
 - one failed TTS turn retries without re-synthesizing the rest;
 - two generations create two rows and two MP3s, neither overwritten;

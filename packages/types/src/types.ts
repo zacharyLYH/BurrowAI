@@ -96,8 +96,9 @@ export type PushPayload = {
   body: string;
   burrowId?: string;
   nodeId?: string;
+  recapId?: string;
   testId?: string;
-  kind?: "completion" | "failure" | "recap";
+  kind?: "completion" | "failure" | "recap" | "recap-failure";
 };
 
 export type RecapSpeaker = "mira" | "theo";

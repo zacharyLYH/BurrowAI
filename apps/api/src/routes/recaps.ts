@@ -5,7 +5,7 @@ import type { Recap, RecapDetail, RecapScript, RecapState } from "@burrowai/type
 import type { AuthEnv } from "../auth.ts";
 import { removeRecapAudio } from "../audio.ts";
 import { deleteRecap, getRecap, listRecaps, type StoredRecap } from "../db.ts";
-import { cancelRecap, jobView, recapJob, startRecap } from "../recap.ts";
+import { cancelRecap, jobView, recapJob, retryRecap, startRecap } from "../recap.ts";
 
 export const recapRoutes = new Hono<AuthEnv>();
 
@@ -59,6 +59,21 @@ recapRoutes.post("/:id/recaps", (c) => {
   if ("error" in started) return c.json({ error: started.error }, started.status);
   const stored = getRecap(userId, started.job.burrowId, started.job.recapId);
   if (!stored) return c.json({ error: "burrow not found" }, 404);
+  return c.json({ recap: recapView(stored), job: jobView(started.job) }, 202);
+});
+
+// Retry keeps the failed row and moves it back through the same job states.
+recapRoutes.post("/:id/recaps/:recapId/retry", (c) => {
+  const userId = c.get("userId");
+  const started = retryRecap(
+    userId,
+    c.get("email"),
+    c.req.param("id"),
+    c.req.param("recapId"),
+  );
+  if ("error" in started) return c.json({ error: started.error }, started.status);
+  const stored = getRecap(userId, started.job.burrowId, started.job.recapId);
+  if (!stored) return c.json({ error: "recap not found" }, 404);
   return c.json({ recap: recapView(stored), job: jobView(started.job) }, 202);
 });
 

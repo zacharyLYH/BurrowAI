@@ -51,6 +51,36 @@ export function useRecaps(burrowId: string) {
     }
   }, [burrowId, load]);
 
+  const retry = useCallback(
+    async (recapId: string) => {
+      setError("");
+      try {
+        const retried = await apiJson(
+          `/burrows/${burrowId}/recaps/${recapId}/retry`,
+          "POST",
+        );
+        const payload = (await retried.json().catch(() => ({}))) as {
+          job?: RecapJob;
+          error?: string;
+        };
+        if (!retried.ok) {
+          // A job already running for this row is the truth, not a failure.
+          if (retried.status === 409 && payload.error === "A recap is already generating.") {
+            void load();
+            return;
+          }
+          setError(payload.error ?? "Could not retry the recap.");
+          return;
+        }
+        if (payload.job) setJob(payload.job);
+        void load();
+      } catch {
+        setError("Could not reach the server.");
+      }
+    },
+    [burrowId, load],
+  );
+
   const remove = useCallback(
     async (recapId: string) => {
       try {
@@ -74,5 +104,5 @@ export function useRecaps(burrowId: string) {
     return () => window.clearInterval(poll);
   }, [load]);
 
-  return { recaps, job, error, loadError, create, remove };
+  return { recaps, job, error, loadError, create, retry, remove };
 }

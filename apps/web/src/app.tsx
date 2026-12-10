@@ -287,11 +287,16 @@ export function App({
     retitle: retitleBurrow,
     remove: deleteBurrow,
   } = useBurrows();
-  // A completion notification links its burrow and card; the link is spent
-  // once that burrow has opened, so later visits keep their own camera.
+  // A completion notification links its burrow and card; a recap notification
+  // links its recap row. The card link is spent once that burrow has opened, so
+  // later visits keep their own camera.
   const [deepLinkTarget, setDeepLinkTarget] = useState(() => {
     const query = new URLSearchParams(window.location.search);
-    return { burrowId: query.get("burrow"), nodeId: query.get("node") };
+    return {
+      burrowId: query.get("burrow"),
+      nodeId: query.get("node"),
+      recapId: query.get("recap"),
+    };
   });
   const [selectedBurrowId, setSelectedBurrowId] = useState(
     () => deepLinkTarget.burrowId ?? recallBurrow(session.user.id),
@@ -300,7 +305,9 @@ export function App({
     null,
   );
   const [newBurrowDialogOpen, setNewBurrowDialogOpen] = useState(false);
-  const [recapBurrowId, setRecapBurrowId] = useState<string | null>(null);
+  const [recapBurrowId, setRecapBurrowId] = useState<string | null>(() =>
+    deepLinkTarget.recapId ? deepLinkTarget.burrowId : null,
+  );
   const [isModelConfigured, setIsModelConfigured] = useState<boolean>();
   const [isSpeechConfigured, setIsSpeechConfigured] = useState<boolean>();
   const [modelPromptDismissed, setModelPromptDismissed] = useState(false);
@@ -327,7 +334,7 @@ export function App({
   // stored camera owns the view.
   useEffect(() => {
     if (deepLinkTarget.burrowId !== selectedBurrow?.id) return;
-    setDeepLinkTarget({ burrowId: null, nodeId: null });
+    setDeepLinkTarget({ burrowId: null, nodeId: null, recapId: null });
   }, [deepLinkTarget.burrowId, selectedBurrow?.id]);
 
   const selectBurrow = useCallback(
@@ -434,6 +441,7 @@ export function App({
           <RecapSheet
             key={recapBurrowId}
             burrowId={recapBurrowId}
+            initialRecapId={deepLinkTarget.recapId ?? undefined}
             onClose={() => setRecapBurrowId(null)}
           />
         )}

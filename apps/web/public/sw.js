@@ -51,15 +51,19 @@ self.addEventListener("push", (event) => {
   } catch {
     // A malformed push still gets the generic notification.
   }
-  const url = data.burrowId
-    ? `/app?burrow=${encodeURIComponent(data.burrowId)}&node=${encodeURIComponent(data.nodeId ?? "")}`
-    : "/app";
+  // A notification link carries only what the user needs to land on: the card
+  // for an answer, the recap row for a podcast.
+  const target = new URLSearchParams();
+  if (data.burrowId) target.set("burrow", data.burrowId);
+  if (data.nodeId) target.set("node", data.nodeId);
+  if (data.recapId) target.set("recap", data.recapId);
+  const url = target.size ? `/app?${target.toString()}` : "/app";
 
   event.waitUntil(
     (async () => {
       await self.registration.showNotification(data.title ?? "BurrowAI", {
         body: data.body ?? "Your answer is ready.",
-        tag: data.testId ?? data.nodeId ?? "burrowai",
+        tag: data.testId ?? data.recapId ?? data.nodeId ?? "burrowai",
         data: { url, testId: data.testId },
         icon: "/icon-192.png",
         badge: "/icon-192.png",

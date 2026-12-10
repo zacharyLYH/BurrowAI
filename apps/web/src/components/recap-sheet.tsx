@@ -207,13 +207,15 @@ function EarlierRecaps({
 
 export function RecapSheet({
   burrowId,
+  initialRecapId,
   onClose,
 }: {
   burrowId: string;
+  initialRecapId?: string;
   onClose: () => void;
 }) {
-  const { recaps, job, error, loadError, create, remove } = useRecaps(burrowId);
-  const [selectedId, setSelectedId] = useState("");
+  const { recaps, job, error, loadError, create, retry, remove } = useRecaps(burrowId);
+  const [selectedId, setSelectedId] = useState(initialRecapId ?? "");
   const [script, setScript] = useState<RecapScript | null>(null);
 
   const selected = recaps.find((recap) => recap.id === selectedId) ?? recaps[0] ?? null;
@@ -226,11 +228,18 @@ export function RecapSheet({
     selected !== null && selected.state !== "failed" && !(liveJobIsSelected && !script);
   const earlier = recaps.filter((recap) => recap.id !== selected?.id);
   // A failed job carries the live reason; a reload reads the stored one instead.
+  // While a live job owns this row, the stored error is stale and stays hidden.
   const shownError =
     (job?.state === "failed" && job.recapId === selected?.id ? job.detail : "") ||
     error ||
-    selected?.error ||
+    (hasLiveJob && job.recapId === selected?.id ? "" : selected?.error) ||
     "";
+  const failedRecapId =
+    job?.state === "failed" && job.recapId === selected?.id
+      ? job.recapId
+      : selected?.state === "failed"
+        ? selected.id
+        : null;
 
   // The list carries state only; the transcript comes from the row itself.
   useEffect(() => {
@@ -306,15 +315,17 @@ export function RecapSheet({
             >
               <p className="font-medium">Couldn’t make this recap</p>
               <p className="mt-1 break-words">{shownError}</p>
-              <Button
-                data-testid="recap-retry"
-                size="xs"
-                variant="outline"
-                className="mt-2"
-                onClick={() => void create()}
-              >
-                Try again
-              </Button>
+              {!hasLiveJob && (
+                <Button
+                  data-testid="recap-retry"
+                  size="xs"
+                  variant="outline"
+                  className="mt-2"
+                  onClick={() => void (failedRecapId ? retry(failedRecapId) : create())}
+                >
+                  Try again
+                </Button>
+              )}
             </div>
           )}
 

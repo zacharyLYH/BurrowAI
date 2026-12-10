@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { addCard, clearTts, resetDemoBurrow } from "./db.ts";
+import { addCard, clearTts, removeCardsWithMarkdown, resetDemoBurrow } from "./db.ts";
+import { fixtureBurrow } from "./fixtures.ts";
 import { baseCount, open, signIn } from "./helpers.ts";
 import { MOCK_TTS_KEY, MOCK_TTS_URL } from "./mock-tts.ts";
 
@@ -143,14 +144,52 @@ test("a failed recap shows its error and can be retried", async ({ page }) => {
 
   await expect(page.getByTestId("recap-error")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("recap-error")).toContainText("Recap failed review");
+  const list = async () =>
+    (await (
+      await page.request.get(`/api/burrows/${fixtureBurrow.id}/recaps`)
+    ).json()) as { recaps: { id: string; state: string }[] };
+  const failed = await list();
+  expect(failed.recaps).toHaveLength(1);
 
   const retried = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
-      /\/recaps$/.test(response.url()) &&
+      /\/recaps\/[^/]+\/retry$/.test(response.url()) &&
       response.status() === 202,
   );
   await page.getByTestId("recap-retry").click();
   await retried;
   await expect(page.getByTestId("recap-error")).toBeVisible({ timeout: 30_000 });
+
+  // A retry is the same row, not another entry beside the old failure.
+  const again = await list();
+  expect(again.recaps).toHaveLength(1);
+  expect(again.recaps[0].id).toBe(failed.recaps[0].id);
+  await expect(page.locator('[data-testid^="recap-row-"]')).toHaveCount(0);
+});
+
+test("retrying in place turns the failed card into the player", async ({ page }) => {
+  addCard("zzrecapblock");
+  await open(page, baseCount + 1);
+  await startRecap(page);
+
+  await expect(page.getByTestId("recap-error")).toBeVisible({ timeout: 30_000 });
+  const list = async () =>
+    (await (
+      await page.request.get(`/api/burrows/${fixtureBurrow.id}/recaps`)
+    ).json()) as { recaps: { id: string; state: string }[] };
+  const failed = await list();
+  expect(failed.recaps).toHaveLength(1);
+
+  // Remove the card that made the first attempt fail; retry re-reads the burrow.
+  removeCardsWithMarkdown("zzrecapblock");
+  await page.getByTestId("recap-retry").click();
+  await expect(page.getByTestId("recap-progress")).toBeVisible();
+  await expect(page.getByTestId("recap-player")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("recap-error")).toHaveCount(0);
+  await expect(page.locator('[data-testid^="recap-row-"]')).toHaveCount(0);
+
+  const ready = await list();
+  expect(ready.recaps).toHaveLength(1);
+  expect(ready.recaps[0]).toMatchObject({ id: failed.recaps[0].id, state: "ready" });
 });

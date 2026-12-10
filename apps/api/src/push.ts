@@ -62,19 +62,21 @@ const MESSAGE = {
   completion: "Your answer is ready.",
   failure: "Your answer failed. Open BurrowAI to retry.",
   recap: "Your podcast is ready.",
+  "recap-failure": "Your podcast failed. Open BurrowAI to retry.",
 } as const;
 
 export const notify = (
   kind: keyof typeof MESSAGE,
   userId: string,
   burrowId: string,
-  nodeId?: string,
+  target: { nodeId?: string; recapId?: string } = {},
 ) =>
   sendPush(userId, {
     // The title names the burrow, so several running burrows stay distinguishable.
     title: getBurrow(userId, burrowId)?.burrow.title || "BurrowAI",
     body: MESSAGE[kind],
     burrowId,
-    ...(nodeId ? { nodeId } : {}),
+    ...(target.nodeId ? { nodeId: target.nodeId } : {}),
+    ...(target.recapId ? { recapId: target.recapId } : {}),
     kind,
   });

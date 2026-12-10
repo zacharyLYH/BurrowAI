@@ -11,7 +11,7 @@ import {
   viewportMatrix,
 } from "./helpers.ts";
 import { clearPushEvents, pushEvents, waitForPush } from "./mock-push.ts";
-import { readBurrowTraces, readSpans, readTraces, resetDemoBurrow } from "./db.ts";
+import { readBurrowTraces, readSpans, readTraces, resetDemoBurrow, addCard } from "./db.ts";
 
 const device = () => `https://push.test/${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
@@ -193,9 +193,11 @@ test("a finished podcast sends one generic push", async ({ page }) => {
     title: fixtureBurrow.title,
     body: "Your podcast is ready.",
     burrowId: fixtureBurrow.id,
+    recapId: recap.id,
     kind: "recap",
   });
   expect(push.payload.nodeId).toBeUndefined();
+  expect((await pushEvents()).filter((item) => item.payload.kind === "recap")).toHaveLength(1);
 
   // The notification is a traced child of the recap run.
   await expect
@@ -209,6 +211,106 @@ test("a finished podcast sends one generic push", async ({ page }) => {
       return JSON.parse(notifySpan?.attrs_json ?? "{}").kind;
     })
     .toBe("recap");
+});
+
+test("a recap link opens the recaps sheet on that recap", async ({ page }) => {
+  test.skip(!hasFfmpeg, "ffmpeg is required for recap audio");
+
+  const startReadyRecap = async () => {
+    const started = await page.request.post(`/api/burrows/${fixtureBurrow.id}/recaps`);
+    expect(started.status()).toBe(202);
+    const recap = ((await started.json()) as { recap: { id: string } }).recap;
+    await expect
+      .poll(
+        async () => {
+          const listed = (await (
+            await page.request.get(`/api/burrows/${fixtureBurrow.id}/recaps`)
+          ).json()) as { recaps: { id: string; state: string }[] };
+          return listed.recaps.find((item) => item.id === recap.id)?.state ?? "missing";
+        },
+        { timeout: 30_000 },
+      )
+      .toBe("ready");
+    return recap;
+  };
+
+  const first = await startReadyRecap();
+  const second = await startReadyRecap();
+
+  await page.goto(`/app?burrow=${fixtureBurrow.id}&recap=${first.id}`);
+  await expect(page.getByTestId("recaps")).toBeVisible();
+  // The linked recap is selected even though a newer one is in the list.
+  await expect(page.getByTestId("recap-player")).toHaveAttribute(
+    "src",
+    new RegExp(`${first.id}/audio$`),
+  );
+  await expect(page.getByTestId(`recap-row-${second.id}`)).toBeVisible();
+});
+
+test("a failed podcast sends one generic push and stays retryable", async ({ page }) => {
+  const endpoint = device();
+  await subscribe(page, endpoint);
+  addCard("zzrecapblock");
+
+  const started = await page.request.post(`/api/burrows/${fixtureBurrow.id}/recaps`);
+  expect(started.status()).toBe(202);
+  const recap = ((await started.json()) as { recap: { id: string } }).recap;
+  await expect
+    .poll(
+      async () => {
+        const listed = (await (
+          await page.request.get(`/api/burrows/${fixtureBurrow.id}/recaps`)
+        ).json()) as { recaps: { id: string; state: string }[] };
+        return listed.recaps.find((item) => item.id === recap.id)?.state ?? "missing";
+      },
+      { timeout: 30_000 },
+    )
+    .toBe("failed");
+
+  const push = await waitForPush((item) => item.payload.kind === "recap-failure");
+  expect(push.payload).toMatchObject({
+    title: fixtureBurrow.title,
+    body: "Your podcast failed. Open BurrowAI to retry.",
+    burrowId: fixtureBurrow.id,
+    recapId: recap.id,
+    kind: "recap-failure",
+  });
+  expect(push.payload.nodeId).toBeUndefined();
+  expect(JSON.stringify(push.payload)).not.toContain("Recap failed review");
+  expect(
+    (await pushEvents()).filter((item) => item.payload.kind === "recap-failure"),
+  ).toHaveLength(1);
+
+  // The failure push belongs to the recap run, just like the success push.
+  await expect
+    .poll(() => {
+      const trace = readBurrowTraces(fixtureBurrow.id).find(
+        (row) => row.status === "error" && row.attrs_json.includes(recap.id),
+      );
+      const notifySpan = trace
+        ? readSpans(trace.trace_id).find((span) => span.name === "push.notify")
+        : undefined;
+      return JSON.parse(notifySpan?.attrs_json ?? "{}").kind;
+    })
+    .toBe("recap-failure");
+});
+
+test("a cancelled recap sends no push", async ({ page }) => {
+  const endpoint = device();
+  await subscribe(page, endpoint);
+  addCard("zzrecapslow");
+
+  const started = await page.request.post(`/api/burrows/${fixtureBurrow.id}/recaps`);
+  expect(started.status()).toBe(202);
+  const recap = ((await started.json()) as { recap: { id: string } }).recap;
+  // Deleting is the user cancelling the background job.
+  expect(
+    (await page.request.delete(`/api/burrows/${fixtureBurrow.id}/recaps/${recap.id}`)).status(),
+  ).toBe(204);
+
+  // Wait past the slow writer reply so a late completion cannot hide a push.
+  await page.waitForTimeout(6500);
+  expect((await pushEvents()).filter((item) => item.payload.recapId === recap.id)).toHaveLength(0);
 });
 
 test("failure sends one generic push after the card is stored", async ({ page }) => {

@@ -10,6 +10,7 @@ import {
   readBurrowTraces,
   readSpans,
   recapAudioPath,
+  removeCardsWithMarkdown,
   resetDemoBurrow,
 } from "./db.ts";
 import { fixtureBurrow, fixtureNodes } from "./fixtures.ts";
@@ -56,6 +57,14 @@ const list = async (burrowId = fixtureBurrow.id) =>
 
 const startRecap = async (burrowId = fixtureBurrow.id) => {
   const response = await post(`/burrows/${burrowId}/recaps`);
+  return {
+    status: response.status,
+    body: (await response.json()) as { error?: string; recap?: Recap; job?: RecapJob },
+  };
+};
+
+const retryRecap = async (recapId: string, burrowId = fixtureBurrow.id) => {
+  const response = await post(`/burrows/${burrowId}/recaps/${recapId}/retry`);
   return {
     status: response.status,
     body: (await response.json()) as { error?: string; recap?: Recap; job?: RecapJob },
@@ -248,6 +257,75 @@ test("a blocker keeps the failed draft row with its reason", async () => {
   ).json()) as { recap: RecapDetail };
   expect(detail.recap.error).toContain("Recap failed review");
   expect(detail.recap.script).toBeUndefined();
+});
+
+test("retry reuses the failed row and moves it back through the job states", async () => {
+  addCard("zzrecapblock");
+
+  const started = await startRecap();
+  expect(started.status).toBe(202);
+  const recapId = started.body.recap!.id;
+  const failed = await settle();
+  expect(failed.recaps).toHaveLength(1);
+  expect(failed.recaps[0].id).toBe(recapId);
+
+  const retried = await retryRecap(recapId);
+  expect(retried.status).toBe(202);
+  expect(retried.body.job?.recapId).toBe(recapId);
+  // The row flipped back to pending in place; its old reason is cleared.
+  expect(retried.body.recap).toMatchObject({ id: recapId, state: "scripting" });
+  expect(retried.body.recap?.error).toBeUndefined();
+
+  const again = await settle();
+  expect(again.recaps).toHaveLength(1);
+  expect(again.recaps[0]).toMatchObject({ id: recapId, state: "failed" });
+  expect(again.recaps[0].error).toContain("Recap failed review");
+
+  // A retry is its own run, linked to the same recap row.
+  const traces = readBurrowTraces(fixtureBurrow.id).filter((row) =>
+    row.attrs_json.includes(recapId),
+  );
+  expect(traces.at(-1)?.trigger).toBe("retry");
+});
+
+test("retry can turn the same failed row into a ready recap", async () => {
+  addCard("zzrecapblock");
+
+  const started = await startRecap();
+  expect(started.status).toBe(202);
+  const recapId = started.body.recap!.id;
+  expect((await settle()).recaps[0]).toMatchObject({ id: recapId, state: "failed" });
+
+  // Remove the card that made the first attempt fail; retry re-reads the burrow.
+  removeCardsWithMarkdown("zzrecapblock");
+  const retried = await retryRecap(recapId);
+  expect(retried.status).toBe(202);
+  expect(retried.body.recap).toMatchObject({ id: recapId, state: "scripting" });
+
+  const ready = await settle();
+  expect(ready.job).toBeNull();
+  expect(ready.recaps).toHaveLength(1);
+  expect(ready.recaps[0]).toMatchObject({
+    id: recapId,
+    state: "ready",
+    title: "TCP and QUIC, side by side",
+  });
+  expect(ready.recaps[0].error).toBeUndefined();
+  expect(existsSync(recapAudioPath(recapId))).toBe(true);
+});
+
+test("only failed recaps can be retried", async () => {
+  const started = await startRecap();
+  expect(started.status).toBe(202);
+  const recapId = started.body.recap!.id;
+  expect((await settle()).recaps[0]?.state).toBe("ready");
+
+  const ready = await retryRecap(recapId);
+  expect(ready.status).toBe(409);
+  expect(ready.body.error).toBe("This recap is already ready.");
+
+  expect((await retryRecap("missing")).status).toBe(404);
+  expect((await retryRecap(recapId, "burrow_second")).status).toBe(404);
 });
 
 test("a major that never clears fails after three critique rounds", async () => {
