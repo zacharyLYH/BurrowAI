@@ -1,5 +1,23 @@
 import { useState, type ReactNode } from "react";
 import { INSTALL_STEPS, InstallSteps } from "@/components/install";
+import {
+  FEATURES,
+  GUIDE_STEPS,
+  WALKTHROUGH,
+  type GuideMedia,
+  type GuideStep,
+  type Video,
+} from "@/components/landing-content";
+import {
+  BookIcon,
+  ChevronIcon,
+  CloseIcon,
+  ExpandIcon,
+  LockIcon,
+  MenuIcon,
+  ShareIcon,
+  TabsIcon,
+} from "@/components/landing-icons";
 import { AnimatedShinyText } from "@/components/ui/animated-shiny-text";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -14,141 +32,6 @@ const primary =
   "inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90";
 const secondary =
   "inline-flex h-10 items-center justify-center rounded-md border bg-background px-4 text-sm font-medium transition-colors hover:bg-accent";
-
-type Video = {
-  src: string;
-  poster: string;
-  label: string;
-  captions?: string;
-  portrait?: boolean;
-};
-
-const WALKTHROUGH = {
-  desktop: {
-    src: "/walkthrough-desktop.webm",
-    poster: "/walkthrough-desktop-poster.png",
-    label: "BurrowAI desktop walkthrough",
-    captions: "/walkthrough-desktop.vtt",
-  },
-  mobile: {
-    src: "/walkthrough-mobile.webm",
-    poster: "/walkthrough-mobile-poster.png",
-    label: "BurrowAI mobile walkthrough",
-    captions: "/walkthrough-mobile.vtt",
-    portrait: true,
-  },
-} satisfies Record<"desktop" | "mobile", Video>;
-
-type GuideMedia =
-  | ({ kind: "video"; testId: string } & Video)
-  | { kind: "image"; testId: string; src: string; alt: string };
-
-type GuideStep = {
-  title: string;
-  body: string;
-  media: GuideMedia;
-};
-
-const GUIDE_STEPS: GuideStep[] = [
-  {
-    title: "Connect your model",
-    body:
-      "Open Settings → Providers and add an OpenAI-compatible base URL, model name, and API key. Search is optional. After this, answers run on your account, not ours.",
-    media: {
-      kind: "image",
-      testId: "guide-model",
-      src: "/guide-model.png",
-      alt: "Settings sheet with the Providers fields for base URL, model name, and API key.",
-    },
-  },
-  {
-    title: "Ask the real question",
-    body:
-      "Type what you're actually trying to understand. The answer arrives as a card you can keep and build on, instead of scrolling away in a chat log.",
-    media: {
-      kind: "video",
-      testId: "guide-ask-video",
-      src: "/guide-ask.webm",
-      poster: "/guide-ask-poster.png",
-      label: "Asking a question and watching the answer arrive as a card.",
-    },
-  },
-  {
-    title: "Branch when the thread splits",
-    body:
-      "Open a card's drawer to ask a follow-up, or pick a suggested chip. Drag cards by the header to make room; Fit brings the whole burrow back.",
-    media: {
-      kind: "video",
-      testId: "guide-branch-video",
-      src: "/guide-branch.webm",
-      poster: "/guide-branch-poster.png",
-      label: "Branching from a card, dragging it into place, and using a suggested follow-up.",
-    },
-  },
-  {
-    title: "Ask about one sentence",
-    body:
-      "Highlight a passage and ask about that exact text. The new card keeps the quote, so you don't have to re-explain the rest.",
-    media: {
-      kind: "video",
-      testId: "guide-select-video",
-      src: "/guide-select.webm",
-      poster: "/guide-select-poster.png",
-      label: "Selecting a passage and asking a question about it.",
-    },
-  },
-  {
-    title: "Find it again",
-    body:
-      "The sidebar holds every burrow. Hit ⌘K (Ctrl+K on Windows) and type a word—titles, questions, passages, and answers all match.",
-    media: {
-      kind: "video",
-      testId: "guide-find-video",
-      src: "/guide-find.webm",
-      poster: "/guide-find-poster.png",
-      label: "Opening the burrow sidebar and searching cards with a single word.",
-    },
-  },
-  {
-    title: "Optional: guess first",
-    body:
-      "Write down what you expect before you read the answer. BurrowAI compares the two and shows where you were off. Skip it when you're in a hurry.",
-    media: {
-      kind: "video",
-      testId: "guide-predict-video",
-      src: "/guide-predict.webm",
-      poster: "/guide-predict-poster.png",
-      label: "Writing a prediction and comparing it with the generated answer.",
-    },
-  },
-  {
-    title: "Catch up on the whole burrow",
-    body:
-      "Tap Catch up to turn every card into a short two-host podcast. A writer drafts it and a critic checks it against the burrow. If a run fails, the reason stays on the recap with a retry, so it never silently disappears.",
-    media: {
-      kind: "image",
-      testId: "guide-recap",
-      src: "/guide-recap.png",
-      alt: "Recap sheet with the generated podcast player and its transcript.",
-    },
-  },
-];
-
-// The marquee is a highlight reel, not the feature contract; the tour explains
-// how the pieces fit together.
-const FEATURES = [
-  "Canvas layout",
-  "Ask follow-up questions",
-  "Ask about a specific sentence",
-  "Pretesting your intuition",
-  "Turn canvas into podcasts",
-  "Draw your questions",
-  "Web search",
-  "Export a web page",
-  "BYOK",
-  "Notify when answers land",
-  "PWA",
-];
 
 function FeatureChip({ label }: { label: string }) {
   return (
@@ -307,101 +190,6 @@ function PhoneFrame({ onOpen }: { onOpen: (video: Video) => void }) {
   );
 }
 
-function Svg({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden
-    >
-      {children}
-    </svg>
-  );
-}
-
-function ShareIcon({ className }: { className?: string }) {
-  return (
-    <Svg className={className}>
-      <path d="M12 3v12" />
-      <path d="m8 7 4-4 4 4" />
-      <path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1" />
-    </Svg>
-  );
-}
-
-function ChevronIcon({
-  direction,
-  className,
-}: {
-  direction: "left" | "right";
-  className?: string;
-}) {
-  return (
-    <Svg className={className}>
-      <path d={direction === "left" ? "m15 5-7 7 7 7" : "m9 5 7 7-7 7"} />
-    </Svg>
-  );
-}
-
-function BookIcon({ className }: { className?: string }) {
-  return (
-    <Svg className={className}>
-      <path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2Z" />
-      <path d="M4 19a2 2 0 0 1 2-2h12" />
-    </Svg>
-  );
-}
-
-function TabsIcon({ className }: { className?: string }) {
-  return (
-    <Svg className={className}>
-      <rect x="4" y="8" width="12" height="12" rx="2" />
-      <path d="M8 8V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" />
-    </Svg>
-  );
-}
-
-function LockIcon({ className }: { className?: string }) {
-  return (
-    <Svg className={className}>
-      <rect x="5" y="11" width="14" height="9" rx="2" />
-      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-    </Svg>
-  );
-}
-
-function MenuIcon({ className }: { className?: string }) {
-  return (
-    <Svg className={className}>
-      <path d="M12 5h.01M12 12h.01M12 19h.01" strokeWidth="3" />
-    </Svg>
-  );
-}
-
-function ExpandIcon({ className }: { className?: string }) {
-  return (
-    <Svg className={className}>
-      <path d="M8 3H5a2 2 0 0 0-2 2v3" />
-      <path d="M16 3h3a2 2 0 0 1 2 2v3" />
-      <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
-      <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
-    </Svg>
-  );
-}
-
-function CloseIcon({ className }: { className?: string }) {
-  return (
-    <Svg className={className}>
-      <path d="m6 6 12 12M18 6 6 18" />
-    </Svg>
-  );
-}
-
 function Callout({
   children,
   align = "center",
@@ -550,160 +338,194 @@ function GuideStep({
   );
 }
 
+function LandingHeader({ signedIn }: { signedIn: boolean }) {
+  return (
+    <header className="sticky top-0 z-30 border-b border-border/40 bg-background/70 backdrop-blur-md">
+      <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-4 md:py-5">
+        <a href="/" className="flex items-center gap-2.5">
+          <img
+            src="/burrowai_logo.png"
+            alt=""
+            className="size-9 rounded-lg object-contain"
+            width={36}
+            height={36}
+          />
+          <span className="text-sm font-semibold tracking-tight">BurrowAI</span>
+        </a>
+        <nav className="flex items-center gap-3 text-sm">
+          {signedIn ? (
+            <a href="/app" data-testid="open-workspace" className={secondary}>
+              Open workspace
+            </a>
+          ) : (
+            <a
+              href="/sign-in"
+              data-testid="landing-signin"
+              className="font-medium underline-offset-4 hover:underline"
+            >
+              Sign in
+            </a>
+          )}
+        </nav>
+      </div>
+      <ProgressiveBlur position="bottom" height="56px" className="top-full bottom-auto" />
+    </header>
+  );
+}
+
+function HeroSection({ signedIn }: { signedIn: boolean }) {
+  return (
+    <section className="mx-auto max-w-2xl pt-10 text-center md:pt-16">
+      <Badge variant="secondary" className="mb-4">
+        Cloud-synced · BYOK · PWA
+      </Badge>
+      <h1 className="text-balance text-3xl font-semibold tracking-tight md:text-5xl">
+        Deep research with AI the{" "}
+        <span className="text-emerald-600 dark:text-emerald-400">smarter</span> way. Chat
+        bubbles don&apos;t cut it.
+      </h1>
+      <p className="mx-auto mt-4 max-w-xl text-pretty text-sm text-muted-foreground md:text-base">
+        BurrowAI gives you a canvas and every rabbithole becomes a branch you can grow. BYOK, Search compatible, PWA.
+      </p>
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+        {signedIn ? (
+          <a href="/app" data-testid="landing-open" className={primary}>
+            <AnimatedShinyText shimmerColor="var(--primary-foreground)">
+              Continue to workspace
+            </AnimatedShinyText>
+          </a>
+        ) : (
+          <a href="/sign-in" data-testid="landing-signup" className={primary}>
+            <AnimatedShinyText shimmerColor="var(--primary-foreground)">
+              Start a burrow
+            </AnimatedShinyText>
+          </a>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function FeatureMarquee() {
+  return (
+    <section aria-label="Feature highlights" className="mt-10 md:mt-12">
+      <Marquee
+        data-testid="feature-marquee"
+        pauseOnHover
+        className="[--duration:60s] [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
+      >
+        {FEATURES.map((feature) => (
+          <FeatureChip key={feature} label={feature} />
+        ))}
+      </Marquee>
+    </section>
+  );
+}
+
+function WalkthroughSection({ onOpen }: { onOpen: (video: Video) => void }) {
+  return (
+    <section aria-labelledby="walkthrough-title" className="mt-12 md:mt-16">
+      <h2 id="walkthrough-title" className="text-lg font-semibold tracking-tight">
+        Walkthrough
+      </h2>
+      <div className="mt-4 grid gap-6 md:grid-cols-[minmax(0,1fr)_280px] md:items-start md:gap-5">
+        <BrowserFrame onOpen={onOpen} />
+        <PhoneFrame onOpen={onOpen} />
+      </div>
+    </section>
+  );
+}
+
+function TourSection({ onOpen }: { onOpen: (video: Video) => void }) {
+  return (
+    <section aria-labelledby="guide-title" className="mt-12 md:mt-16">
+      <h2 id="guide-title" className="text-lg font-semibold tracking-tight">
+        The tour
+      </h2>
+      <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+        Seven things, in the order you'll use them.
+      </p>
+      <ol data-testid="guide" className="mt-6 space-y-3">
+        {GUIDE_STEPS.map((step, index) => (
+          <GuideStep key={step.title} step={step} index={index} onOpen={onOpen} />
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function InstallSection() {
+  return (
+    <section aria-labelledby="install-title" className="mt-12">
+      <h2 id="install-title" className="text-lg font-semibold tracking-tight">
+        Install on your phone
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        BurrowAI runs in the browser; add it to your home screen for a full-screen window.
+      </p>
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
+        <Card data-testid="install-ios" className="shadow-md">
+          <CardContent className="py-4">
+            <h3 className="text-sm font-semibold">iOS and iPadOS</h3>
+            <SafariToolbar />
+            <InstallSteps steps={INSTALL_STEPS.ios} />
+          </CardContent>
+        </Card>
+        <Card data-testid="install-android" className="shadow-md">
+          <CardContent className="py-4">
+            <h3 className="text-sm font-semibold">Android</h3>
+            <ChromeToolbar />
+            <InstallSteps steps={INSTALL_STEPS.android} />
+            <p className="mt-2 text-xs text-muted-foreground">Menus can vary by browser.</p>
+          </CardContent>
+        </Card>
+      </div>
+    </section>
+  );
+}
+
+function VideoLightbox({ preview, onClose }: { preview: Video | null; onClose: () => void }) {
+  return (
+    <Dialog open={preview !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="top-[6vh] w-fit max-w-[calc(100vw-24px)] border-0 bg-black p-0">
+        <DialogTitle className="sr-only">{preview?.label ?? "Video"}</DialogTitle>
+        {preview && (
+          <div className="relative">
+            <Player
+              video={preview}
+              testId="video-lightbox"
+              controls
+              className="mx-auto max-h-[82vh] w-auto max-w-full"
+            />
+            <button
+              type="button"
+              data-testid="video-lightbox-close"
+              onClick={onClose}
+              aria-label="Close video"
+              className="absolute right-2 top-2 z-10 rounded-full bg-black/70 p-2 text-white transition-colors hover:bg-black/90 focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <CloseIcon className="size-4" />
+            </button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function Landing({ signedIn }: { signedIn: boolean }) {
   const [preview, setPreview] = useState<Video | null>(null);
   return (
     <div data-testid="landing" className="db-page-safe min-h-dvh bg-background">
-      <header className="sticky top-0 z-30 border-b border-border/40 bg-background/70 backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-4 md:py-5">
-          <a href="/" className="flex items-center gap-2.5">
-            <img
-              src="/burrowai_logo.png"
-              alt=""
-              className="size-9 rounded-lg object-contain"
-              width={36}
-              height={36}
-            />
-            <span className="text-sm font-semibold tracking-tight">BurrowAI</span>
-          </a>
-          <nav className="flex items-center gap-3 text-sm">
-            {signedIn ? (
-              <a href="/app" data-testid="open-workspace" className={secondary}>
-                Open workspace
-              </a>
-            ) : (
-              <a
-                href="/sign-in"
-                data-testid="landing-signin"
-                className="font-medium underline-offset-4 hover:underline"
-              >
-                Sign in
-              </a>
-            )}
-          </nav>
-        </div>
-        <ProgressiveBlur position="bottom" height="56px" className="top-full bottom-auto" />
-      </header>
-
+      <LandingHeader signedIn={signedIn} />
       <main className="mx-auto w-full max-w-5xl px-4 pb-16">
-        <section className="mx-auto max-w-2xl pt-10 text-center md:pt-16">
-          <Badge variant="secondary" className="mb-4">
-            Cloud-synced · BYOK · PWA
-          </Badge>
-          <h1 className="text-balance text-3xl font-semibold tracking-tight md:text-5xl">
-            Deep research with AI the{" "}
-            <span className="text-emerald-600 dark:text-emerald-400">smarter</span> way. Chat
-            bubbles don&apos;t cut it.
-          </h1>
-          <p className="mx-auto mt-4 max-w-xl text-pretty text-sm text-muted-foreground md:text-base">
-            BurrowAI gives you a canvas and every rabbithole becomes a branch you can grow. BYOK, Search compatible, PWA.
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-            {signedIn ? (
-              <a href="/app" data-testid="landing-open" className={primary}>
-                <AnimatedShinyText shimmerColor="var(--primary-foreground)">
-                  Continue to workspace
-                </AnimatedShinyText>
-              </a>
-            ) : (
-              <a href="/sign-in" data-testid="landing-signup" className={primary}>
-                <AnimatedShinyText shimmerColor="var(--primary-foreground)">
-                  Start a burrow
-                </AnimatedShinyText>
-              </a>
-            )}
-          </div>
-        </section>
-
-        <section aria-label="Feature highlights" className="mt-10 md:mt-12">
-          <Marquee
-            data-testid="feature-marquee"
-            pauseOnHover
-            className="[--duration:60s] [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]"
-          >
-            {FEATURES.map((feature) => (
-              <FeatureChip key={feature} label={feature} />
-            ))}
-          </Marquee>
-        </section>
-
-        <section aria-labelledby="walkthrough-title" className="mt-12 md:mt-16">
-          <h2 id="walkthrough-title" className="text-lg font-semibold tracking-tight">
-            Walkthrough
-          </h2>
-          <div className="mt-4 grid gap-6 md:grid-cols-[minmax(0,1fr)_280px] md:items-start md:gap-5">
-            <BrowserFrame onOpen={setPreview} />
-            <PhoneFrame onOpen={setPreview} />
-          </div>
-        </section>
-
-        <section aria-labelledby="guide-title" className="mt-12 md:mt-16">
-          <h2 id="guide-title" className="text-lg font-semibold tracking-tight">
-            The tour
-          </h2>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Seven things, in the order you'll use them.
-          </p>
-          <ol data-testid="guide" className="mt-6 space-y-3">
-            {GUIDE_STEPS.map((step, index) => (
-              <GuideStep key={step.title} step={step} index={index} onOpen={setPreview} />
-            ))}
-          </ol>
-        </section>
-
-        <section aria-labelledby="install-title" className="mt-12">
-          <h2 id="install-title" className="text-lg font-semibold tracking-tight">
-            Install on your phone
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            BurrowAI runs in the browser; add it to your home screen for a full-screen window.
-          </p>
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            <Card data-testid="install-ios" className="shadow-md">
-              <CardContent className="py-4">
-                <h3 className="text-sm font-semibold">iOS and iPadOS</h3>
-                <SafariToolbar />
-                <InstallSteps steps={INSTALL_STEPS.ios} />
-              </CardContent>
-            </Card>
-            <Card data-testid="install-android" className="shadow-md">
-              <CardContent className="py-4">
-                <h3 className="text-sm font-semibold">Android</h3>
-                <ChromeToolbar />
-                <InstallSteps steps={INSTALL_STEPS.android} />
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Menus can vary by browser.
-                </p>
-              </CardContent>
-            </Card>
-          </div>
-        </section>
+        <HeroSection signedIn={signedIn} />
+        <FeatureMarquee />
+        <WalkthroughSection onOpen={setPreview} />
+        <TourSection onOpen={setPreview} />
+        <InstallSection />
       </main>
-
-      <Dialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>
-        <DialogContent className="top-[6vh] w-fit max-w-[calc(100vw-24px)] border-0 bg-black p-0">
-          <DialogTitle className="sr-only">{preview?.label ?? "Video"}</DialogTitle>
-          {preview && (
-            <div className="relative">
-              <Player
-                video={preview}
-                testId="video-lightbox"
-                controls
-                className="mx-auto max-h-[82vh] w-auto max-w-full"
-              />
-              <button
-                type="button"
-                data-testid="video-lightbox-close"
-                onClick={() => setPreview(null)}
-                aria-label="Close video"
-                className="absolute right-2 top-2 z-10 rounded-full bg-black/70 p-2 text-white transition-colors hover:bg-black/90 focus-visible:ring-2 focus-visible:ring-emerald-400"
-              >
-                <CloseIcon className="size-4" />
-              </button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <VideoLightbox preview={preview} onClose={() => setPreview(null)} />
     </div>
   );
 }

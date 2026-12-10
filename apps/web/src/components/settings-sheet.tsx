@@ -37,6 +37,48 @@ function SettingRow({ label, children }: { label: string; children: ReactNode })
   );
 }
 
+function PresetRow({
+  surface,
+  index,
+  preset,
+  onChange,
+  onRemove,
+}: {
+  surface: PresetSurface;
+  index: number;
+  preset: Preset;
+  onChange: (presetPatch: Partial<Preset>) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="db-preset-row">
+      <Input
+        aria-label="Preset label"
+        data-testid={`preset-label-${surface}-${index}`}
+        value={preset.label}
+        onChange={(changeEvent) => onChange({ label: changeEvent.target.value })}
+        className="h-7 w-28 text-xs"
+      />
+      <Input
+        aria-label="Preset instruction"
+        data-testid={`preset-instruction-${surface}-${index}`}
+        value={preset.instruction}
+        onChange={(changeEvent) => onChange({ instruction: changeEvent.target.value })}
+        className="h-7 flex-1 text-xs"
+      />
+      <Button
+        aria-label="Remove preset"
+        data-testid={`preset-remove-${surface}-${index}`}
+        size="xs"
+        variant="ghost"
+        onClick={onRemove}
+      >
+        ×
+      </Button>
+    </div>
+  );
+}
+
 function PresetEditor() {
   const settings = useSettings();
   const [editedSurface, setEditedSurface] = useState<PresetSurface>("selection");
@@ -76,37 +118,16 @@ function PresetEditor() {
       </div>
 
       {presetList.map((preset, presetIndex) => (
-        <div key={presetIndex} className="db-preset-row">
-          <Input
-            aria-label="Preset label"
-            data-testid={`preset-label-${editedSurface}-${presetIndex}`}
-            value={preset.label}
-            onChange={(changeEvent) =>
-              editPresetAt(presetIndex, { label: changeEvent.target.value })
-            }
-            className="h-7 w-28 text-xs"
-          />
-          <Input
-            aria-label="Preset instruction"
-            data-testid={`preset-instruction-${editedSurface}-${presetIndex}`}
-            value={preset.instruction}
-            onChange={(changeEvent) =>
-              editPresetAt(presetIndex, { instruction: changeEvent.target.value })
-            }
-            className="h-7 flex-1 text-xs"
-          />
-          <Button
-            aria-label="Remove preset"
-            data-testid={`preset-remove-${editedSurface}-${presetIndex}`}
-            size="xs"
-            variant="ghost"
-            onClick={() =>
-              savePresets(presetList.filter((_, currentIndex) => currentIndex !== presetIndex))
-            }
-          >
-            ×
-          </Button>
-        </div>
+        <PresetRow
+          key={presetIndex}
+          surface={editedSurface}
+          index={presetIndex}
+          preset={preset}
+          onChange={(presetPatch) => editPresetAt(presetIndex, presetPatch)}
+          onRemove={() =>
+            savePresets(presetList.filter((_, currentIndex) => currentIndex !== presetIndex))
+          }
+        />
       ))}
 
       <div className="flex items-center justify-between">
@@ -306,6 +327,47 @@ function ProviderForm({
   );
 }
 
+function ProviderSection({
+  kind,
+  title,
+  purpose,
+  provider,
+  isStatusUnavailable,
+  onSaved,
+}: {
+  kind: ProviderKind;
+  title: string;
+  purpose: string;
+  provider?: ProviderSummary;
+  isStatusUnavailable: boolean;
+  onSaved: (status: ProviderSummary) => void;
+}) {
+  const statusClass = provider?.configured
+    ? "bg-emerald-600 text-white"
+    : kind === "model"
+      ? "bg-red-600 text-white"
+      : "bg-amber-500 text-black";
+  return (
+    <section data-testid={`${kind}-provider`} className="rounded-lg border bg-muted/20 p-3">
+      <div className="flex items-center justify-between gap-2">
+        {/* Not an h3: the sheet styles every h3 as muted uppercase. */}
+        <div className="text-sm font-semibold text-foreground">{title}</div>
+        {isStatusUnavailable ? (
+          <span data-testid={`${kind}-status`} className="text-[11px] text-muted-foreground">
+            Status unavailable
+          </span>
+        ) : (
+          <Badge data-testid={`${kind}-status`} className={statusClass}>
+            {provider?.configured ? "Registered" : "Not registered"}
+          </Badge>
+        )}
+      </div>
+      <p className="mt-1 text-xs leading-snug text-muted-foreground">{purpose}</p>
+      <ProviderForm kind={kind} provider={provider} onSaved={onSaved} />
+    </section>
+  );
+}
+
 export function SettingsSheet({
   open,
   onClose,
@@ -475,53 +537,21 @@ export function SettingsSheet({
               <AccordionTrigger data-testid="settings-section-providers">Providers</AccordionTrigger>
               <AccordionContent>
                 <div className="space-y-3">
-                  {PROVIDERS.map(({ kind, title, purpose }) => (
-                    <section
-                      key={kind}
-                      data-testid={`${kind}-provider`}
-                      className="rounded-lg border bg-muted/20 p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        {/* Not an h3: the sheet styles every h3 as muted uppercase. */}
-                        <div className="text-sm font-semibold text-foreground">{title}</div>
-                        {isProviderStatusUnavailable ? (
-                          <span
-                            data-testid={`${kind}-status`}
-                            className="text-[11px] text-muted-foreground"
-                          >
-                            Status unavailable
-                          </span>
-                        ) : (
-                          <Badge
-                            data-testid={`${kind}-status`}
-                            className={
-                              providerSummaries[kind]?.configured
-                                ? "bg-emerald-600 text-white"
-                                : kind === "model"
-                                  ? "bg-red-600 text-white"
-                                  : "bg-amber-500 text-black"
-                            }
-                          >
-                            {providerSummaries[kind]?.configured
-                              ? "Registered"
-                              : "Not registered"}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="mt-1 text-xs leading-snug text-muted-foreground">{purpose}</p>
-                      <ProviderForm
-                        kind={kind}
-                        provider={providerSummaries[kind]}
-                        onSaved={(savedProvider) => {
-                          setProviderSummaries((currentProviders) => ({
-                            ...currentProviders,
-                            [kind]: savedProvider,
-                          }));
-                          if (kind === "model") onModelSaved?.();
-                          if (kind === "tts") onSpeechSaved?.();
-                        }}
-                      />
-                    </section>
+                  {PROVIDERS.map((providerSpec) => (
+                    <ProviderSection
+                      key={providerSpec.kind}
+                      {...providerSpec}
+                      provider={providerSummaries[providerSpec.kind]}
+                      isStatusUnavailable={isProviderStatusUnavailable}
+                      onSaved={(savedProvider) => {
+                        setProviderSummaries((currentProviders) => ({
+                          ...currentProviders,
+                          [providerSpec.kind]: savedProvider,
+                        }));
+                        if (providerSpec.kind === "model") onModelSaved?.();
+                        if (providerSpec.kind === "tts") onSpeechSaved?.();
+                      }}
+                    />
                   ))}
                 </div>
               </AccordionContent>

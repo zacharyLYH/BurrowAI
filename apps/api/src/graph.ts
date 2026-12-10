@@ -195,122 +195,153 @@ const generateStep = (providers: AgentProviders) => async (
   return { draftBody: modelReply.content.trim(), currentConversation: [], blockingIssues: [] };
 };
 
+// Everything one research turn shares: the live provider set, the run config
+// for progress/abort, and the caches that outlive a single tool call.
+type ResearchToolkit = {
+  providers: AgentProviders;
+  runnableConfig: LangGraphRunnableConfig;
+  knownSources: Map<string, Source>;
+  downloadedAssetUrls: Set<string>;
+  pageCache: Record<string, string>;
+  searchFailures: number;
+};
+
+const reportAssetFailure = (toolkit: ResearchToolkit, reason: string) => {
+  emitProgressLine(toolkit.runnableConfig, "Asset download failed; continuing.");
+  return reason;
+};
+
+// The free download path. A provider verdict of "fall back" returns null so the
+// same URL still goes to search; anything else is this call's result.
+const downloadToolAsset = async (
+  toolkit: ResearchToolkit,
+  targetUrl: URL,
+): Promise<string | null> => {
+  const { providers, runnableConfig } = toolkit;
+  if (!providers.asset) return null;
+  emitProgressLine(runnableConfig, "Downloading asset…");
+  try {
+    const assetResult = await providers.asset(targetUrl.href, runnableConfig.signal);
+    if (assetResult.ok) {
+      const { asset } = assetResult;
+      toolkit.downloadedAssetUrls.add(asset.url);
+      return `Downloaded ${asset.kind} “${asset.name}” (${asset.size} bytes): ${asset.url}`;
+    }
+    if (!assetResult.fallback) {
+      return reportAssetFailure(toolkit, `Asset download failed: ${assetResult.reason}`);
+    }
+  } catch (error) {
+    // A cancelled run must still propagate its abort.
+    if (runnableConfig.signal?.aborted) throw error;
+    return reportAssetFailure(toolkit, "Asset download failed.");
+  }
+  return null;
+};
+
+const searchForToolCall = async (
+  toolkit: ResearchToolkit,
+  searchQuery: string,
+  targetUrl: URL | null,
+): Promise<string> => {
+  const { providers, runnableConfig, pageCache } = toolkit;
+  // A page is fetched at most once per run: a revision that asks for the same
+  // URL gets the text it already read instead of paying for it again.
+  if (targetUrl && pageCache[targetUrl.href] !== undefined) {
+    trace.event("search.skipped", { reason: "cached page", url: targetUrl.href });
+    return pageCache[targetUrl.href];
+  }
+  // A missing provider is the one silent path: log it, so the run's logs show
+  // the tool was requested and why nothing was fetched.
+  if (!providers.search) {
+    trace.event("search.skipped", { reason: "no provider", query: searchQuery });
+    return "No search provider is configured.";
+  }
+  emitProgressLine(runnableConfig, "Searching the web…");
+  try {
+    const searchResultText = searchText(
+      await providers.search(searchQuery, runnableConfig.signal),
+    );
+    if (!searchResultText.trim()) return "No search results.";
+    // Only a page fetched by URL is a known source; the scraped body is full
+    // of page furniture (nav, socials, cross-links) that is not evidence.
+    if (targetUrl) {
+      pageCache[targetUrl.href] = searchResultText;
+      toolkit.knownSources.set(targetUrl.href, {
+        title: targetUrl.href,
+        url: targetUrl.href,
+      });
+    }
+    return searchResultText;
+  } catch (error) {
+    if (runnableConfig.signal?.aborted) throw error;
+    toolkit.searchFailures += 1;
+    emitProgressLine(runnableConfig, "Search failed; continuing.");
+    return "Search failed.";
+  }
+};
+
+const runResearchToolCall = async (
+  toolkit: ResearchToolkit,
+  toolCall: ToolCall,
+): Promise<string> => {
+  const searchQuery = searchQueryFrom(toolCall);
+  if (!searchQuery) {
+    trace.event("search.skipped", { reason: "empty query" });
+    return "Search failed: the query was empty.";
+  }
+
+  const targetUrl = URL.canParse(searchQuery) ? new URL(searchQuery) : null;
+  const assetKind = targetUrl ? assetKindFromUrl(searchQuery) : null;
+  // A URL tool call should read a page, not a site index or media channel.
+  if (targetUrl && !assetKind) {
+    const urlProblem = unreadableUrlReason(targetUrl.href);
+    if (urlProblem) {
+      trace.event("search.skipped", { reason: urlProblem, url: targetUrl.href });
+      return `Cannot read ${targetUrl.hostname}: that is ${urlProblem}. Pass a specific article or video URL, or search with keywords.`;
+    }
+  }
+  if (targetUrl && assetKind) {
+    const downloadedAsset = await downloadToolAsset(toolkit, targetUrl);
+    if (downloadedAsset !== null) return downloadedAsset;
+  }
+  return searchForToolCall(toolkit, searchQuery, targetUrl);
+};
+
 const researchStep = (providers: AgentProviders) => async (
   state: AnswerGraphState,
   runnableConfig: LangGraphRunnableConfig,
 ) => {
-  const knownSources = new Map(state.researchSources.map((source) => [source.url, source]));
-  const downloadedAssetUrls = new Set(state.attachedAssetUrls);
-  const pageCache = { ...state.pageCache };
-  const toolMessages: ChatMessage[] = [];
-  let searchFailures = 0;
-
-  // The free download path. A provider verdict of "fall back" returns null so
-  // the same URL still goes to search; anything else is this call's result.
-  const downloadToolAsset = async (targetUrl: URL): Promise<string | null> => {
-    if (!providers.asset) return null;
-    emitProgressLine(runnableConfig, "Downloading asset…");
-    const reportAssetFailure = (reason: string) => {
-      emitProgressLine(runnableConfig, "Asset download failed; continuing.");
-      return reason;
-    };
-    try {
-      const assetResult = await providers.asset(targetUrl.href, runnableConfig.signal);
-      if (assetResult.ok) {
-        const { asset } = assetResult;
-        downloadedAssetUrls.add(asset.url);
-        return `Downloaded ${asset.kind} “${asset.name}” (${asset.size} bytes): ${asset.url}`;
-      }
-      if (!assetResult.fallback) {
-        return reportAssetFailure(`Asset download failed: ${assetResult.reason}`);
-      }
-    } catch (error) {
-      // A cancelled run must still propagate its abort.
-      if (runnableConfig.signal?.aborted) throw error;
-      return reportAssetFailure("Asset download failed.");
-    }
-    return null;
-  };
-
-  const searchForToolCall = async (searchQuery: string, targetUrl: URL | null): Promise<string> => {
-    // A page is fetched at most once per run: a revision that asks for the same
-    // URL gets the text it already read instead of paying for it again.
-    if (targetUrl && pageCache[targetUrl.href] !== undefined) {
-      trace.event("search.skipped", { reason: "cached page", url: targetUrl.href });
-      return pageCache[targetUrl.href];
-    }
-    // A missing provider is the one silent path: log it, so the run's logs show
-    // the tool was requested and why nothing was fetched.
-    if (!providers.search) {
-      trace.event("search.skipped", { reason: "no provider", query: searchQuery });
-      return "No search provider is configured.";
-    }
-    emitProgressLine(runnableConfig, "Searching the web…");
-    try {
-      const searchResultText = searchText(
-        await providers.search(searchQuery, runnableConfig.signal),
-      );
-      if (!searchResultText.trim()) return "No search results.";
-      // Only a page fetched by URL is a known source; the scraped body is full
-      // of page furniture (nav, socials, cross-links) that is not evidence.
-      if (targetUrl) {
-        pageCache[targetUrl.href] = searchResultText;
-        knownSources.set(targetUrl.href, { title: targetUrl.href, url: targetUrl.href });
-      }
-      return searchResultText;
-    } catch (error) {
-      if (runnableConfig.signal?.aborted) throw error;
-      searchFailures += 1;
-      emitProgressLine(runnableConfig, "Search failed; continuing.");
-      return "Search failed.";
-    }
-  };
-
-  const runResearchToolCall = async (toolCall: ToolCall): Promise<string> => {
-    const searchQuery = searchQueryFrom(toolCall);
-    if (!searchQuery) {
-      trace.event("search.skipped", { reason: "empty query" });
-      return "Search failed: the query was empty.";
-    }
-
-    const targetUrl = URL.canParse(searchQuery) ? new URL(searchQuery) : null;
-    const assetKind = targetUrl ? assetKindFromUrl(searchQuery) : null;
-    // A URL tool call should read a page, not a site index or media channel.
-    if (targetUrl && !assetKind) {
-      const urlProblem = unreadableUrlReason(targetUrl.href);
-      if (urlProblem) {
-        trace.event("search.skipped", { reason: urlProblem, url: targetUrl.href });
-        return `Cannot read ${targetUrl.hostname}: that is ${urlProblem}. Pass a specific article or video URL, or search with keywords.`;
-      }
-    }
-    if (targetUrl && assetKind) {
-      const downloadedAsset = await downloadToolAsset(targetUrl);
-      if (downloadedAsset !== null) return downloadedAsset;
-    }
-    return searchForToolCall(searchQuery, targetUrl);
+  const toolkit: ResearchToolkit = {
+    providers,
+    runnableConfig,
+    knownSources: new Map(state.researchSources.map((source) => [source.url, source])),
+    downloadedAssetUrls: new Set(state.attachedAssetUrls),
+    pageCache: { ...state.pageCache },
+    searchFailures: 0,
   };
 
   // Tool calls from one turn run sequentially, one request each.
+  const toolMessages: ChatMessage[] = [];
   for (const toolCall of lastTurnToolCalls(state)) {
     toolMessages.push({
       role: "tool",
       tool_call_id: toolCall.id,
-      content: await runResearchToolCall(toolCall),
+      content: await runResearchToolCall(toolkit, toolCall),
     });
   }
 
   trace.event("research.round", {
     round: state.researchRounds + 1,
     calls: toolMessages.length,
-    failures: searchFailures,
-    sources: knownSources.size,
+    failures: toolkit.searchFailures,
+    sources: toolkit.knownSources.size,
   });
 
   return {
     currentConversation: [...state.currentConversation, ...toolMessages],
-    researchSources: [...knownSources.values()],
-    attachedAssetUrls: [...downloadedAssetUrls],
-    pageCache,
+    researchSources: [...toolkit.knownSources.values()],
+    attachedAssetUrls: [...toolkit.downloadedAssetUrls],
+    pageCache: toolkit.pageCache,
     researchRounds: state.researchRounds + 1,
   };
 };

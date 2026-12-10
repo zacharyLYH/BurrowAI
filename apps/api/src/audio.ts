@@ -81,6 +81,90 @@ export async function verifySpeech(config: ProviderConfig) {
 // Concat list entries need one path per line, quoted for the ffmpeg parser.
 const concatLine = (path: string) => `file '${path.replace(/'/g, "'\\''")}'`;
 
+const writeSilenceTrack = async (dir: string): Promise<string> => {
+  const silencePath = join(dir, "silence.wav");
+  await run("ffmpeg", [
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    `anullsrc=r=${SAMPLE_RATE}:cl=mono`,
+    "-t",
+    String(SILENCE_SECONDS),
+    "-c:a",
+    "pcm_s16le",
+    silencePath,
+  ]);
+  return silencePath;
+};
+
+// One turn file per line, with silence between turns and at both ends.
+const writeTurnTracks = (dir: string, turns: Buffer[], silencePath: string): string => {
+  turns.forEach((bytes, index) => writeFileSync(turnPath(dir, index), bytes));
+  const list = [
+    silencePath,
+    ...turns.flatMap((_, index) => [turnPath(dir, index), silencePath]),
+  ].map(concatLine);
+  const concatPath = join(dir, "concat.txt");
+  writeFileSync(concatPath, list.join("\n"));
+  return concatPath;
+};
+
+const concatWavs = async (concatPath: string, assembledPath: string) => {
+  await run("ffmpeg", [
+    "-y",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    concatPath,
+    "-ar",
+    String(SAMPLE_RATE),
+    "-ac",
+    "1",
+    "-c:a",
+    "pcm_s16le",
+    assembledPath,
+  ]);
+  return assembledPath;
+};
+
+const encodeMp3 = async (inputPath: string, partPath: string) => {
+  await run("ffmpeg", [
+    "-y",
+    "-i",
+    inputPath,
+    "-c:a",
+    "libmp3lame",
+    "-b:a",
+    "96k",
+    "-ac",
+    "1",
+    "-ar",
+    String(SAMPLE_RATE),
+    // The `.part` suffix hides the format from ffmpeg; name it explicitly.
+    "-f",
+    "mp3",
+    partPath,
+  ]);
+};
+
+const probeDuration = async (path: string) => {
+  const probe = await run("ffprobe", [
+    "-v",
+    "error",
+    "-f",
+    "mp3",
+    "-show_entries",
+    "format=duration",
+    "-of",
+    "default=nw=1:nk=1",
+    path,
+  ]);
+  return Number(probe.stdout.trim());
+};
+
 // Sequential turns, one gap between each, head and tail padding, then one MP3.
 // The final rename is the commit point: a `.part` file is never playable.
 export async function assembleRecap(
@@ -95,74 +179,13 @@ export async function assembleRecap(
   mkdirSync(dir, { recursive: true });
 
   try {
-    const silencePath = join(dir, "silence.wav");
-    await run("ffmpeg", [
-      "-y",
-      "-f",
-      "lavfi",
-      "-i",
-      `anullsrc=r=${SAMPLE_RATE}:cl=mono`,
-      "-t",
-      String(SILENCE_SECONDS),
-      "-c:a",
-      "pcm_s16le",
-      silencePath,
-    ]);
-
-    turns.forEach((bytes, index) => writeFileSync(turnPath(dir, index), bytes));
-    const list = [
-      silencePath,
-      ...turns.flatMap((_, index) => [turnPath(dir, index), silencePath]),
-    ].map(concatLine);
-    writeFileSync(join(dir, "concat.txt"), list.join("\n"));
-
-    const assembled = join(dir, "assembled.wav");
-    await run("ffmpeg", [
-      "-y",
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      join(dir, "concat.txt"),
-      "-ar",
-      String(SAMPLE_RATE),
-      "-ac",
-      "1",
-      "-c:a",
-      "pcm_s16le",
-      assembled,
-    ]);
-    await run("ffmpeg", [
-      "-y",
-      "-i",
-      assembled,
-      "-c:a",
-      "libmp3lame",
-      "-b:a",
-      "96k",
-      "-ac",
-      "1",
-      "-ar",
-      String(SAMPLE_RATE),
-      // The `.part` suffix hides the format from ffmpeg; name it explicitly.
-      "-f",
-      "mp3",
-      partPath,
-    ]);
-    const probe = await run("ffprobe", [
-      "-v",
-      "error",
-      "-f",
-      "mp3",
-      "-show_entries",
-      "format=duration",
-      "-of",
-      "default=nw=1:nk=1",
-      partPath,
-    ]);
+    const silencePath = await writeSilenceTrack(dir);
+    const concatPath = writeTurnTracks(dir, turns, silencePath);
+    const assembledPath = await concatWavs(concatPath, join(dir, "assembled.wav"));
+    await encodeMp3(assembledPath, partPath);
+    const durationSec = await probeDuration(partPath);
     renameSync(partPath, audioPath);
-    return { audioPath, durationSec: Number(probe.stdout.trim()) };
+    return { audioPath, durationSec };
   } catch (error) {
     rmSync(partPath, { force: true });
     throw error;

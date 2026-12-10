@@ -63,6 +63,120 @@ function LoadFailureNotice({
 
 const readLocationPath = () => window.location.pathname;
 
+// The account check is the gate's one async dependency: a 401 is signed out, a
+// failed read is unknown, and only the auth server may decide between them.
+function useAccountSession() {
+  const [accountSession, setAccountSession] = useState<Session | null>();
+  const [accountCheckAttempt, setAccountCheckAttempt] = useState(0);
+  const [isAccountCheckFailed, setIsAccountCheckFailed] = useState(false);
+
+  useEffect(() => {
+    let stillMounted = true;
+    const unsubscribeAuthExpired = onAuthExpired(() => {
+      void removePush();
+      resetSettings();
+      if (stillMounted) setAccountSession(null);
+    });
+    setIsAccountCheckFailed(false);
+    void apiFetch("/api/auth/me")
+      .then(async (accountResponse) => {
+        if (!stillMounted) return;
+        if (accountResponse.status === 401) {
+          setAccountSession(null);
+          return;
+        }
+        if (!accountResponse.ok) throw new Error(`HTTP ${accountResponse.status}`);
+        setAccountSession((await accountResponse.json()) as Session);
+      })
+      .catch(() => stillMounted && setIsAccountCheckFailed(true));
+    return () => {
+      stillMounted = false;
+      unsubscribeAuthExpired();
+    };
+  }, [accountCheckAttempt]);
+
+  return {
+    accountSession,
+    setAccountSession,
+    isAccountCheckFailed,
+    retryAccountCheck: () => setAccountCheckAttempt((attempt) => attempt + 1),
+  };
+}
+
+function ModelPromptDialog({
+  isOpen,
+  onDismiss,
+  onOpenSettings,
+}: {
+  isOpen: boolean;
+  onDismiss: () => void;
+  onOpenSettings: () => void;
+}) {
+  return (
+    <Dialog open={isOpen} onOpenChange={(nextOpen) => !nextOpen && onDismiss()}>
+      <DialogContent
+        data-testid="model-prompt"
+        aria-describedby={undefined}
+        className="top-1/2 w-[420px] -translate-y-1/2 p-4"
+      >
+        <DialogTitle className="text-sm font-semibold">Add a model to start asking</DialogTitle>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Model is required to ask; Search is optional. You can keep browsing without one.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button data-testid="model-prompt-dismiss" size="sm" variant="ghost" onClick={onDismiss}>
+            Not now
+          </Button>
+          <Button
+            data-testid="model-prompt-open"
+            size="sm"
+            onClick={() => {
+              onDismiss();
+              onOpenSettings();
+            }}
+          >
+            Open settings
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// The run's first event carries the stored row. Read that id, then let go of
+// the stream: the canvas loads the burrow and reattaches to the same run.
+async function firstCardOfNewAsk(
+  burrowId: string,
+  questionText: string,
+  predictionText?: string,
+  uploadFiles?: File[],
+): Promise<{ cardId: string; failure: string }> {
+  const firstAskController = new AbortController();
+  let failure = "";
+  const cardId = await new Promise<string>((resolveCardId) => {
+    void askApi(
+      {
+        parentId: null,
+        burrowId,
+        origin: { question: questionText },
+        prediction: predictionText,
+        files: uploadFiles,
+      },
+      firstAskController.signal,
+      (streamEvent) => {
+        if (streamEvent.type !== "node.pending") return;
+        firstAskController.abort();
+        resolveCardId(streamEvent.nodeId);
+      },
+    )
+      .catch((askCause) => {
+        failure = errorText(askCause);
+      })
+      .finally(() => resolveCardId(""));
+  });
+  return { cardId, failure };
+}
+
 function OfflineNotice() {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   useEffect(() => {
@@ -85,9 +199,8 @@ function OfflineNotice() {
 }
 
 export function AuthGate() {
-  const [accountSession, setAccountSession] = useState<Session | null>();
-  const [accountCheckAttempt, setAccountCheckAttempt] = useState(0);
-  const [isAccountCheckFailed, setIsAccountCheckFailed] = useState(false);
+  const { accountSession, setAccountSession, isAccountCheckFailed, retryAccountCheck } =
+    useAccountSession();
   const [signInNotice, setSignInNotice] = useState("");
   const [currentPath, setCurrentPath] = useState(readLocationPath);
   const [signInQueryString] = useState(() => window.location.search);
@@ -109,33 +222,6 @@ export function AuthGate() {
     return () => window.removeEventListener("popstate", syncPathFromHistory);
   }, []);
 
-  useEffect(() => {
-    let stillMounted = true;
-    const unsubscribeAuthExpired = onAuthExpired(() => {
-      void removePush();
-      resetSettings();
-      if (stillMounted) setAccountSession(null);
-    });
-    setIsAccountCheckFailed(false);
-    void apiFetch("/api/auth/me")
-      .then(async (accountResponse) => {
-        if (!stillMounted) return;
-        // Only the auth server saying so means signed out; a failed check must
-        // not send a signed-in visitor to the sign-in screen.
-        if (accountResponse.status === 401) {
-          setAccountSession(null);
-          return;
-        }
-        if (!accountResponse.ok) throw new Error(`HTTP ${accountResponse.status}`);
-        setAccountSession((await accountResponse.json()) as Session);
-      })
-      .catch(() => stillMounted && setIsAccountCheckFailed(true));
-    return () => {
-      stillMounted = false;
-      unsubscribeAuthExpired();
-    };
-  }, [accountCheckAttempt]);
-
   // The landing page is public and never redirects. The workspace sends signed-out
   // visitors to sign in, and a signed-in visitor on sign-in goes to the workspace.
   useEffect(() => {
@@ -149,7 +235,7 @@ export function AuthGate() {
     return (
       <LoadFailureNotice
         failureMessage="Couldn't check your account."
-        onRetryLoad={() => setAccountCheckAttempt((attempt) => attempt + 1)}
+        onRetryLoad={retryAccountCheck}
       />
     );
   }
@@ -281,29 +367,12 @@ export function App({
     const createResult = await createBurrow(titleFromAsk(questionText) || "New burrow");
     if ("error" in createResult) return createResult.error;
     const newBurrowId = createResult.burrow.id;
-    const firstAskController = new AbortController();
-    let firstAskFailure = "";
-    const firstCardId = await new Promise<string>((resolveFirstCardId) => {
-      void askApi(
-        {
-          parentId: null,
-          burrowId: newBurrowId,
-          origin: { question: questionText },
-          prediction: predictionText,
-          files: uploadFiles,
-        },
-        firstAskController.signal,
-        (streamEvent) => {
-          if (streamEvent.type !== "node.pending") return;
-          firstAskController.abort();
-          resolveFirstCardId(streamEvent.nodeId);
-        },
-      )
-        .catch((askCause) => {
-          firstAskFailure = errorText(askCause);
-        })
-        .finally(() => resolveFirstCardId(""));
-    });
+    const { cardId: firstCardId, failure: firstAskFailure } = await firstCardOfNewAsk(
+      newBurrowId,
+      questionText,
+      predictionText,
+      uploadFiles,
+    );
     if (!firstCardId) {
       // The burrow exists but is empty; say why the first answer never started.
       toast.error(
@@ -547,36 +616,11 @@ function Workspace({
         }}
       />
 
-      <Dialog
-        open={shouldPromptForModel}
-        onOpenChange={(nextOpen) => !nextOpen && onDismissModelPrompt()}
-      >
-        <DialogContent
-          data-testid="model-prompt"
-          aria-describedby={undefined}
-          className="top-1/2 w-[420px] -translate-y-1/2 p-4"
-        >
-          <DialogTitle className="text-sm font-semibold">Add a model to start asking</DialogTitle>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Model is required to ask; Search is optional. You can keep browsing without one.
-          </p>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button data-testid="model-prompt-dismiss" size="sm" variant="ghost" onClick={onDismissModelPrompt}>
-              Not now
-            </Button>
-            <Button
-              data-testid="model-prompt-open"
-              size="sm"
-              onClick={() => {
-                onDismissModelPrompt();
-                openSettingsOverlay();
-              }}
-            >
-              Open settings
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ModelPromptDialog
+        isOpen={shouldPromptForModel}
+        onDismiss={onDismissModelPrompt}
+        onOpenSettings={() => openSettingsOverlay()}
+      />
 
       {pendingPassage?.step === "confirm" && (
         <SelectionAsk

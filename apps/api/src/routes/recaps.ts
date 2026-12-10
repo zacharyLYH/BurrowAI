@@ -1,7 +1,7 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { Readable } from "node:stream";
 import { Hono } from "hono";
-import type { Recap, RecapDetail, RecapScript } from "@burrowai/types";
+import type { Recap, RecapDetail, RecapScript, RecapState } from "@burrowai/types";
 import type { AuthEnv } from "../auth.ts";
 import { removeRecapAudio } from "../audio.ts";
 import { deleteRecap, getRecap, listRecaps, type StoredRecap } from "../db.ts";
@@ -18,23 +18,39 @@ const titleOf = (script: string): string | undefined => {
   }
 };
 
+const recapStateOf = (recap: StoredRecap): RecapState => {
+  if (recap.audioPath) return "ready";
+  if (recap.error) return "failed";
+  return recap.script ? "synthesizing" : "scripting";
+};
+
 const recapView = (recap: StoredRecap): Recap => {
-  const state = recap.audioPath
-    ? "ready"
-    : recap.error
-      ? "failed"
-      : recap.script
-        ? "synthesizing"
-        : "scripting";
   const title = recap.script ? titleOf(recap.script) : undefined;
   return {
     id: recap.id,
     burrowId: recap.burrowId,
     createdAt: recap.createdAt,
-    state,
+    state: recapStateOf(recap),
     ...(title ? { title } : {}),
     ...(recap.error ? { error: recap.error } : {}),
   };
+};
+
+// `bytes=start-end`, `bytes=start-`, and the suffix form `bytes=-length` all
+// scrub. Null means the header asked for something outside the file.
+const parseByteRange = (rangeHeader: string, size: number): { start: number; end: number } | null => {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader);
+  if (!match || (match[1] === "" && match[2] === "")) return null;
+  const suffix = match[1] === "";
+  const start = suffix ? Math.max(0, size - Number(match[2])) : Number(match[1]);
+  const requestedEnd = !suffix && match[2] ? Number(match[2]) : size - 1;
+  const isValid =
+    Number.isInteger(start) &&
+    Number.isInteger(requestedEnd) &&
+    start >= 0 &&
+    start < size &&
+    requestedEnd >= start;
+  return isValid ? { start, end: Math.min(requestedEnd, size - 1) } : null;
 };
 
 recapRoutes.post("/:id/recaps", (c) => {
@@ -84,30 +100,19 @@ recapRoutes.get("/:id/recaps/:recapId/audio", (c) => {
   }
 
   // `bytes=start-end` and the suffix form `bytes=-length` both scrub.
-  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-  if (!match || (match[1] === "" && match[2] === "")) {
+  const byteRange = parseByteRange(range, size);
+  if (!byteRange) {
     return c.body(null, 416, { "content-range": `bytes */${size}` });
   }
-  const suffix = match[1] === "";
-  const start = suffix ? Math.max(0, size - Number(match[2])) : Number(match[1]);
-  const requestedEnd = !suffix && match[2] ? Number(match[2]) : size - 1;
-  if (
-    !Number.isInteger(start) ||
-    !Number.isInteger(requestedEnd) ||
-    start < 0 ||
-    start > size - 1 ||
-    requestedEnd < start
-  ) {
-    return c.body(null, 416, { "content-range": `bytes */${size}` });
-  }
-  const end = Math.min(requestedEnd, size - 1);
   return c.body(
-    Readable.toWeb(createReadStream(audioPath, { start, end })) as ReadableStream,
+    Readable.toWeb(
+      createReadStream(audioPath, { start: byteRange.start, end: byteRange.end }),
+    ) as ReadableStream,
     206,
     {
       ...headers,
-      "content-length": String(end - start + 1),
-      "content-range": `bytes ${start}-${end}/${size}`,
+      "content-length": String(byteRange.end - byteRange.start + 1),
+      "content-range": `bytes ${byteRange.start}-${byteRange.end}/${size}`,
     },
   );
 });

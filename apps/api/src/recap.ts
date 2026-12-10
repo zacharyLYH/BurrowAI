@@ -1,4 +1,4 @@
-import type { RecapJob, RecapJobState, RecapScript } from "@burrowai/types";
+import type { Node, RecapJob, RecapJobState, RecapScript } from "@burrowai/types";
 import { assembleRecap, removeRecapAudio, sweepRecapFiles, synthesizeTurn } from "./audio.ts";
 import {
   allRecapIds,
@@ -106,108 +106,126 @@ const askJson = <T>(
     onInvalid: (errors) => trace.event("validate.errors", { errors }),
   });
 
+const resumedScript = (job: Job, runTrace: Trace): RecapScript => {
+  const checked = checkScript(JSON.parse(job.resumeScript ?? "null"));
+  if (checked.errors) throw new Error("Stored recap script is invalid.");
+  runTrace.set({ turns: checked.value.turns.length, words: recapWords(checked.value) });
+  advance(job, "synthesizing", "Resuming the audio");
+  return checked.value;
+};
+
+// The writer drafts, then the critic blocks until nothing major is left. Every
+// round is its own span, so a review can be read without guessing call order.
+async function draftScript(
+  job: Job,
+  nodes: Node[],
+  runTrace: Trace,
+  signal: AbortSignal,
+): Promise<RecapScript> {
+  if (nodes.length < 2) throw new Error("Not enough burrow to recap.");
+  const model = readProviderConfigs(job.userId).model;
+  if (!model) throw new Error("Model not configured. Add one in Settings.");
+  const snapshot = recapSnapshot(nodes);
+  runTrace.set({
+    snapshotCards: snapshot.cards,
+    snapshotWords: wordCount(snapshot.text),
+    ...(snapshot.omitted ? { omittedCards: snapshot.omitted } : {}),
+  });
+  advance(
+    job,
+    "drafting",
+    snapshot.omitted
+      ? `Writing the script · omitted ${snapshot.omitted} older cards`
+      : "Writing the script",
+  );
+
+  const write = (round: number, current?: RecapScript, issues: Issue[] = []) =>
+    runTrace.traced(
+      "recap.writer",
+      { round, revision: Boolean(current), cards: snapshot.cards },
+      () =>
+        askJson(
+          model,
+          writerMessages(snapshot.text, current, issues),
+          SCRIPT_FORMAT,
+          checkScript,
+          signal,
+        ),
+      (accepted) => ({
+        title: accepted.title,
+        turns: accepted.turns.length,
+        words: recapWords(accepted),
+      }),
+    );
+
+  // The writer always goes first; the critic only reacts to a script.
+  let script = await write(1);
+  let rounds = 1;
+  for (; rounds <= MAX_REVIEW_ROUNDS; rounds++) {
+    advance(job, "reviewing", `Review round ${rounds}`);
+    const issues = await runTrace.traced(
+      "recap.critic",
+      { round: rounds, turns: script.turns.length, words: recapWords(script) },
+      () =>
+        askJson(
+          model,
+          criticMessages(snapshot.text, script),
+          ISSUES_FORMAT,
+          checkCritique,
+          signal,
+        ),
+      (found) => ({
+        issues: found.length,
+        blockers: found.filter((issue) => issue.severity === "blocker").length,
+        majors: found.filter((issue) => issue.severity === "major").length,
+        minors: found.filter((issue) => issue.severity === "minor").length,
+        categories: [...new Set(found.map((issue) => issue.category))],
+        problems: found.map((issue) => issue.problem),
+      }),
+    );
+    const majors = blocking(issues);
+    if (majors.length === 0) break;
+    if (rounds === MAX_REVIEW_ROUNDS) {
+      throw new Error(`Recap failed review: ${majors[0].problem}`);
+    }
+    advance(job, "drafting", `Revising, round ${rounds}`);
+    script = await write(rounds, script, issues);
+  }
+
+  // Boundary one: a non-empty script means accepted, never a draft.
+  setRecapScript(job.recapId, JSON.stringify(script));
+  runTrace.set({ rounds, turns: script.turns.length, words: recapWords(script) });
+  return script;
+}
+
+async function synthesizeAudio(
+  job: Job,
+  script: RecapScript,
+  tts: ProviderConfig,
+  signal: AbortSignal,
+): Promise<{ audioPath: string }> {
+  const wavs: Buffer[] = [];
+  for (const [index, turn] of script.turns.entries()) {
+    advance(job, "synthesizing", `Turn ${index + 1} of ${script.turns.length}`);
+    wavs.push(await synthesizeTurn(tts, turn.speaker, turn.text, signal));
+  }
+  advance(job, "assembling", "Assembling the audio");
+  return assembleRecap(job.recapId, wavs);
+}
+
 async function produce(job: Job, runTrace: Trace): Promise<void> {
   const { userId, recapId, burrowId } = job;
   const signal = job.abort.signal;
   const started = getBurrow(userId, burrowId);
   if (!started) throw new Error("Burrow deleted");
 
-  let script: RecapScript;
-
-  if (job.resumeScript) {
-    const checked = checkScript(JSON.parse(job.resumeScript));
-    if (checked.errors) throw new Error("Stored recap script is invalid.");
-    script = checked.value;
-    runTrace.set({ turns: script.turns.length, words: recapWords(script) });
-    advance(job, "synthesizing", "Resuming the audio");
-  } else {
-    if (started.nodes.length < 2) throw new Error("Not enough burrow to recap.");
-    const model = readProviderConfigs(userId).model;
-    if (!model) throw new Error("Model not configured. Add one in Settings.");
-    const snapshot = recapSnapshot(started.nodes);
-    runTrace.set({
-      snapshotCards: snapshot.cards,
-      snapshotWords: wordCount(snapshot.text),
-      ...(snapshot.omitted ? { omittedCards: snapshot.omitted } : {}),
-    });
-    advance(
-      job,
-      "drafting",
-      snapshot.omitted
-        ? `Writing the script · omitted ${snapshot.omitted} older cards`
-        : "Writing the script",
-    );
-
-    // One span per agent turn. The provider attempt spans nest under these, so a
-    // review round can be read without guessing which model call was which.
-    const write = (round: number, current?: RecapScript, issues: Issue[] = []) =>
-      runTrace.traced(
-        "recap.writer",
-        { round, revision: Boolean(current), cards: snapshot.cards },
-        () =>
-          askJson(
-            model,
-            writerMessages(snapshot.text, current, issues),
-            SCRIPT_FORMAT,
-            checkScript,
-            signal,
-          ),
-        (accepted) => ({
-          title: accepted.title,
-          turns: accepted.turns.length,
-          words: recapWords(accepted),
-        }),
-      );
-
-    // The writer always goes first; the critic only reacts to a script.
-    script = await write(1);
-    let rounds = 1;
-    for (; rounds <= MAX_REVIEW_ROUNDS; rounds++) {
-      advance(job, "reviewing", `Review round ${rounds}`);
-      const issues = await runTrace.traced(
-        "recap.critic",
-        { round: rounds, turns: script.turns.length, words: recapWords(script) },
-        () =>
-          askJson(
-            model,
-            criticMessages(snapshot.text, script),
-            ISSUES_FORMAT,
-            checkCritique,
-            signal,
-          ),
-        (found) => ({
-          issues: found.length,
-          blockers: found.filter((issue) => issue.severity === "blocker").length,
-          majors: found.filter((issue) => issue.severity === "major").length,
-          minors: found.filter((issue) => issue.severity === "minor").length,
-          categories: [...new Set(found.map((issue) => issue.category))],
-          problems: found.map((issue) => issue.problem),
-        }),
-      );
-      const majors = blocking(issues);
-      if (majors.length === 0) break;
-      if (rounds === MAX_REVIEW_ROUNDS) {
-        throw new Error(`Recap failed review: ${majors[0].problem}`);
-      }
-      advance(job, "drafting", `Revising, round ${rounds}`);
-      script = await write(rounds, script, issues);
-    }
-
-    // Boundary one: a non-empty script means accepted, never a draft.
-    setRecapScript(recapId, JSON.stringify(script));
-    runTrace.set({ rounds, turns: script.turns.length, words: recapWords(script) });
-  }
+  const script = job.resumeScript
+    ? resumedScript(job, runTrace)
+    : await draftScript(job, started.nodes, runTrace, signal);
 
   const tts = readTtsConfig(userId);
   if (!tts) throw new Error("Speech is not configured. Add a speech endpoint in Settings.");
-  const wavs: Buffer[] = [];
-  for (const [index, turn] of script.turns.entries()) {
-    advance(job, "synthesizing", `Turn ${index + 1} of ${script.turns.length}`);
-    wavs.push(await synthesizeTurn(tts, turn.speaker, turn.text, signal));
-  }
-
-  advance(job, "assembling", "Assembling the audio");
-  const { audioPath } = await assembleRecap(recapId, wavs);
+  const { audioPath } = await synthesizeAudio(job, script, tts, signal);
   // A burrow deleted mid-assembly cascaded the row away; do not leave a file.
   if (!recapById(recapId)) throw new Error("Burrow deleted");
   // Boundary two: a non-null path means playable, never a half file.

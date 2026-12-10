@@ -18,6 +18,12 @@ export type AssetResult =
   | { ok: true; asset: NodeAsset }
   | { ok: false; fallback: boolean; reason: string };
 
+const assetFailure = (reason: string, fallback = false): AssetResult => ({
+  ok: false,
+  fallback,
+  reason,
+});
+
 export type UploadFile = { name: string; mime: string; bytes: Buffer };
 
 const mimeMatchesKind = (mime: string, kind: AssetKind) =>
@@ -97,7 +103,7 @@ async function storeAsset(
   id = randomUUID(),
 ): Promise<AssetResult> {
   const checked = admitAsset(bytes, mime);
-  if ("problem" in checked) return { ok: false, fallback: false, reason: checked.problem };
+  if ("problem" in checked) return assetFailure(checked.problem);
   const asset: StoredAsset = {
     id,
     nodeId,
@@ -124,7 +130,7 @@ export async function downloadAsset(
   try {
     url = normalizeAssetUrl(raw);
   } catch {
-    return { ok: false, fallback: true, reason: "The URL is invalid." };
+    return assetFailure("The URL is invalid.", true);
   }
 
   const stored = findAsset(nodeId, url);
@@ -138,15 +144,15 @@ export async function downloadAsset(
     response = await fetch(url, { signal: combined });
   } catch (error) {
     if (signal?.aborted) throw error;
-    return { ok: false, fallback: false, reason: "The download failed." };
+    return assetFailure("The download failed.");
   }
 
   if (!response.ok) {
-    return { ok: false, fallback: false, reason: `The server returned HTTP ${response.status}.` };
+    return assetFailure(`The server returned HTTP ${response.status}.`);
   }
   const length = Number(response.headers.get("content-length") ?? 0);
   if (length > ASSET_BYTE_LIMIT) {
-    return { ok: false, fallback: false, reason: "The file is too large." };
+    return assetFailure("The file is too large.");
   }
 
   let bytes: Buffer | null;
@@ -154,10 +160,10 @@ export async function downloadAsset(
     bytes = await readBytesWithinLimit(response, ASSET_BYTE_LIMIT);
   } catch (error) {
     if (signal?.aborted) throw error;
-    return { ok: false, fallback: false, reason: "The download failed." };
+    return assetFailure("The download failed.");
   }
   if (!bytes) {
-    return { ok: false, fallback: false, reason: "The file is too large." };
+    return assetFailure("The file is too large.");
   }
 
   const mime = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();

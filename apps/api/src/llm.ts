@@ -350,6 +350,44 @@ const emptyReplyDiagnostics = (
   };
 };
 
+// One traced HTTP attempt. The loop owns retry policy; this function owns the
+// request shape and the error it throws for a non-2xx reply.
+const sendProviderRequest = (options: {
+  target: URL;
+  config: ProviderConfig;
+  requestBody: string;
+  referer: string;
+  signal: AbortSignal;
+  attempt: number;
+  sessionId?: string;
+}) =>
+  trace
+    .traced(
+      "model.attempt",
+      { attempt: options.attempt + 1 },
+      async () => {
+        const response = await fetch(options.target, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${options.config.apiKey}`,
+            "user-agent": PROVIDER_APP_NAME,
+            "x-title": PROVIDER_APP_NAME,
+            ...(options.referer ? { "http-referer": options.referer } : {}),
+            ...(options.sessionId ? { "x-session-id": options.sessionId } : {}),
+          },
+          body: options.requestBody,
+          signal: options.signal,
+          redirect: "error",
+        });
+        const responseText = await response.text();
+        if (!response.ok) throw new ProviderHttpError(response.status, responseText);
+        return { responseText, status: response.status };
+      },
+      ({ responseText, status }) => ({ httpStatus: status, chars: responseText.length }),
+    )
+    .then((result) => result.responseText);
+
 // One POST path for chat and search: the caller owns the payload and shapes the
 // response; search passes its body through untouched.
 export async function postToProvider(
@@ -375,31 +413,15 @@ export async function postToProvider(
       : AbortSignal.timeout(timeout);
 
     try {
-      const result = await trace.traced(
-        "model.attempt",
-        { attempt: attempt + 1 },
-        async () => {
-          const response = await fetch(target, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              authorization: `Bearer ${config.apiKey}`,
-              "user-agent": PROVIDER_APP_NAME,
-              "x-title": PROVIDER_APP_NAME,
-              ...(referer ? { "http-referer": referer } : {}),
-              ...(options.sessionId ? { "x-session-id": options.sessionId } : {}),
-            },
-            body: requestBody,
-            signal,
-            redirect: "error",
-          });
-          const responseText = await response.text();
-          if (!response.ok) throw new ProviderHttpError(response.status, responseText);
-          return { responseText, status: response.status };
-        },
-        ({ responseText, status }) => ({ httpStatus: status, chars: responseText.length }),
-      );
-      return result.responseText;
+      return await sendProviderRequest({
+        target,
+        config,
+        requestBody,
+        referer,
+        signal,
+        attempt,
+        sessionId: options.sessionId,
+      });
     } catch (error) {
       // A caller cancellation is not evidence that the provider is unhealthy.
       // Preserve AbortError so the circuit breaker can ignore it.

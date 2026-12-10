@@ -114,6 +114,48 @@ const issueErrors = (value: unknown): { issues: AnswerIssue[]; errors: string[] 
   return { issues, errors };
 };
 
+const titleErrors = (title: unknown, askText: string): string[] => {
+  if (typeof title !== "string" || !title.trim()) return ["TITLE is missing"];
+  if (title.trim().length > TITLE_MAX) {
+    return [`TITLE must be at most ${TITLE_MAX} characters`];
+  }
+  return languageErrors("TITLE", title, askText);
+};
+
+const followupErrors = (followups: unknown, isRootAsk: boolean, askText: string): string[] => {
+  const [minFollowups, maxFollowups] = followupLimits(isRootAsk);
+  const hasCorrectShape =
+    Array.isArray(followups) &&
+    followups.length >= minFollowups &&
+    followups.length <= maxFollowups &&
+    followups.every((item) => typeof item === "string" && item.trim());
+  if (!hasCorrectShape) return [`FOLLOWUPS must list ${minFollowups}–${maxFollowups} questions`];
+  // One message per field: several drifting follow-ups are one problem.
+  return languageErrors("A FOLLOWUP", (followups as string[]).join("\n"), askText).slice(0, 1);
+};
+
+const minorIssueErrors = (minorIssues: unknown): string[] =>
+  !Array.isArray(minorIssues) ||
+  minorIssues.length > MAX_MINOR_ISSUES ||
+  !minorIssues.every((item) => typeof item === "string")
+    ? [`minorIssues must be a list of at most ${MAX_MINOR_ISSUES} strings`]
+    : [];
+
+const revisionSummaryErrors = (
+  rawSummary: unknown,
+  summary: string,
+  hasBlockingIssues: boolean,
+): string[] => {
+  if (typeof rawSummary !== "string") return ["revisionSummary is missing"];
+  if (summary.length > MAX_REVISION_SUMMARY_CHARS) {
+    return [`revisionSummary must be at most ${MAX_REVISION_SUMMARY_CHARS} characters`];
+  }
+  if (hasBlockingIssues && !summary) {
+    return ["revisionSummary must explain why the card is blocking"];
+  }
+  return [];
+};
+
 // A provider can ignore the schema, so the record is checked here too. The
 // blocking list is the verdict: minors never stop a card.
 export function parseAnswerReview(
@@ -124,60 +166,33 @@ export function parseAnswerReview(
   const parsedReply = parseJsonReply(replyContent);
   if (!isRecord(parsedReply)) return { errors: ["Review must be a JSON object"] };
 
-  const errors: string[] = [];
-  const { title, followups, minorIssues } = parsedReply;
   const { issues: blockingIssues, errors: blockingErrors } = issueErrors(
     parsedReply.blockingIssues,
   );
-  errors.push(...blockingErrors);
-
-  if (typeof title !== "string" || !title.trim()) errors.push("TITLE is missing");
-  else if (title.trim().length > TITLE_MAX) {
-    errors.push(`TITLE must be at most ${TITLE_MAX} characters`);
-  } else errors.push(...languageErrors("TITLE", title, askText));
-
-  const [minFollowups, maxFollowups] = followupLimits(isRootAsk);
-  if (
-    !Array.isArray(followups) ||
-    followups.length < minFollowups ||
-    followups.length > maxFollowups ||
-    !followups.every((item) => typeof item === "string" && item.trim())
-  ) {
-    errors.push(`FOLLOWUPS must list ${minFollowups}–${maxFollowups} questions`);
-  } else {
-    // One message per field: several drifting follow-ups are one problem.
-    errors.push(
-      ...languageErrors("A FOLLOWUP", (followups as string[]).join("\n"), askText).slice(0, 1),
-    );
-  }
-
-  if (
-    !Array.isArray(minorIssues) ||
-    minorIssues.length > MAX_MINOR_ISSUES ||
-    !minorIssues.every((item) => typeof item === "string")
-  ) {
-    errors.push(`minorIssues must be a list of at most ${MAX_MINOR_ISSUES} strings`);
-  }
-
   const revisionSummary =
     typeof parsedReply.revisionSummary === "string" ? parsedReply.revisionSummary.trim() : "";
-  if (typeof parsedReply.revisionSummary !== "string") {
-    errors.push("revisionSummary is missing");
-  } else if (revisionSummary.length > MAX_REVISION_SUMMARY_CHARS) {
-    errors.push(`revisionSummary must be at most ${MAX_REVISION_SUMMARY_CHARS} characters`);
-  } else if (blockingIssues.length && !revisionSummary) {
-    errors.push("revisionSummary must explain why the card is blocking");
-  }
-
+  const errors = [
+    ...blockingErrors,
+    ...titleErrors(parsedReply.title, askText),
+    ...followupErrors(parsedReply.followups, isRootAsk, askText),
+    ...minorIssueErrors(parsedReply.minorIssues),
+    ...revisionSummaryErrors(
+      parsedReply.revisionSummary,
+      revisionSummary,
+      blockingIssues.length > 0,
+    ),
+  ];
   if (errors.length) return { errors };
 
   return {
     value: {
-      title: (title as string).trim(),
-      followups: (followups as string[]).map((followup) => followup.trim()),
+      title: (parsedReply.title as string).trim(),
+      followups: (parsedReply.followups as string[]).map((followup) => followup.trim()),
       // Only blocking issues can stop a card.
       blockingIssues,
-      minorIssues: (minorIssues as string[]).map((issue) => issue.trim()).filter(Boolean),
+      minorIssues: (parsedReply.minorIssues as string[])
+        .map((issue) => issue.trim())
+        .filter(Boolean),
       revisionSummary,
     },
   };

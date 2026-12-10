@@ -18,6 +18,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isString = (value: unknown) => typeof value === "string";
 
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
 const nonEmpty = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
 
@@ -32,26 +35,26 @@ export const isOrigin = (value: unknown): value is Origin =>
 
 export const isCoords = (value: unknown): value is Coords => {
   if (!isRecord(value)) return false;
-  const { x, y } = value;
-  return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y);
+  return isFiniteNumber(value.x) && isFiniteNumber(value.y);
 };
 
 // A card size: both sides positive, so a resize can never collapse a card.
 export const isSize = (value: unknown): value is Size => {
   if (!isRecord(value)) return false;
-  const { width, height } = value;
   return (
-    typeof width === "number" &&
-    typeof height === "number" &&
-    Number.isFinite(width) &&
-    Number.isFinite(height) &&
-    width > 0 &&
-    height > 0
+    isFiniteNumber(value.width) &&
+    isFiniteNumber(value.height) &&
+    value.width > 0 &&
+    value.height > 0
   );
 };
 
 export const isViewport = (value: unknown): value is Viewport =>
-  isCoords(value) && Number.isFinite((value as Viewport).zoom) && (value as Viewport).zoom > 0;
+  isRecord(value) &&
+  isFiniteNumber(value.x) &&
+  isFiniteNumber(value.y) &&
+  isFiniteNumber(value.zoom) &&
+  value.zoom > 0;
 
 // One title rule for burrows and cards: trimmed, 1–TITLE_MAX characters.
 export const validTitle = (title: string) => title.length >= 1 && title.length <= TITLE_MAX;
@@ -68,31 +71,41 @@ export type AskBody = {
 // The ask payload is checked before the handler touches the database. A retry
 // names `nodeId` and may omit origin; a new card must name origin, and a new
 // root must name its burrow. Everything else is inheritance.
-export const parseAsk = (value: unknown): { body: AskBody } | { error: string } => {
-  if (!isRecord(value)) return { error: "invalid ask" };
-  const body: AskBody = {};
-  const { nodeId, parentId, burrowId, origin, prediction } = value;
+const parseAskRefs = (
+  value: Record<string, unknown>,
+): { refs: Omit<AskBody, "origin"> } | { error: string } => {
+  const refs: Omit<AskBody, "origin"> = {};
+  const { nodeId, parentId, burrowId, prediction } = value;
 
   if (nodeId !== undefined) {
     if (!nonEmpty(nodeId)) return { error: "nodeId must be a string" };
-    body.nodeId = nodeId;
+    refs.nodeId = nodeId;
   }
   if (parentId !== undefined) {
     if (parentId !== null && !nonEmpty(parentId)) {
       return { error: "parentId must be a string or null" };
     }
-    body.parentId = parentId;
+    refs.parentId = parentId;
   }
   if (burrowId !== undefined) {
     if (!nonEmpty(burrowId)) return { error: "burrowId must be a string" };
-    body.burrowId = burrowId;
+    refs.burrowId = burrowId;
   }
   if (prediction !== undefined) {
     if (typeof prediction !== "string") return { error: "prediction must be a string" };
-    body.prediction = prediction;
+    refs.prediction = prediction;
   }
+  return { refs };
+};
 
+export const parseAsk = (value: unknown): { body: AskBody } | { error: string } => {
+  if (!isRecord(value)) return { error: "invalid ask" };
+  const parsedRefs = parseAskRefs(value);
+  if ("error" in parsedRefs) return parsedRefs;
+  const body: AskBody = { ...parsedRefs.refs };
   const retry = body.nodeId !== undefined;
+
+  const { origin } = value;
   if (origin !== undefined) {
     if (!isOrigin(origin)) return { error: "origin invalid" };
     if (!retry && !origin.question.trim() && !origin.preset?.instruction.trim()) {
@@ -190,6 +203,28 @@ const isPreset = (value: unknown): value is Preset =>
 const isPresetList = (value: unknown): value is Preset[] =>
   Array.isArray(value) && value.every(isPreset);
 
+type PresetPatch = NonNullable<SettingsPatch["presets"]>;
+
+// A preset patch is a partial set: any field may be omitted, but nothing that
+// is present may be the wrong shape.
+const parsePresetsPatch = (value: unknown): { presets: PresetPatch } | { error: string } => {
+  if (!isRecord(value)) return { error: "bad presets" };
+  const presets: PresetPatch = {};
+  if (value.link !== undefined) {
+    if (typeof value.link !== "boolean") return { error: "bad presets" };
+    presets.link = value.link;
+  }
+  if (value.selection !== undefined) {
+    if (!isPresetList(value.selection)) return { error: "bad presets" };
+    presets.selection = value.selection;
+  }
+  if (value.followUp !== undefined) {
+    if (!isPresetList(value.followUp)) return { error: "bad presets" };
+    presets.followUp = value.followUp;
+  }
+  return Object.keys(presets).length === 0 ? { error: "nothing to patch" } : { presets };
+};
+
 export const parseSettingsPatch = (
   value: unknown,
 ): { body: SettingsPatch } | { error: string } => {
@@ -213,22 +248,9 @@ export const parseSettingsPatch = (
     body.readingSize = size;
   }
   if (value.presets !== undefined) {
-    if (!isRecord(value.presets)) return { error: "bad presets" };
-    const presets: NonNullable<SettingsPatch["presets"]> = {};
-    if (value.presets.link !== undefined) {
-      if (typeof value.presets.link !== "boolean") return { error: "bad presets" };
-      presets.link = value.presets.link;
-    }
-    if (value.presets.selection !== undefined) {
-      if (!isPresetList(value.presets.selection)) return { error: "bad presets" };
-      presets.selection = value.presets.selection;
-    }
-    if (value.presets.followUp !== undefined) {
-      if (!isPresetList(value.presets.followUp)) return { error: "bad presets" };
-      presets.followUp = value.presets.followUp;
-    }
-    if (Object.keys(presets).length === 0) return { error: "nothing to patch" };
-    body.presets = presets;
+    const parsedPresets = parsePresetsPatch(value.presets);
+    if ("error" in parsedPresets) return parsedPresets;
+    body.presets = parsedPresets.presets;
   }
   if (Object.keys(body).length === 0) return { error: "nothing to patch" };
   return { body };
@@ -236,11 +258,9 @@ export const parseSettingsPatch = (
 
 export type ProviderInput = { baseUrl: string; model: string; apiKey?: string };
 
-export const parseProvider = (value: unknown): { body: ProviderInput } | { error: string } => {
-  if (!isRecord(value)) return { error: "invalid provider" };
-  const rawUrl = trimmedText(value.baseUrl);
-  const model = trimmedText(value.model);
-  const apiKey = trimmedText(value.apiKey);
+// Accept a pasted endpoint URL as the base: the request builders append their
+// own path, so keeping /chat/completions or /audio/speech would double it.
+const parseBaseUrl = (rawUrl: string): { baseUrl: string } | { error: string } => {
   if (rawUrl.length > 2048) return { error: "baseUrl is too long" };
   try {
     const parsed = new URL(rawUrl);
@@ -250,16 +270,23 @@ export const parseProvider = (value: unknown): { body: ProviderInput } | { error
   } catch {
     return { error: "Enter a valid base URL" };
   }
-  if (!model) return { error: "model is required" };
-  if (model.length > 200) return { error: "model is too long" };
-  if (apiKey.length > 4096) return { error: "apiKey is too long" };
-  // Accept a pasted endpoint URL as the base: the request builders append their
-  // own path, so keeping /chat/completions or /audio/speech would double it.
   const baseUrl = rawUrl
     .replace(/\/+$/, "")
     .replace(/\/(?:chat\/completions|audio\/speech)$/, "")
     .replace(/\/+$/, "");
-  return { body: { baseUrl, model, ...(apiKey ? { apiKey } : {}) } };
+  return { baseUrl };
+};
+
+export const parseProvider = (value: unknown): { body: ProviderInput } | { error: string } => {
+  if (!isRecord(value)) return { error: "invalid provider" };
+  const baseUrl = parseBaseUrl(trimmedText(value.baseUrl));
+  if ("error" in baseUrl) return baseUrl;
+  const model = trimmedText(value.model);
+  const apiKey = trimmedText(value.apiKey);
+  if (!model) return { error: "model is required" };
+  if (model.length > 200) return { error: "model is too long" };
+  if (apiKey.length > 4096) return { error: "apiKey is too long" };
+  return { body: { baseUrl: baseUrl.baseUrl, model, ...(apiKey ? { apiKey } : {}) } };
 };
 
 export const parsePushEndpoint = (

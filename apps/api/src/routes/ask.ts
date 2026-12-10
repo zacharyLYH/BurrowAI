@@ -12,7 +12,7 @@ import type { AuthEnv } from "../auth.ts";
 import { getBurrow, getNode, hasRoot, putNode } from "../db.ts";
 import { startRun } from "../runs.ts";
 import { relay } from "../stream.ts";
-import { parseAsk, trimmedText } from "../validation.ts";
+import { parseAsk, trimmedText, type AskBody } from "../validation.ts";
 
 type AskRequestData = { body: unknown; files: UploadFile[] };
 
@@ -58,7 +58,7 @@ async function readAskRequest(c: Context<AuthEnv>): Promise<AskRequestData> {
   return { body: askBody, files };
 }
 
-// New cards append after the rightmost card on the parent's row, never on top
+// A new card appends after the rightmost card on the parent's row, never on top
 // of a sibling; the client centers the result.
 const nextCardPosition = (burrowCards: Node[], parentCard: Node | null): Coords => {
   const rowY = parentCard?.position.y ?? 0;
@@ -72,6 +72,56 @@ const nextCardPosition = (burrowCards: Node[], parentCard: Node | null): Coords 
   return { x: rightmostX + NODE_STEP, y: rowY };
 };
 
+type AskTarget = {
+  existingCard: Node | null;
+  parentId: string | null;
+  parentCard: Node | null;
+  burrowId: string;
+  burrowView: NonNullable<ReturnType<typeof getBurrow>>;
+};
+
+// Every ownership check the ask needs, before a row is touched. A retry reuses
+// its stored parent; a new ask inherits the parent's burrow when it omits one.
+const resolveAskTarget = (
+  userId: string,
+  request: AskBody,
+): { target: AskTarget } | { error: string; status: 400 | 404 | 409 } => {
+  const existingCard = request.nodeId ? getNode(userId, request.nodeId) : null;
+  if (request.nodeId && !existingCard) return { error: "node not found", status: 404 };
+
+  const parentId = existingCard ? existingCard.parentId : (request.parentId ?? null);
+  const parentCard = parentId ? getNode(userId, parentId) : null;
+  if (parentId && !parentCard) return { error: "parent not found", status: 404 };
+
+  const burrowId = existingCard?.burrowId ?? parentCard?.burrowId ?? request.burrowId;
+  if (!burrowId) return { error: "burrow required", status: 400 };
+  // A card cannot follow a parent from another burrow; the mismatch is a stale
+  // client, not a request to move the row.
+  if (request.burrowId && request.burrowId !== burrowId) {
+    return { error: "parent is in another burrow", status: 409 };
+  }
+
+  const burrowView = getBurrow(userId, burrowId);
+  if (!burrowView) return { error: "burrow not found", status: 404 };
+  // The root slot is taken even by a soft-deleted root; a new burrow is the way
+  // to start a new tree.
+  if (!existingCard && !parentId && hasRoot(userId, burrowId)) {
+    return { error: "burrow already has a root", status: 409 };
+  }
+  return { target: { existingCard, parentId, parentCard, burrowId, burrowView } };
+};
+
+// The row lands before uploads because asset rows reference the node. A failed
+// upload still leaves the ask usable; only successful files become attachments.
+const attachUploads = async (userId: string, card: Node, files: UploadFile[]) => {
+  const storedAssets = await Promise.all(files.map((file) => uploadAsset(card.id, file)));
+  card.attachments = [
+    ...card.attachments,
+    ...storedAssets.flatMap((assetResult) => (assetResult.ok ? [assetResult.asset.url] : [])),
+  ];
+  putNode(userId, card);
+};
+
 export async function ask(c: Context<AuthEnv>) {
   const userId = c.get("userId");
   const { body: rawAskBody, files } = await readAskRequest(c);
@@ -81,37 +131,10 @@ export async function ask(c: Context<AuthEnv>) {
 
   const parsedAsk = parseAsk(rawAskBody);
   if ("error" in parsedAsk) return c.json({ error: parsedAsk.error }, 400);
-  const {
-    nodeId,
-    parentId: requestedParent,
-    burrowId: requestedBurrow,
-  } = parsedAsk.body;
 
-  const existingCard = nodeId ? getNode(userId, nodeId) : null;
-  if (nodeId && !existingCard) return c.json({ error: "node not found" }, 404);
-
-  // Retry reuses the stored parent; only a new ask picks one.
-  const parentId = existingCard ? existingCard.parentId : (requestedParent ?? null);
-  const parentCard = parentId ? getNode(userId, parentId) : null;
-  if (parentId && !parentCard) return c.json({ error: "parent not found" }, 404);
-
-  // A root ask must name its burrow (parseAsk enforces it). Children inherit the
-  // parent's burrow when the client omits it.
-  const burrowId = existingCard?.burrowId ?? parentCard?.burrowId ?? requestedBurrow;
-  if (!burrowId) return c.json({ error: "burrow required" }, 400);
-  // A card cannot follow a parent from another burrow; the mismatch is a stale
-  // client, not a request to move the row.
-  if (requestedBurrow && requestedBurrow !== burrowId) {
-    return c.json({ error: "parent is in another burrow" }, 409);
-  }
-  // A root ask targets the selected burrow; ownership is checked before write.
-  const burrowView = getBurrow(userId, burrowId);
-  if (!burrowView) return c.json({ error: "burrow not found" }, 404);
-  // The root slot is taken even by a soft-deleted root; a new burrow is the way
-  // to start a new tree.
-  if (!existingCard && !parentId && hasRoot(userId, burrowId)) {
-    return c.json({ error: "burrow already has a root" }, 409);
-  }
+  const resolution = resolveAskTarget(userId, parsedAsk.body);
+  if ("error" in resolution) return c.json({ error: resolution.error }, resolution.status);
+  const { existingCard, parentId, parentCard, burrowId, burrowView } = resolution.target;
 
   // A new ask supplies the origin; a retry keeps the one already on the row.
   const origin = existingCard?.origin ?? parsedAsk.body.origin;
@@ -140,24 +163,12 @@ export async function ask(c: Context<AuthEnv>) {
     ...(existingCard?.pinned ? { pinned: true } : {}),
     status: "pending",
     error: "",
-    position:
-      existingCard?.position ?? nextCardPosition(burrowView.nodes, parentCard),
+    position: existingCard?.position ?? nextCardPosition(burrowView.nodes, parentCard),
     createdAt: existingCard?.createdAt ?? Date.now(),
     updatedAt: Date.now(),
   };
-  // The asset rows reference the node, so the row lands first; uploads then
-  // extend the same node before its pending event is broadcast.
   putNode(userId, newCard);
-  if (files.length) {
-    const storedAssets = await Promise.all(
-      files.map((file) => uploadAsset(cardId, file)),
-    );
-    const attachmentUrls = storedAssets.flatMap((assetResult) =>
-      assetResult.ok ? [assetResult.asset.url] : [],
-    );
-    newCard.attachments = [...newCard.attachments, ...attachmentUrls];
-    putNode(userId, newCard);
-  }
+  if (files.length) await attachUploads(userId, newCard, files);
 
   return relay(
     c,

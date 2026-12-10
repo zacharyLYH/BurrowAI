@@ -64,15 +64,8 @@ const firstErrorLine = (error: unknown) =>
 // fragment, not an answer, so it must not ship as one.
 const MIN_ANSWER_WORDS = 6;
 
-// Only the body is checked here. Title and follow-up shape belong to the
-// critic's structured record, so a bounce can never touch them.
-export async function checkAnswerBody(
-  answerBody: string,
-  evidenceUrls: ReadonlySet<string> = new Set(),
-  askText = "",
-): Promise<AnswerIssue[]> {
+const contentIssues = (answerBody: string, askText: string): AnswerIssue[] => {
   const bodyIssues: AnswerIssue[] = [];
-
   if (!answerBody.trim()) {
     bodyIssues.push({ failureClass: "substance", problem: "Answer body is empty" });
   } else if (wordCount(answerBody) < MIN_ANSWER_WORDS) {
@@ -88,74 +81,106 @@ export async function checkAnswerBody(
       problem,
     })),
   );
-  if ((answerBody.match(CODE_FENCE_PATTERN) ?? []).length % 2) {
-    bodyIssues.push({ failureClass: "format", problem: "Unclosed code fence" });
+  return bodyIssues;
+};
+
+const fenceIssue = (answerBody: string): AnswerIssue | null =>
+  (answerBody.match(CODE_FENCE_PATTERN) ?? []).length % 2
+    ? { failureClass: "format", problem: "Unclosed code fence" }
+    : null;
+
+const parseMarkdown = (answerBody: string): { tree: MarkdownNode; issues: AnswerIssue[] } => {
+  try {
+    return { tree: markdownParser.parse(answerBody) as MarkdownNode, issues: [] };
+  } catch (error) {
+    return {
+      tree: { type: "root" },
+      issues: [
+        { failureClass: "format", problem: `Markdown error: ${firstErrorLine(error)}` },
+      ],
+    };
   }
+};
+
+const codeBlockWrappingIssue = (tree: MarkdownNode): AnswerIssue | null =>
+  tree.children?.length === 1 && tree.children[0].type === "code"
+    ? { failureClass: "format", problem: "Answer is wrapped in one code block" }
+    : null;
+
+const mathIssue = (node: MarkdownNode): AnswerIssue | null => {
+  if (node.type !== "inlineMath" && node.type !== "math") return null;
+  try {
+    renderToString(node.value ?? "", { throwOnError: true, displayMode: node.type === "math" });
+    return null;
+  } catch (error) {
+    return { failureClass: "format", problem: `Math error: ${firstErrorLine(error)}` };
+  }
+};
+
+const mermaidIssue = async (
+  node: MarkdownNode,
+  mermaidParser: { parse: (source: string) => Promise<unknown> } | null,
+): Promise<AnswerIssue | null> => {
+  if (!mermaidParser || node.type !== "code" || node.lang !== "mermaid") return null;
+  try {
+    await mermaidParser.parse(node.value ?? "");
+    return null;
+  } catch (error) {
+    const parserMessage = firstErrorLine(error);
+    // The parser occasionally wants browser globals it does not need for
+    // syntax. That is a checker limitation, not a bad diagram.
+    return /DOMPurify|document is not defined|window is not defined/i.test(parserMessage)
+      ? null
+      : { failureClass: "format", problem: `Mermaid error: ${parserMessage}` };
+  }
+};
+
+const linkIssue = (
+  node: MarkdownNode,
+  evidenceUrls: ReadonlySet<string>,
+): AnswerIssue | null => {
+  const isLink = node.type === "link" || node.type === "image" || node.type === "definition";
+  if (!isLink || !node.url) return null;
+  if (!WEB_URL_PATTERN.test(node.url)) {
+    return { failureClass: "links", problem: `Answer link is not HTTP(S): ${node.url}` };
+  }
+  if (evidenceUrls.size && node.url.startsWith("http") && !evidenceUrls.has(node.url)) {
+    return {
+      failureClass: "links",
+      problem: `Answer link is not in evidence: ${node.url}; allowed: ${[...evidenceUrls].join(", ")}`,
+    };
+  }
+  return null;
+};
+
+// Only the body is checked here. Title and follow-up shape belong to the
+// critic's structured record, so a bounce can never touch them.
+export async function checkAnswerBody(
+  answerBody: string,
+  evidenceUrls: ReadonlySet<string> = new Set(),
+  askText = "",
+): Promise<AnswerIssue[]> {
+  const bodyIssues = contentIssues(answerBody, askText);
+  const unclosedFence = fenceIssue(answerBody);
+  if (unclosedFence) bodyIssues.push(unclosedFence);
   const windup = windupProblem(answerBody);
   if (windup) bodyIssues.push({ failureClass: "style", problem: windup });
 
-  let markdownTree: MarkdownNode = { type: "root" };
-  try {
-    markdownTree = markdownParser.parse(answerBody) as MarkdownNode;
-  } catch (error) {
-    bodyIssues.push({ failureClass: "format", problem: `Markdown error: ${firstErrorLine(error)}` });
-  }
-  const markdownNodes = flattenMarkdown(markdownTree);
-  if (markdownTree.children?.length === 1 && markdownTree.children[0].type === "code") {
-    bodyIssues.push({ failureClass: "format", problem: "Answer is wrapped in one code block" });
-  }
+  const { tree, issues: parseIssues } = parseMarkdown(answerBody);
+  bodyIssues.push(...parseIssues);
+  const wrappingIssue = codeBlockWrappingIssue(tree);
+  if (wrappingIssue) bodyIssues.push(wrappingIssue);
 
   const mermaidParser = answerBody.includes("```mermaid")
     ? (await import("mermaid")).default
     : null;
-  for (const markdownNode of markdownNodes) {
-    if (markdownNode.type === "inlineMath" || markdownNode.type === "math") {
-      try {
-        renderToString(markdownNode.value ?? "", {
-          throwOnError: true,
-          displayMode: markdownNode.type === "math",
-        });
-      } catch (error) {
-        bodyIssues.push({
-          failureClass: "format",
-          problem: `Math error: ${firstErrorLine(error)}`,
-        });
-      }
-    }
-    if (mermaidParser && markdownNode.type === "code" && markdownNode.lang === "mermaid") {
-      try {
-        await mermaidParser.parse(markdownNode.value ?? "");
-      } catch (error) {
-        const parserMessage = firstErrorLine(error);
-        // The parser occasionally wants browser globals it does not need for
-        // syntax. That is a checker limitation, not a bad diagram.
-        if (!/DOMPurify|document is not defined|window is not defined/i.test(parserMessage)) {
-          bodyIssues.push({
-            failureClass: "format",
-            problem: `Mermaid error: ${parserMessage}`,
-          });
-        }
-      }
-    }
-    if (
-      (markdownNode.type === "link" ||
-        markdownNode.type === "image" ||
-        markdownNode.type === "definition") &&
-      markdownNode.url
-    ) {
-      const linkUrl = markdownNode.url;
-      if (!WEB_URL_PATTERN.test(linkUrl)) {
-        bodyIssues.push({
-          failureClass: "links",
-          problem: `Answer link is not HTTP(S): ${linkUrl}`,
-        });
-      } else if (evidenceUrls.size && linkUrl.startsWith("http") && !evidenceUrls.has(linkUrl)) {
-        bodyIssues.push({
-          failureClass: "links",
-          problem: `Answer link is not in evidence: ${linkUrl}; allowed: ${[...evidenceUrls].join(", ")}`,
-        });
-      }
-    }
+  for (const markdownNode of flattenMarkdown(tree)) {
+    const nodeProblems = [
+      mathIssue(markdownNode),
+      await mermaidIssue(markdownNode, mermaidParser),
+      linkIssue(markdownNode, evidenceUrls),
+    ];
+    bodyIssues.push(...nodeProblems.filter((issue): issue is AnswerIssue => issue !== null));
   }
 
   return bodyIssues;

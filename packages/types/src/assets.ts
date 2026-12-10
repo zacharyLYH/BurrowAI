@@ -76,29 +76,18 @@ export function normalizeAssetUrl(raw: string) {
 const startsWith = (bytes: Uint8Array, text: string) =>
   new TextDecoder().decode(bytes.slice(0, text.length)) === text;
 
+const hasPrefix = (bytes: Uint8Array, ...expected: number[]) =>
+  expected.every((byte, index) => bytes[index] === byte);
+
 // Magic bytes are the authority; the content-type must agree with them.
 export function detectAssetKind(bytes: Uint8Array): AssetKind | null {
   if (startsWith(bytes, "%PDF-")) return "pdf";
-  if (
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
-    return "image";
-  }
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image";
+  if (hasPrefix(bytes, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image";
+  if (hasPrefix(bytes, 0xff, 0xd8, 0xff)) return "image";
   if (startsWith(bytes, "GIF87a") || startsWith(bytes, "GIF89a")) return "image";
   if (startsWith(bytes, "RIFF") && startsWith(bytes.slice(8), "WEBP")) return "image";
-  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return "image";
-  if (
-    (bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0x00) ||
-    (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0x00 && bytes[3] === 0x2a)
-  ) {
+  if (hasPrefix(bytes, 0x42, 0x4d)) return "image";
+  if (hasPrefix(bytes, 0x49, 0x49, 0x2a, 0x00) || hasPrefix(bytes, 0x4d, 0x4d, 0x00, 0x2a)) {
     return "image";
   }
   const head = new TextDecoder().decode(bytes.slice(0, 512)).trimStart().toLowerCase();

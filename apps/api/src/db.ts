@@ -241,10 +241,11 @@ const anyNodeRow = selectNode("");
 export const getNode = (userId: string, id: string): Node | null =>
   maybe(liveNodeRow, toNode, id, userId);
 
+const burrowRowById = db.prepare(
+  `SELECT ${BURROW_COLUMNS} FROM burrows WHERE id = ? AND user_id = ?`,
+);
 const burrowRow = (userId: string, id: string) =>
-  db.prepare(`SELECT ${BURROW_COLUMNS} FROM burrows WHERE id = ? AND user_id = ?`).get(id, userId) as
-    | BurrowRow
-    | undefined;
+  burrowRowById.get(id, userId) as BurrowRow | undefined;
 
 const burrowNodes = db.prepare(
   `SELECT ${NODE_COLUMNS} FROM nodes WHERE burrow_id = ? AND deleted_at IS NULL ORDER BY created_at, id`,

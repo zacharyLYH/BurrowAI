@@ -47,8 +47,13 @@ test.beforeEach(async () => {
   for (const recap of database.listRecaps(fixtureBurrow.userId, fixtureBurrow.id) ?? []) {
     database.deleteRecapRow(recap.id);
   }
-  rmSync(join(dataDir, "recaps"), { recursive: true, force: true });
+  rmSync(recapsDir(), { recursive: true, force: true });
 });
+
+// db.ts resolves DATA_DIR once, when it is first imported in this worker. An
+// earlier in-process spec may have imported it first, so audio paths must come
+// from the module resumeRecaps actually reads, not from this spec's env var.
+const recapsDir = () => join(database.dataDir, "recaps");
 
 const waitForReady = async (recapId: string) => {
   await expect
@@ -58,13 +63,13 @@ const waitForReady = async (recapId: string) => {
   await expect.poll(() => api.recapJob(fixtureBurrow.id)).toBeNull();
 };
 
-const recapAudioPath = (recapId: string) => join(dataDir, "recaps", `${recapId}.mp3`);
+const recapAudioPath = (recapId: string) => join(recapsDir(), `${recapId}.mp3`);
 
 test("boot deletes audio whose recap row is gone and keeps live audio", async () => {
   const recap = database.createRecap(fixtureBurrow.userId, fixtureBurrow.id)!;
   const live = recapAudioPath(recap.id);
   const orphan = recapAudioPath("orphan");
-  mkdirSync(join(dataDir, "recaps"), { recursive: true });
+  mkdirSync(recapsDir(), { recursive: true });
   writeFileSync(live, "audio");
   writeFileSync(orphan, "audio");
   database.setRecapAudio(recap.id, live);

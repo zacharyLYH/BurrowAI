@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { RecapScript } from "@burrowai/types";
+import type { Recap, RecapScript } from "@burrowai/types";
 import { Bubble, BubbleContent, BubbleGroup } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -92,6 +92,119 @@ function Transcript({ script }: { script: RecapScript }) {
   );
 }
 
+function CurrentRecapCard({
+  burrowId,
+  recap,
+  script,
+  liveDetail,
+  onDelete,
+}: {
+  burrowId: string;
+  recap: Recap;
+  script: RecapScript | null;
+  liveDetail: string | null;
+  onDelete: () => void;
+}) {
+  return (
+    <Card data-testid="recap-current" className="gap-2 p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="min-w-0 truncate text-sm font-semibold">
+          {script?.title ?? recap.title ?? "New recap"}
+        </span>
+        <span className="db-hint shrink-0">
+          {recap.state === "ready" ? `generated ${ago(recap.createdAt)}` : "in progress"}
+        </span>
+      </div>
+
+      {liveDetail && <ProgressLine detail={liveDetail} />}
+
+      {recap.state === "ready" ? (
+        <audio
+          data-testid="recap-player"
+          controls
+          preload="metadata"
+          className="w-full"
+          src={audioUrl(burrowId, recap.id)}
+        />
+      ) : (
+        <Skeleton className="h-9 w-full" aria-hidden />
+      )}
+
+      <div className="flex items-center justify-between gap-2">
+        {recap.state === "ready" ? (
+          <a
+            data-testid="recap-download"
+            className="text-xs underline underline-offset-2"
+            href={audioUrl(burrowId, recap.id)}
+            download={`${script?.title ?? "recap"}.mp3`}
+          >
+            Download
+          </a>
+        ) : (
+          <span className="db-hint">
+            {recap.state === "synthesizing"
+              ? "Recording the voices…"
+              : "Audio is missing; generate again."}
+          </span>
+        )}
+        {!liveDetail && (
+          <Button
+            data-testid={`recap-delete-${recap.id}`}
+            size="xs"
+            variant="destructive"
+            onClick={onDelete}
+          >
+            Delete
+          </Button>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function EarlierRecaps({
+  recaps,
+  onSelect,
+  onDelete,
+}: {
+  recaps: Recap[];
+  onSelect: (recapId: string) => void;
+  onDelete: (recapId: string) => void;
+}) {
+  return (
+    <section className="space-y-2">
+      <h3 className="text-[11px] font-semibold uppercase text-muted-foreground">
+        Earlier recaps · {recaps.length}
+      </h3>
+      {recaps.map((recap) => (
+        <Card key={recap.id} className="p-2">
+          <div className="flex items-center gap-2">
+            <Button
+              data-testid={`recap-row-${recap.id}`}
+              size="xs"
+              variant="ghost"
+              className="min-w-0 flex-1 justify-start"
+              onClick={() => onSelect(recap.id)}
+            >
+              <span className="truncate">▶ {recap.title ?? "Recap"}</span>
+            </Button>
+            <span className="db-hint shrink-0">{ago(recap.createdAt)}</span>
+            <Button
+              data-testid={`recap-delete-${recap.id}`}
+              size="xs"
+              variant="destructive"
+              aria-label="Delete recap"
+              onClick={() => onDelete(recap.id)}
+            >
+              Delete
+            </Button>
+          </div>
+        </Card>
+      ))}
+    </section>
+  );
+}
+
 export function RecapSheet({
   burrowId,
   onClose,
@@ -105,14 +218,19 @@ export function RecapSheet({
 
   const selected = recaps.find((recap) => recap.id === selectedId) ?? recaps[0] ?? null;
   const selectedIdResolved = selected?.id;
-  const isLive = job !== null && job.state !== "failed" && job.state !== "ready";
-  const ownsSelected = isLive && job.recapId === selected?.id;
+  const hasLiveJob = job !== null && job.state !== "failed" && job.state !== "ready";
+  const liveJobIsSelected = hasLiveJob && job.recapId === selected?.id;
+  const liveScriptReady = liveJobIsSelected && script !== null;
+  const showProgressCard = hasLiveJob && !liveScriptReady;
+  const showCurrentCard =
+    selected !== null && selected.state !== "failed" && !(liveJobIsSelected && !script);
   const earlier = recaps.filter((recap) => recap.id !== selected?.id);
   // A failed job carries the live reason; a reload reads the stored one instead.
   const shownError =
-    job?.state === "failed" && job.recapId === selected?.id
-      ? job.detail
-      : error || selected?.error || "";
+    (job?.state === "failed" && job.recapId === selected?.id ? job.detail : "") ||
+    error ||
+    selected?.error ||
+    "";
 
   // The list carries state only; the transcript comes from the row itself.
   useEffect(() => {
@@ -149,7 +267,7 @@ export function RecapSheet({
                 data-testid="recap-create"
                 size="xs"
                 variant="outline"
-                disabled={isLive}
+                disabled={hasLiveJob}
                 onClick={() => void create()}
               >
                 Generate again
@@ -168,7 +286,7 @@ export function RecapSheet({
             Each generation reads the whole burrow and adds a new recap. Nothing is replaced.
           </p>
 
-          {!isLive && !selected && (
+          {!hasLiveJob && !selected && (
             <Card data-testid="recap-start-card" className="gap-2 p-3">
               <p className="text-xs text-muted-foreground">
                 Catch up reads the whole burrow, connects the branches, and saves a new audio
@@ -211,7 +329,7 @@ export function RecapSheet({
             </div>
           )}
 
-          {isLive && !(ownsSelected && script) && (
+          {showProgressCard && (
             <Card className="gap-2 p-3">
               <p className="text-xs font-medium">Recapping this burrow</p>
               <ProgressLine detail={job.detail} />
@@ -219,95 +337,22 @@ export function RecapSheet({
             </Card>
           )}
 
-          {selected && selected.state !== "failed" && !(ownsSelected && !script) && (
-            <Card data-testid="recap-current" className="gap-2 p-3">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate text-sm font-semibold">
-                  {script?.title ?? selected.title ?? "New recap"}
-                </span>
-                <span className="db-hint shrink-0">
-                  {selected.state === "ready"
-                    ? `generated ${ago(selected.createdAt)}`
-                    : "in progress"}
-                </span>
-              </div>
-
-              {ownsSelected && <ProgressLine detail={job.detail} />}
-
-              {selected.state === "ready" ? (
-                <audio
-                  data-testid="recap-player"
-                  controls
-                  preload="metadata"
-                  className="w-full"
-                  src={audioUrl(burrowId, selected.id)}
-                />
-              ) : (
-                <Skeleton className="h-9 w-full" aria-hidden />
-              )}
-
-              <div className="flex items-center justify-between gap-2">
-                {selected.state === "ready" ? (
-                  <a
-                    data-testid="recap-download"
-                    className="text-xs underline underline-offset-2"
-                    href={audioUrl(burrowId, selected.id)}
-                    download={`${script?.title ?? "recap"}.mp3`}
-                  >
-                    Download
-                  </a>
-                ) : (
-                  <span className="db-hint">
-                    {selected.state === "synthesizing"
-                      ? "Recording the voices…"
-                      : "Audio is missing; generate again."}
-                  </span>
-                )}
-                {!ownsSelected && (
-                  <Button
-                    data-testid={`recap-delete-${selected.id}`}
-                    size="xs"
-                    variant="destructive"
-                    onClick={() => void remove(selected.id)}
-                  >
-                    Delete
-                  </Button>
-                )}
-              </div>
-            </Card>
+          {showCurrentCard && selected && (
+            <CurrentRecapCard
+              burrowId={burrowId}
+              recap={selected}
+              script={script}
+              liveDetail={liveJobIsSelected ? job.detail : null}
+              onDelete={() => void remove(selected.id)}
+            />
           )}
 
           {earlier.length > 0 && (
-            <section className="space-y-2">
-              <h3 className="text-[11px] font-semibold uppercase text-muted-foreground">
-                Earlier recaps · {earlier.length}
-              </h3>
-              {earlier.map((recap) => (
-                <Card key={recap.id} className="p-2">
-                  <div className="flex items-center gap-2">
-                    <Button
-                      data-testid={`recap-row-${recap.id}`}
-                      size="xs"
-                      variant="ghost"
-                      className="min-w-0 flex-1 justify-start"
-                      onClick={() => setSelectedId(recap.id)}
-                    >
-                      <span className="truncate">▶ {recap.title ?? "Recap"}</span>
-                    </Button>
-                    <span className="db-hint shrink-0">{ago(recap.createdAt)}</span>
-                    <Button
-                      data-testid={`recap-delete-${recap.id}`}
-                      size="xs"
-                      variant="destructive"
-                      aria-label="Delete recap"
-                      onClick={() => void remove(recap.id)}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </Card>
-              ))}
-            </section>
+            <EarlierRecaps
+              recaps={earlier}
+              onSelect={setSelectedId}
+              onDelete={(recapId) => void remove(recapId)}
+            />
           )}
 
           {script && (

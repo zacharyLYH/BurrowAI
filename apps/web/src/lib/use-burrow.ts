@@ -18,6 +18,30 @@ import { ask as askApi, attach as attachApi, cancel } from "./stream";
 // failure. Give the network these chances before surfacing an error.
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15_000];
 
+// Returns whether any attempt was made, so the caller can say "Connection lost"
+// instead of blaming the original stream error.
+async function reconnectStream(
+  cardId: string,
+  signal: AbortSignal,
+  hasSettled: () => boolean,
+  onEvent: (event: Event) => void,
+): Promise<boolean> {
+  let attempted = false;
+  for (const delayMs of RECONNECT_DELAYS_MS) {
+    if (hasSettled() || signal.aborted) break;
+    attempted = true;
+    liveContent.progress(cardId, "Reconnecting…");
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    if (hasSettled() || signal.aborted) break;
+    try {
+      await attachApi(cardId, signal, onEvent);
+    } catch {
+      // Still down; the loop decides when to give up.
+    }
+  }
+  return attempted;
+}
+
 export function useBurrow(
   burrowId: string,
   initialFocusId?: string | null,
@@ -113,29 +137,11 @@ export function useBurrow(
     const streamController = new AbortController();
     const { signal } = streamController;
     let hasSettled = false;
-    let reconnectAttempted = false;
 
     const applyEvent = (streamEvent: Event) => {
       if (streamEvent.type === "node.done" || streamEvent.type === "node.error")
         hasSettled = true;
       applyStreamEvent(currentNodeId() ?? streamEvent.nodeId, streamEvent);
-    };
-
-    const reconnect = async () => {
-      for (const delayMs of RECONNECT_DELAYS_MS) {
-        if (hasSettled || signal.aborted) return;
-        const cardId = currentNodeId();
-        if (!cardId) return;
-        reconnectAttempted = true;
-        liveContent.progress(cardId, "Reconnecting…");
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-        if (hasSettled || signal.aborted) return;
-        try {
-          await attachApi(cardId, signal, applyEvent);
-        } catch {
-          // Still down; the loop decides when to give up.
-        }
-      }
     };
 
     void (async () => {
@@ -145,7 +151,10 @@ export function useBurrow(
       } catch (cause) {
         streamCause = cause;
       }
-      await reconnect();
+      const cardId = currentNodeId();
+      const reconnectAttempted = cardId
+        ? await reconnectStream(cardId, signal, () => hasSettled, applyEvent)
+        : false;
       if (!hasSettled && !signal.aborted) {
         failCard(
           currentNodeId(),

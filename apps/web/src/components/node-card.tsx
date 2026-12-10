@@ -347,6 +347,57 @@ function CardMenu({
   );
 }
 
+// Everything below the answer: only some of it applies to any given card.
+function CardDetails({
+  cardNode,
+  cardStatus,
+  onPickFollowUp,
+}: {
+  cardNode: BurrowNode;
+  cardStatus: NodeStatus;
+  onPickFollowUp: (followUpQuestion: string) => void;
+}) {
+  return (
+    <>
+      {cardNode.attachments.length > 0 && (
+        <AttachmentStrip cardId={cardNode.id} attachmentUrls={cardNode.attachments} />
+      )}
+      {cardNode.sources.length > 0 && (
+        <SourceLinks cardId={cardNode.id} sources={cardNode.sources} />
+      )}
+      {cardStatus === "answered" && cardNode.followups.length > 0 && (
+        <div className="flex shrink-0 flex-wrap gap-1 px-4 pb-2">
+          {cardNode.followups.map((followUpQuestion, chipIndex) => (
+            <Button
+              key={`${followUpQuestion}-${chipIndex}`}
+              data-testid={`chip-${cardNode.id}-${chipIndex}`}
+              size="xs"
+              variant="outline"
+              className="h-auto max-w-full whitespace-normal text-left font-normal"
+              onClick={() => onPickFollowUp(followUpQuestion)}
+            >
+              {followUpQuestion}
+            </Button>
+          ))}
+        </div>
+      )}
+      {cardStatus === "answered" && cardNode.ctxTokens !== undefined && (
+        <div
+          data-testid={`tokens-${cardNode.id}`}
+          className="shrink-0 border-t px-4 py-1.5 font-mono text-[11px] text-muted-foreground"
+        >
+          ctx {tokenLabel(cardNode.ctxTokens)}
+        </div>
+      )}
+      {(cardStatus === "failed" || (cardStatus === "stopped" && cardNode.error)) && (
+        <div className="shrink-0 truncate border-t px-4 py-2 text-[11px] text-destructive">
+          {cardStatus === "failed" ? "Failed" : "Stopped"}: {cardNode.error}
+        </div>
+      )}
+    </>
+  );
+}
+
 export const NodeCard = memo(function NodeCard({ data: cardPayload, selected }: NodeProps<CardFlowNode>) {
   const { item: cardNode, presets: followUpPresets } = cardPayload;
   const liveAnswer = useLiveContent(cardNode.id);
@@ -507,44 +558,14 @@ export const NodeCard = memo(function NodeCard({ data: cardPayload, selected }: 
           readingScale={readingScale}
         />
 
-        {cardNode.attachments.length > 0 && (
-          <AttachmentStrip cardId={cardNode.id} attachmentUrls={cardNode.attachments} />
-        )}
-        {cardNode.sources.length > 0 && (
-          <SourceLinks cardId={cardNode.id} sources={cardNode.sources} />
-        )}
-        {cardStatus === "answered" && cardNode.followups.length > 0 && (
-          <div className="flex shrink-0 flex-wrap gap-1 px-4 pb-2">
-            {cardNode.followups.map((followUpQuestion, chipIndex) => (
-              <Button
-                key={`${followUpQuestion}-${chipIndex}`}
-                data-testid={`chip-${cardNode.id}-${chipIndex}`}
-                size="xs"
-                variant="outline"
-                className="h-auto max-w-full whitespace-normal text-left font-normal"
-                onClick={() => {
-                  setQuestionDraft(followUpQuestion);
-                  setIsDrawerOpen(true);
-                }}
-              >
-                {followUpQuestion}
-              </Button>
-            ))}
-          </div>
-        )}
-        {cardStatus === "answered" && cardNode.ctxTokens !== undefined && (
-          <div
-            data-testid={`tokens-${cardNode.id}`}
-            className="shrink-0 border-t px-4 py-1.5 font-mono text-[11px] text-muted-foreground"
-          >
-            ctx {tokenLabel(cardNode.ctxTokens)}
-          </div>
-        )}
-        {(cardStatus === "failed" || (cardStatus === "stopped" && cardNode.error)) && (
-          <div className="shrink-0 truncate border-t px-4 py-2 text-[11px] text-destructive">
-            {cardStatus === "failed" ? "Failed" : "Stopped"}: {cardNode.error}
-          </div>
-        )}
+        <CardDetails
+          cardNode={cardNode}
+          cardStatus={cardStatus}
+          onPickFollowUp={(followUpQuestion) => {
+            setQuestionDraft(followUpQuestion);
+            setIsDrawerOpen(true);
+          }}
+        />
       </Card>
 
       {cardNode.prediction && (

@@ -31,6 +31,40 @@ const clampToRange = (candidate: number, minimum: number, maximum: number) =>
 const isInsideAskSurface = (eventTarget: EventTarget | null) =>
   eventTarget instanceof Element && Boolean(eventTarget.closest(ASK_SURFACE_SELECTOR));
 
+type Placement = { left: number; top: number };
+
+// A phone's selection menu takes the band above the selection and flips below
+// only when it has no room above. So the pill goes below the selection, then
+// beside it (right, then left), then the bottom edge.
+function placePill(
+  selectionRect: DOMRect,
+  visibleTop: number,
+  visibleBottom: number,
+): Placement {
+  const { width: pillWidth, height: pillHeight, gap, gutter } = PILL_PLACEMENT;
+  const minimumLeft = gutter + pillWidth / 2;
+  const maximumLeft = window.innerWidth - minimumLeft;
+  const centeredLeft = clampToRange(
+    selectionRect.left + selectionRect.width / 2,
+    minimumLeft,
+    maximumLeft,
+  );
+  const belowTop = selectionRect.bottom + gap;
+  const selectionMenuIsAbove = selectionRect.top - gap - pillHeight >= visibleTop;
+  if (selectionMenuIsAbove && belowTop <= visibleBottom) {
+    return { left: centeredLeft, top: belowTop };
+  }
+  const rightOfSelection = selectionRect.right + gap + pillWidth / 2;
+  const leftOfSelection = selectionRect.left - gap - pillWidth / 2;
+  if (rightOfSelection <= maximumLeft || leftOfSelection >= minimumLeft) {
+    return {
+      left: rightOfSelection <= maximumLeft ? rightOfSelection : leftOfSelection,
+      top: clampToRange(selectionRect.top, visibleTop, visibleBottom),
+    };
+  }
+  return { left: centeredLeft, top: visibleBottom };
+}
+
 // Selection is the one ask path on every device: no hover, no right click.
 export function usePassageSelection() {
   const [pendingPassage, setPendingPassage] = useState<PendingPassage | null>(null);
@@ -44,31 +78,13 @@ export function usePassageSelection() {
     const documentStyle = getComputedStyle(document.documentElement);
     const readInset = (propertyName: string) =>
       Number.parseFloat(documentStyle.getPropertyValue(propertyName)) || 0;
-    const {
-      width: pillWidth,
-      height: pillHeight,
-      gap: pillGap,
-      gutter: pillGutter,
-    } = PILL_PLACEMENT;
-    const minimumLeft = pillGutter + pillWidth / 2;
-    const maximumLeft = window.innerWidth - minimumLeft;
-    const minimumTop = readInset("--db-safe-top") + pillGutter;
-    const maximumTop =
-      window.innerHeight - readInset("--db-safe-bottom") - pillGutter - pillHeight;
-    const selectionCenterX = clampToRange(
-      selectionRect.left + selectionRect.width / 2,
-      minimumLeft,
-      maximumLeft,
+    const safeTop = readInset("--db-safe-top");
+    const safeBottom = readInset("--db-safe-bottom");
+    const pill = placePill(
+      selectionRect,
+      safeTop + PILL_PLACEMENT.gutter,
+      window.innerHeight - safeBottom - PILL_PLACEMENT.gutter - PILL_PLACEMENT.height,
     );
-    // A phone's selection menu takes the band above the selection and flips
-    // below only when it has no room above. So the pill goes below the
-    // selection, then beside it (right, then left), then the bottom edge.
-    const pillBelowY = selectionRect.bottom + pillGap;
-    const selectionMenuAbove = selectionRect.top - pillGap - pillHeight >= minimumTop;
-    const pillRightX = selectionRect.right + pillGap + pillWidth / 2;
-    const pillLeftX = selectionRect.left - pillGap - pillWidth / 2;
-    const pillFitsBelow = pillBelowY <= maximumTop && selectionMenuAbove;
-    const pillFitsBeside = pillRightX <= maximumLeft || pillLeftX >= minimumLeft;
     setPendingPassage({
       sourceCardId,
       quotedText,
@@ -82,17 +98,8 @@ export function usePassageSelection() {
         selectionRect.bottom + POPOVER_PLACEMENT.gap,
         window.innerHeight - POPOVER_PLACEMENT.height,
       ),
-      pillLeft:
-        !pillFitsBelow && pillFitsBeside
-          ? pillRightX <= maximumLeft
-            ? pillRightX
-            : pillLeftX
-          : selectionCenterX,
-      pillTop: pillFitsBelow
-        ? pillBelowY
-        : pillFitsBeside
-          ? clampToRange(selectionRect.top, minimumTop, maximumTop)
-          : maximumTop,
+      pillLeft: pill.left,
+      pillTop: pill.top,
     });
   }, []);
 

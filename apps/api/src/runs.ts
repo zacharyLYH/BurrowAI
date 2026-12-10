@@ -71,9 +71,114 @@ async function broadcastToSubscribers(run: Run, event: Event) {
   for (const subscriber of run.subscribers) await subscriber(event);
 }
 
+// Counters owned by one run: how many calls it made and the two usage readings
+// that define its lineage size.
+type RunMetrics = {
+  modelCalls: number;
+  firstPromptTokens?: number;
+  lastCompletionTokens?: number;
+};
+
+// Lineage size: the first prompt plus the last answer call's completion.
+const lineageTokenCount = (metrics: RunMetrics) =>
+  metrics.firstPromptTokens !== undefined && metrics.lastCompletionTokens !== undefined
+    ? metrics.firstPromptTokens + metrics.lastCompletionTokens
+    : undefined;
+
+// The graph's only view of the outside world, wrapped so every call is traced
+// and every usage reading lands on the run's metrics.
+function createAgentProviders(run: Run, node: Node, metrics: RunMetrics): AgentProviders {
+  const {
+    model: callModel,
+    search: runSearch,
+    asset: fetchAsset,
+    summary: providerSummary,
+  } = providersForCard(run.userId, node.id);
+  run.trace.set({
+    model: providerSummary.model.name,
+    modelHost: providerSummary.model.host,
+    promptVersion: PROMPT_VERSION,
+    promptHash: PROMPT_HASH,
+    searchHost: providerSummary.search?.host ?? null,
+    searchName: providerSummary.search?.name ?? null,
+  });
+
+  return {
+    model: async (messages, options) => {
+      metrics.modelCalls += 1;
+      const purpose = options?.purpose ?? "answer";
+      const modelReply = await trace.traced(
+        "model.call",
+        {
+          purpose,
+          model: providerSummary.model.name,
+          host: providerSummary.model.host,
+          tools: options?.tools?.length ?? 0,
+        },
+        () => callModel(messages, options),
+        (replyValue) => ({
+          finish: replyValue.finishReason ?? null,
+          reasoning: replyValue.reasoning.length,
+          prompt: replyValue.usage?.promptTokens ?? null,
+          completion: replyValue.usage?.completionTokens ?? null,
+          toolCalls: replyValue.toolCalls.length,
+        }),
+      );
+      // The first prompt is the full lineage; the last answer call completes it.
+      // Review and gap calls are not part of the answer's size.
+      if (metrics.modelCalls === 1) metrics.firstPromptTokens = modelReply.usage?.promptTokens;
+      if (purpose === "answer") {
+        metrics.lastCompletionTokens = modelReply.usage?.completionTokens;
+      }
+      return modelReply;
+    },
+    ...(runSearch
+      ? {
+          search: (query: string, signal?: AbortSignal) => {
+            const queryKind = URL.canParse(query) ? "url" : "query";
+            const queryHost = queryKind === "url" ? new URL(query).hostname : undefined;
+            return trace.traced(
+              "search.call",
+              { query, kind: queryKind, host: queryHost ?? null },
+              () => runSearch(query, signal),
+              (searchResultText) => ({ chars: searchResultText.length }),
+            );
+          },
+        }
+      : {}),
+    ...(fetchAsset
+      ? {
+          asset: (url: string, signal?: AbortSignal) =>
+            trace.traced(
+              "asset.fetch",
+              { url },
+              () => fetchAsset(url, signal),
+              (assetResult) =>
+                assetResult.ok
+                  ? { kind: assetResult.asset.kind, bytes: assetResult.asset.size }
+                  : { fallback: assetResult.fallback, reason: assetResult.reason },
+            ),
+        }
+      : {}),
+  };
+}
+
+// Ancestors carry metadata only; the current node carries image bytes, which
+// live in this request and are never written back to markdown.
+const promptContextFor = (run: Run, node: Node): PromptContext => ({
+  ancestors: node.parentId ? lineageWithAssets(run.userId, node.parentId) : [],
+  current: {
+    origin: node.origin,
+    markdown: node.markdown,
+    assets: listStoredAssets(run.userId, node.id),
+  },
+  isRoot: node.parentId === null,
+});
+
 async function executeAnswerRun(run: Run, node: Node) {
   const { signal } = run.abort;
   const runTimeoutTimer = setTimeout(() => run.abort.abort("timeout"), RUN_TIMEOUT_MS);
+  const metrics: RunMetrics = { modelCalls: 0 };
   let answerMeta: Meta = {
     title: node.title,
     sources: [],
@@ -82,17 +187,7 @@ async function executeAnswerRun(run: Run, node: Node) {
   };
   let answerMarkdown = "";
   let gapMarkdown = "";
-  // The first prompt and the last answer call's completion define lineage size.
-  let firstPromptTokens: number | undefined;
-  let lastCompletionTokens: number | undefined;
-  let modelCallCount = 0;
   let runOutcome: { status: SettledCardStatus; error: string } = { status: "failed", error: "" };
-
-  // Lineage size: the first prompt plus the last answer call's completion.
-  const lineageTokenCount = () =>
-    firstPromptTokens !== undefined && lastCompletionTokens !== undefined
-      ? firstPromptTokens + lastCompletionTokens
-      : undefined;
 
   const emitPacedEvent = async (event: Event) => {
     await broadcastToSubscribers(run, event);
@@ -124,7 +219,7 @@ async function executeAnswerRun(run: Run, node: Node) {
       title: resolveCardTitle(liveCard, answerMeta.title),
       markdown: answerMarkdown,
       ...(storedGapMarkdown ? { gap: storedGapMarkdown } : {}),
-      ctxTokens: lineageTokenCount(),
+      ctxTokens: lineageTokenCount(metrics),
       status: cardStatus,
       error: cardError,
     });
@@ -144,92 +239,11 @@ async function executeAnswerRun(run: Run, node: Node) {
     // placement, title or defaults.
     await broadcastToSubscribers(run, { nodeId: node.id, type: "node.pending", node });
 
-    const {
-      model: callModel,
-      search: runSearch,
-      asset: fetchAsset,
-      summary: providerSummary,
-    } = providersForCard(run.userId, node.id);
-    run.trace.set({
-      model: providerSummary.model.name,
-      modelHost: providerSummary.model.host,
-      promptVersion: PROMPT_VERSION,
-      promptHash: PROMPT_HASH,
-      searchHost: providerSummary.search?.host ?? null,
-      searchName: providerSummary.search?.name ?? null,
-    });
-    const agentProviders: AgentProviders = {
-      model: async (messages, options) => {
-        const callNumber = ++modelCallCount;
-        const purpose = options?.purpose ?? "answer";
-        const modelReply = await trace.traced(
-          "model.call",
-          {
-            purpose,
-            model: providerSummary.model.name,
-            host: providerSummary.model.host,
-            tools: options?.tools?.length ?? 0,
-          },
-          () => callModel(messages, options),
-          (replyValue) => ({
-            finish: replyValue.finishReason ?? null,
-            reasoning: replyValue.reasoning.length,
-            prompt: replyValue.usage?.promptTokens ?? null,
-            completion: replyValue.usage?.completionTokens ?? null,
-            toolCalls: replyValue.toolCalls.length,
-          }),
-        );
-        // The first prompt is the full lineage; the last answer call completes it.
-        // Review and gap calls are not part of the answer's size.
-        if (callNumber === 1) firstPromptTokens = modelReply.usage?.promptTokens;
-        if (purpose === "answer") {
-          lastCompletionTokens = modelReply.usage?.completionTokens;
-        }
-        return modelReply;
-      },
-      ...(runSearch
-        ? {
-            search: (query: string, signal?: AbortSignal) => {
-              const queryKind = URL.canParse(query) ? "url" : "query";
-              const queryHost = queryKind === "url" ? new URL(query).hostname : undefined;
-              return trace.traced(
-                "search.call",
-                { query, kind: queryKind, host: queryHost ?? null },
-                () => runSearch(query, signal),
-                (searchResultText) => ({ chars: searchResultText.length }),
-              );
-            },
-          }
-        : {}),
-      ...(fetchAsset
-        ? {
-            asset: (url: string, signal?: AbortSignal) =>
-              trace.traced(
-                "asset.fetch",
-                { url },
-                () => fetchAsset(url, signal),
-                (assetResult) =>
-                  assetResult.ok
-                    ? { kind: assetResult.asset.kind, bytes: assetResult.asset.size }
-                    : { fallback: assetResult.fallback, reason: assetResult.reason },
-              ),
-          }
-        : {}),
-    };
+    const agentProviders = createAgentProviders(run, node, metrics);
     const answerGraph = buildGraph(agentProviders);
     // One stable session per turn: retries and the gap step reuse its cache.
     const sessionId = node.id;
-    // Ancestors carry metadata only; the current node carries image bytes, which
-    // live in this request and are never written back to markdown.
-    const promptContext: PromptContext = {
-      ancestors: node.parentId ? lineageWithAssets(run.userId, node.parentId) : [],
-      current: {
-        origin: node.origin,
-        markdown: node.markdown,
-        assets: listStoredAssets(run.userId, node.id),
-      },
-      isRoot: node.parentId === null,
-    };
+    const promptContext = promptContextFor(run, node);
     const graphChunks = await answerGraph.stream(
       {
         promptContext,
@@ -315,8 +329,8 @@ async function executeAnswerRun(run: Run, node: Node) {
         ? "timeout"
         : TRACE_STATUS_BY_CARD[runOutcome.status];
     run.trace.set({
-      calls: modelCallCount,
-      ctx: lineageTokenCount() ?? null,
+      calls: metrics.modelCalls,
+      ctx: lineageTokenCount(metrics) ?? null,
       chars: answerMarkdown.length,
       sources: answerMeta.sources.length,
       followups: answerMeta.followups.length,
