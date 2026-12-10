@@ -348,9 +348,12 @@ const defaultMockReply = (latencyMs: number): MockReply => {
       !ask.includes("## Revision") &&
       !call.messages.some((message) => message.role === "tool")
     ) {
-      // A URL read is the only path that records a source, so the default
-      // fixture uses one. Query-only answers legitimately carry no sources.
-      return toolCallReply("https://www.rfc-editor.org/rfc/rfc5681");
+      // Asking for a URL downloads that exact asset; a normal question reads the
+      // fixture page so the default answer records a source.
+      const target = /^https?:\/\/\S+$/.test(ask.trim())
+        ? ask.trim()
+        : "https://www.rfc-editor.org/rfc/rfc5681";
+      return toolCallReply(target);
     }
     return {
       content: answerFor(ask, isRootPromptCall(call)).body,

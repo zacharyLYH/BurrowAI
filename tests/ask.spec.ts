@@ -381,6 +381,28 @@ test("Return adds a newline in the selection popover; Ask submits", async ({ pag
   await expect(cards(page)).toHaveCount(baseCount + 1);
 });
 
+test("the selection popover border beam is visible and loops", async ({ page }) => {
+  await open(page);
+  await selectPassage(page, rootId);
+  await openPassageAsk(page);
+
+  const runner = page.getByTestId("ask-popover").locator(".db-border-beam-runner");
+  await expect(runner).toBeVisible();
+  const shape = await runner.evaluate((element) => ({
+    borderWidth: Number.parseFloat(getComputedStyle(element.parentElement!).borderWidth),
+    animation: getComputedStyle(element).animationName,
+  }));
+  // A 1px beam disappears at video scale; the popover uses a visible 3px arc.
+  expect(shape.borderWidth).toBeGreaterThanOrEqual(3);
+  expect(shape.animation).toBe("border-beam");
+
+  const first = await runner.boundingBox();
+  await page.waitForTimeout(600);
+  const second = await runner.boundingBox();
+  if (!first || !second) throw new Error("beam left the popover");
+  expect(Math.abs(first.x - second.x) + Math.abs(first.y - second.y)).toBeGreaterThan(1);
+});
+
 test("follow-up drawer sits below the card, body stays readable", async ({ page }) => {
   await open(page);
   const card = await ask(page, "Why does slow start double?");

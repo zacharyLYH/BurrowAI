@@ -159,11 +159,11 @@ export function FollowUpDrawer({
           transition={{ type: "spring", stiffness: 400, damping: 40 }}
         >
           <BorderBeam
-            size={70}
-            duration={6}
-            borderWidth={1}
-            colorFrom="#34d399"
-            colorTo="#38bdf8"
+            size={120}
+            duration={5}
+            borderWidth={3}
+            colorFrom="#10b981"
+            colorTo="#0ea5e9"
           />
           <Textarea
             ref={questionField}

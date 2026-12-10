@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Locator } from "@playwright/test";
 import { resetDemoBurrow } from "./db.ts";
 import { card, cards, drag, head, openDrawer, openPassageAsk, selectPassage, signIn } from "./helpers.ts";
-import { assetUrl, MOCK_PROVIDER_URL, PDF_BYTES } from "./mock-provider.ts";
+import { assetUrl, MOCK_API_KEY, MOCK_PROVIDER_URL, PDF_BYTES } from "./mock-provider.ts";
 
 test.skip(process.env.WALKTHROUGH !== "1", "run npm run walkthrough");
 
@@ -69,6 +69,11 @@ for (const profile of PROFILES) {
     const pause = (ms = 500) => page.waitForTimeout(ms);
 
     await signIn(page);
+    // URL asks download their file through the search tool, so the demo needs
+    // the mock search provider configured before the first ask.
+    await page.request.post("/api/settings/search", {
+      data: { baseUrl: MOCK_PROVIDER_URL, model: "mock/search", apiKey: MOCK_API_KEY },
+    });
     // Open the empty fixture burrow so the recording starts on a blank canvas.
     await page.goto("/app?burrow=burrow_second");
     await expect(page.getByTestId("workspace")).toBeVisible();
@@ -276,6 +281,7 @@ for (const profile of PROFILES) {
     await answered(predicted);
     const predictedId = await idOf(predicted);
     await pause(500);
+    await fitted();
 
     cue("Your prediction is compared with the answer");
     await click(page.getByTestId(`prediction-toggle-${predictedId}`));
@@ -291,6 +297,7 @@ for (const profile of PROFILES) {
       assetUrl(MOCK_PROVIDER_URL, "/asset.png"),
       assetUrl(MOCK_PROVIDER_URL, "/doc.pdf"),
     ];
+    let assetId = "";
     for (const url of assetUrls) {
       const before = await cards(page).count();
       const input = await openDrawer(card(page, rootId));
@@ -298,12 +305,13 @@ for (const profile of PROFILES) {
       await pause(900);
       await submitDrawer(rootId);
       await expect(cards(page)).toHaveCount(before + 1);
-      await answered(cards(page).last());
+      assetId = await idOf(cards(page).last());
+      await answered(card(page, assetId));
       await pause(500);
       await fitted();
     }
-    const assetId = await idOf(cards(page).last());
-    await pulse(cards(page).last().getByTestId(`attachments-${assetId}`));
+    // A late click can reorder React Flow's DOM, so keep the created id stable.
+    await pulse(card(page, assetId).getByTestId(`attachments-${assetId}`));
     await pause(1000);
 
     cue("Every card shows the context it carries");

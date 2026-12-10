@@ -62,7 +62,7 @@ export function Safari({
         >
           <video
             data-testid={videoTestId}
-            className="block size-full bg-black object-cover"
+            className="block size-full bg-black object-contain"
             controls={videoControls}
             autoPlay
             loop

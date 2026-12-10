@@ -18,7 +18,7 @@ import {
   ShareIcon,
   TabsIcon,
 } from "@/components/landing-icons";
-import { AnimatedShinyText } from "@/components/ui/animated-shiny-text";
+import { AnimatedGradientText } from "@/components/ui/animated-gradient-text";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -341,7 +341,7 @@ function GuideStep({
 function LandingHeader({ signedIn }: { signedIn: boolean }) {
   return (
     <header className="sticky top-0 z-30 border-b border-border/40 bg-background/70 backdrop-blur-md">
-      <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-4 md:py-5">
+      <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-4 md:py-5">
         <a href="/" className="flex items-center gap-2.5">
           <img
             src="/burrowai_logo.png"
@@ -390,15 +390,11 @@ function HeroSection({ signedIn }: { signedIn: boolean }) {
       <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
         {signedIn ? (
           <a href="/app" data-testid="landing-open" className={primary}>
-            <AnimatedShinyText shimmerColor="var(--primary-foreground)">
-              Continue to workspace
-            </AnimatedShinyText>
+            <AnimatedGradientText>Continue to workspace</AnimatedGradientText>
           </a>
         ) : (
           <a href="/sign-in" data-testid="landing-signup" className={primary}>
-            <AnimatedShinyText shimmerColor="var(--primary-foreground)">
-              Start a burrow
-            </AnimatedShinyText>
+            <AnimatedGradientText>Start a burrow</AnimatedGradientText>
           </a>
         )}
       </div>
@@ -518,7 +514,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
   return (
     <div data-testid="landing" className="db-page-safe min-h-dvh bg-background">
       <LandingHeader signedIn={signedIn} />
-      <main className="mx-auto w-full max-w-5xl px-4 pb-16">
+      <main className="mx-auto w-full max-w-6xl px-4 pb-16">
         <HeroSection signedIn={signedIn} />
         <FeatureMarquee />
         <WalkthroughSection onOpen={setPreview} />

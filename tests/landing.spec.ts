@@ -116,6 +116,20 @@ test("landing fits a phone without sideways scrolling", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
+test("the desktop walkthrough shows the full recording at a readable size", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/");
+
+  const video = page.getByTestId("walkthrough-desktop-video");
+  await expect(video).toBeVisible();
+  const box = await video.boundingBox();
+  if (!box) throw new Error("no desktop video");
+  // The Safari screen is 1200/1203 of the frame, so this is the rendered video.
+  expect(box.width).toBeGreaterThan(780);
+  // 16:9 inside the 12:7 Safari screen: contain keeps both x-axis ends visible.
+  expect(await video.evaluate((element) => getComputedStyle(element).objectFit)).toBe("contain");
+});
+
 test("signed-in visitors stay on the landing page and can open the workspace", async ({ page }) => {
   await signIn(page);
   await page.goto("/");
@@ -124,6 +138,16 @@ test("signed-in visitors stay on the landing page and can open the workspace", a
   await expect(page.getByTestId("app")).toHaveCount(0);
   await expect(page.getByTestId("open-workspace")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/");
+
+  const cta = page.getByTestId("landing-open");
+  const gradient = cta.locator(".animate-gradient");
+  await expect(gradient).toHaveText("Continue to workspace");
+  expect(await gradient.evaluate((element) => getComputedStyle(element).animationName)).toBe(
+    "gradient",
+  );
+  expect(await gradient.evaluate((element) => getComputedStyle(element).backgroundImage)).toContain(
+    "linear-gradient",
+  );
 });
 
 test("sign-in sends a signed-in visitor to the workspace", async ({ page }) => {

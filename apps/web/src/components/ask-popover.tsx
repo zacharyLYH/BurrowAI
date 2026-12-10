@@ -90,7 +90,7 @@ export function AskPopover({
         style={{ ...placementStyle, top: clampedTop, width: POPOVER_WIDTH }}
         className="fixed z-50 gap-0 rounded-lg p-3 shadow-lg"
       >
-        <BorderBeam size={90} duration={7} borderWidth={1} colorFrom="#34d399" colorTo="#38bdf8" />
+        <BorderBeam size={120} duration={5} borderWidth={3} colorFrom="#10b981" colorTo="#0ea5e9" />
         <p className="mb-2 line-clamp-2 text-xs text-muted-foreground">"{quotedPassage}"</p>
         <Textarea
           ref={questionField}
