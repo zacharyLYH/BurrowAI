@@ -60,6 +60,38 @@ Spec only. No code yet. Order: 1, 3, 6, 7 first, then 4 and 5.
 
 **Accept:** one continuous pill with no dead gap on desktop or mobile; the mobile toolbar still scrolls and passes its snapshot.
 
+## 8. Toolbar escapes the viewport after follow-up input
+
+**Issue:** the follow-up textarea renders at `14px`, below iOS Safari's 16px
+auto-zoom threshold. Focusing it zooms and pans the visual viewport. The
+signed-in app also left the document scrollable, so a keyboard pan dragged the
+absolutely positioned toolbar into the Dynamic Island and moved the Ask
+follow-up handle away from the user's tap.
+
+**Change:** lock `html`/`body` to the document while the signed-in app is
+mounted (no document scroll or overscroll); make the app shell follow the
+visual viewport (top, left, width, height) so iOS keyboard pans and zooms cannot
+move the visible region out from under the chrome; keep the toolbar absolute
+inside that shell; floor every touch form control at 16px so iOS never
+auto-zooms it.
+
+**Accept:** neither a simulated document pan nor a simulated visual viewport
+pan can move the toolbar out of the visible region; opening a suggested
+follow-up, selecting all, deleting, and dismissing leaves the toolbar box
+unchanged and the Ask follow-up handle tappable.
+
+## 9. Bare strip below the canvas on mobile
+
+**Issue:** the app shell follows the visible viewport, but `SidebarInset` and
+`SidebarProvider` still used `h-svh`/`min-h-svh` from the sidebar template. When
+Safari's URL bar collapses, the visible viewport grows past `svh`; the canvas
+stopped at the small height and left a strip of page background below it.
+
+**Change:** inside the shell every layout surface uses `h-full min-h-0`, not a
+viewport unit. Only the shell itself reads the visual viewport.
+
+**Accept:** with the visible viewport taller than the browser's small viewport,
+the canvas bottom equals the shell bottom.
 
 ## Pinned tests
 
@@ -72,6 +104,8 @@ Every fix ships with a test that locks the behavior. No fix is complete without 
 - 5: desktop and mobile selection tests assert the pill first (anchored to the selection) and the popover only after click/tap; the mobile test uses real input, not injected ranges; double-click selection surfaces the pill on desktop.
 - 6: deploy config test asserts `cdn.tldraw.com` is allowed in `img-src`, `font-src`, and `connect-src`.
 - 7: toolbar test asserts one group and no dead gap between Fit and Export on desktop and mobile.
+- 8: mobile tests inject document overflow and a panned visual viewport and assert the shell and toolbar stay inside the visible region; the follow-up sequence asserts a 16px field, an unchanged toolbar box, and a tappable handle.
+- 9: mobile test grows the simulated visible viewport past `svh` and asserts the canvas fills the shell to its bottom edge.
 
 ## Manual verification
 

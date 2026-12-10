@@ -114,7 +114,7 @@ test("draw opens lazily, exports a JPEG upload, and holds no sketch after close"
   expect(storage.session.filter((key) => /tldraw|drawing/i.test(key))).toEqual([]);
 
   await source.getByTestId("drawer-input-node_root").fill("What does the drawing show?");
-  await source.getByTestId("drawer-input-node_root").press("Enter");
+  await source.getByTestId("drawer-send-node_root").click();
 
   const target = page.locator("[data-card-id]").filter({ hasText: "What does the drawing show?" });
   await expect(target).toHaveAttribute("data-status", "answered", { timeout: 15_000 });

@@ -341,7 +341,7 @@ test("a rejected upload says why in the composer, not just the status code", asy
   await page.getByTestId("attach-done-node_root").click();
   await expect(modal).toHaveCount(0);
   await source.getByTestId("drawer-input-node_root").fill("Read this fake image");
-  await source.getByTestId("drawer-input-node_root").press("Enter");
+  await source.getByTestId("drawer-send-node_root").click();
 
   // The API already explains the rejection; the toast must repeat that reason.
   await expect(page.locator("[data-sonner-toast]")).toContainText(
@@ -528,7 +528,7 @@ test("the composer uploads from the modal and the card serves the result", async
   await expect(page.getByTestId("attach-dialog-node_root")).toHaveCount(0);
 
   await source.getByTestId("drawer-input-node_root").fill("What do these files say?");
-  await source.getByTestId("drawer-input-node_root").press("Enter");
+  await source.getByTestId("drawer-send-node_root").click();
 
   const target = page.locator("[data-card-id]").filter({ hasText: "What do these files say?" });
   await expect(target).toHaveAttribute("data-status", "answered", { timeout: 15_000 });

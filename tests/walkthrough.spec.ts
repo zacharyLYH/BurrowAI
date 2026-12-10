@@ -108,13 +108,9 @@ for (const profile of PROFILES) {
       if (box) await rippleAt(box.x + box.width / 2, box.y + box.height / 2);
       await target.click();
     };
-    // On a phone keyboard Return is a newline, so send with the button.
-    const submitDrawer = async (input: Locator, cardId: string) => {
-      if (profile.hasTouch) {
-        await click(page.getByTestId(`drawer-send-${cardId}`));
-      } else {
-        await input.press("Enter");
-      }
+    // Return is a newline on every keyboard, so send with the button.
+    const submitDrawer = async (cardId: string) => {
+      await click(page.getByTestId(`drawer-send-${cardId}`));
     };
     const fitted = async () => {
       await click(page.getByTestId("toolbar").getByRole("button", { name: "Fit" }));
@@ -199,7 +195,7 @@ for (const profile of PROFILES) {
     const firstInput = await openDrawer(card(page, rootId));
     await firstInput.fill(DRAWER_ASK);
     await pause(900);
-    await submitDrawer(firstInput, rootId);
+    await submitDrawer(rootId);
     await expect(cards(page)).toHaveCount(2);
     const first = cards(page).last();
     await answered(first);
@@ -215,7 +211,7 @@ for (const profile of PROFILES) {
     const chipInput = page.getByTestId(`drawer-input-${rootId}`);
     await expect(chipInput).toBeFocused();
     await pause(900);
-    await submitDrawer(chipInput, rootId);
+    await submitDrawer(rootId);
     await expect(cards(page)).toHaveCount(3);
     const chip = cards(page).last();
     await answered(chip);
@@ -228,7 +224,7 @@ for (const profile of PROFILES) {
     const childInput = await openDrawer(card(page, firstId));
     await childInput.fill(CHILD_ASK);
     await pause(900);
-    await submitDrawer(childInput, firstId);
+    await submitDrawer(firstId);
     await expect(cards(page)).toHaveCount(4);
     await answered(cards(page).last());
     await pause(500);
@@ -274,7 +270,7 @@ for (const profile of PROFILES) {
     await click(page.getByTestId(`drawer-prediction-${rootId}-toggle`));
     await page.getByTestId(`drawer-prediction-${rootId}`).fill(PREDICTION);
     await pause(1000);
-    await submitDrawer(predictionInput, rootId);
+    await submitDrawer(rootId);
     await expect(cards(page)).toHaveCount(6);
     const predicted = cards(page).last();
     await answered(predicted);
@@ -300,7 +296,7 @@ for (const profile of PROFILES) {
       const input = await openDrawer(card(page, rootId));
       await input.fill(url);
       await pause(900);
-      await submitDrawer(input, rootId);
+      await submitDrawer(rootId);
       await expect(cards(page)).toHaveCount(before + 1);
       await answered(cards(page).last());
       await pause(500);

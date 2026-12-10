@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Preset } from "@burrowai/types";
-import { AskPresetButtons, useAskDraft } from "@/components/ask-composer";
+import { AskPresetButtons, growComposerField, useAskDraft } from "@/components/ask-composer";
 import { PredictionField } from "@/components/prediction";
 import { PILL_SIZE, POPOVER_WIDTH } from "@/lib/use-passage";
 import { BorderBeam } from "@/components/ui/border-beam";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+
+const QUESTION_FIELD_MAX_HEIGHT = 100;
 
 type AskPopoverProps = {
   quotedPassage: string;
@@ -31,6 +33,7 @@ export function AskPopover({
 }: AskPopoverProps) {
   const [questionText, setQuestionText] = useState("");
   const popoverElement = useRef<HTMLDivElement>(null);
+  const questionField = useRef<HTMLTextAreaElement>(null);
   const preferredTop = typeof placementStyle.top === "number" ? placementStyle.top : 0;
   const [clampedTop, setClampedTop] = useState(preferredTop);
   const { predictionDraft, submitDraft, handleComposerKeyDown } = useAskDraft({
@@ -45,21 +48,21 @@ export function AskPopover({
 
   // A keyboard shrinks the visible viewport rather than the layout; keep the
   // whole dialog reachable by moving it up as space disappears.
+  const fitIntoViewport = useCallback(() => {
+    const element = popoverElement.current;
+    if (!element) return;
+    const visualViewport = window.visualViewport;
+    const safeAreaTop =
+      Number.parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue("--db-safe-top"),
+      ) || 0;
+    const visibleTop = (visualViewport?.offsetTop ?? 0) + safeAreaTop + 12;
+    const visibleBottom =
+      (visualViewport ? visualViewport.offsetTop + visualViewport.height : window.innerHeight) - 12;
+    setClampedTop(Math.max(visibleTop, Math.min(preferredTop, visibleBottom - element.offsetHeight)));
+  }, [preferredTop]);
+
   useEffect(() => {
-    const fitIntoViewport = () => {
-      const element = popoverElement.current;
-      if (!element) return;
-      const visualViewport = window.visualViewport;
-      const safeAreaTop =
-        Number.parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue("--db-safe-top"),
-        ) || 0;
-      const visibleTop = (visualViewport?.offsetTop ?? 0) + safeAreaTop + 12;
-      const visibleBottom =
-        (visualViewport ? visualViewport.offsetTop + visualViewport.height : window.innerHeight) -
-        12;
-      setClampedTop(Math.max(visibleTop, Math.min(preferredTop, visibleBottom - element.offsetHeight)));
-    };
     fitIntoViewport();
     const visualViewport = window.visualViewport;
     visualViewport?.addEventListener("resize", fitIntoViewport);
@@ -70,7 +73,13 @@ export function AskPopover({
       visualViewport?.removeEventListener("scroll", fitIntoViewport);
       window.removeEventListener("resize", fitIntoViewport);
     };
-  }, [preferredTop]);
+  }, [fitIntoViewport]);
+
+  // Enter adds a newline, so the field grows and the popover re-clamps.
+  useEffect(() => {
+    growComposerField(questionField.current, QUESTION_FIELD_MAX_HEIGHT);
+    fitIntoViewport();
+  }, [questionText, fitIntoViewport]);
 
   return (
     <>
@@ -83,14 +92,16 @@ export function AskPopover({
       >
         <BorderBeam size={90} duration={7} borderWidth={1} colorFrom="#34d399" colorTo="#38bdf8" />
         <p className="mb-2 line-clamp-2 text-xs text-muted-foreground">"{quotedPassage}"</p>
-        <Input
+        <Textarea
+          ref={questionField}
           autoFocus
           data-testid="ask-input"
+          rows={1}
           value={questionText}
           onChange={(event) => setQuestionText(event.target.value)}
           onKeyDown={handleComposerKeyDown}
           placeholder="Ask about selection"
-          className="h-8"
+          className="min-h-0 resize-none py-1.5 text-sm leading-snug"
         />
         <PredictionField
           prediction={predictionDraft}

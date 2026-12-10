@@ -63,7 +63,7 @@ export function SidebarProvider({
             ...style,
           } as CSSProperties
         }
-        className={cn("group/sidebar-wrapper flex min-h-svh w-full", className)}
+        className={cn("group/sidebar-wrapper flex h-full min-h-0 w-full", className)}
         {...props}
       >
         {children}
@@ -158,7 +158,7 @@ export function SidebarInset({ className, ...props }: ComponentProps<"main">) {
     <main
       data-slot="sidebar-inset"
       className={cn(
-        "relative flex h-svh w-full flex-1 flex-col overflow-hidden bg-background",
+        "relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-background",
         className,
       )}
       {...props}

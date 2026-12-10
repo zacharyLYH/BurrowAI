@@ -145,6 +145,44 @@
   }
 }
 
+/* The signed-in app owns the viewport. iOS pans a scrollable document to reveal
+   a focused input, which drags chrome into the safe area. Landing and auth keep
+   their own document scroll. */
+html.db-app-locked,
+html.db-app-locked body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html.db-app-locked body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+}
+
+/* The visible region can be smaller than the layout viewport (keyboard, pinch,
+   Safari's focus pan). The shell follows it, so every screen coordinate the
+   user can touch is inside the app, and absolute chrome can never escape. */
+.db-app-shell {
+  position: fixed;
+  top: var(--db-vv-top, 0px);
+  left: var(--db-vv-left, 0px);
+  width: var(--db-vv-width, 100vw);
+  height: var(--db-vv-height, 100dvh);
+  overflow: hidden;
+}
+
+/* iOS Safari zooms a focused control whose text is under 16px. That zoom pans
+   the visual viewport and moves fixed chrome with it, so touch fields never drop
+   below the platform minimum. */
+@media (max-width: 640px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
 .db-border-beam-runner {
   animation: border-beam var(--db-beam-duration, 6s) linear infinite;
   animation-delay: var(--db-beam-delay, 0s);
@@ -605,6 +643,7 @@
 /* ---------- toolbar & chrome ---------- */
 
 .db-toolbar {
+  /* The shell already follows the visible viewport; chrome stays inside it. */
   position: absolute;
   top: calc(var(--db-safe-top) + 20px);
   right: calc(var(--db-safe-right) + 10px);

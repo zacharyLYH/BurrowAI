@@ -13,7 +13,9 @@ import {
   mutatedCards,
   open,
   openDrawer,
+  openPassageAsk,
   rootId,
+  selectPassage,
   signIn,
   watchCards,
 } from "./helpers.ts";
@@ -316,7 +318,7 @@ test("a follow-up that never starts says so", async ({ page }) => {
 
   const input = await openDrawer(card(page, rootId));
   await input.fill("Does this survive a server error?");
-  await input.press("Enter");
+  await page.getByTestId(`drawer-send-${rootId}`).click();
 
   await expect(page.locator("[data-sonner-toast]")).toContainText("Could not start this answer");
   await expect(cards(page)).toHaveCount(baseCount);
@@ -336,7 +338,7 @@ test("a follow-up chip fills the drawer, then submits a child", async ({ page })
   await expect(input).toHaveValue(label);
   await expect(page.locator(".react-flow__node")).toHaveCount(baseCount + 1);
 
-  await input.press("Enter");
+  await parent.getByTestId(`drawer-send-${parentId}`).click();
 
   await expect(page.locator(".react-flow__node")).toHaveCount(baseCount + 2);
   const child = page.locator('[data-testid^="card-"]').last();
@@ -348,6 +350,35 @@ test("a follow-up chip fills the drawer, then submits a child", async ({ page })
   const created = (await burrowNodes(page)).find((node) => node.id === childId);
   expect(created?.parentId).toBe(parentId);
   expect(created?.origin.question).toBe(label);
+});
+
+test("Return adds a newline in the card drawer; Send submits", async ({ page }) => {
+  await open(page);
+  const input = await openDrawer(card(page, rootId));
+  await input.fill("First line");
+  await input.press("Enter");
+  await input.type("Second line");
+  await expect(input).toHaveValue("First line\nSecond line");
+  await expect(cards(page)).toHaveCount(baseCount);
+
+  await page.getByTestId(`drawer-send-${rootId}`).click();
+  await expect(cards(page)).toHaveCount(baseCount + 1);
+});
+
+test("Return adds a newline in the selection popover; Ask submits", async ({ page }) => {
+  await open(page);
+  await selectPassage(page, rootId);
+  await openPassageAsk(page);
+
+  const input = page.getByTestId("ask-input");
+  await input.fill("First line");
+  await input.press("Enter");
+  await input.type("Second line");
+  await expect(input).toHaveValue("First line\nSecond line");
+  await expect(cards(page)).toHaveCount(baseCount);
+
+  await page.getByTestId("ask-submit").click();
+  await expect(cards(page)).toHaveCount(baseCount + 1);
 });
 
 test("follow-up drawer sits below the card, body stays readable", async ({ page }) => {

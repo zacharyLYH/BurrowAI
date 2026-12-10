@@ -30,7 +30,7 @@ test("a child prediction streams its gap and survives reload", async ({ page }) 
   await input.fill("Why double per RTT?");
   await page.getByTestId(`drawer-prediction-${rootId}-toggle`).click();
   await page.getByTestId(`drawer-prediction-${rootId}`).fill(prediction);
-  await input.press("Enter");
+  await page.getByTestId(`drawer-send-${rootId}`).click();
 
   await expect(cards(page)).toHaveCount(baseCount + 1);
   const created = cards(page).last();
@@ -102,7 +102,7 @@ test("a failed gap marks the node failed and retry reruns the ask", async ({ pag
   await input.fill("Why double per RTT?");
   await page.getByTestId(`drawer-prediction-${rootId}-toggle`).click();
   await page.getByTestId(`drawer-prediction-${rootId}`).fill("zzgapfail");
-  await input.press("Enter");
+  await page.getByTestId(`drawer-send-${rootId}`).click();
 
   await expect(cards(page)).toHaveCount(baseCount + 1);
   const created = cards(page).last();
@@ -121,7 +121,7 @@ test("an ask without a prediction has no attachment", async ({ page }) => {
   await open(page);
   const input = await openDrawer(card(page, rootId));
   await input.fill("What is additive increase?");
-  await input.press("Enter");
+  await page.getByTestId(`drawer-send-${rootId}`).click();
   await expect(cards(page).last()).toHaveAttribute("data-status", "answered", { timeout: 15000 });
   await expect(cards(page).last().locator('[data-testid^="prediction-"]')).toHaveCount(0);
 });

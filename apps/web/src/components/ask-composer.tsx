@@ -13,6 +13,15 @@ export type AskDraftSubmission = {
   uploadFiles?: File[];
 };
 
+// Grow to fit the text up to the cap, then scroll. A fixed rows=1 base keeps the
+// card body from moving while the composer animates.
+export function growComposerField(field: HTMLTextAreaElement | null, maxHeight: number) {
+  if (!field) return;
+  field.style.height = "auto";
+  field.style.height = `${Math.min(maxHeight, field.scrollHeight)}px`;
+  field.style.overflowY = field.scrollHeight > maxHeight ? "auto" : "hidden";
+}
+
 // The selection popover and the card drawer differ only in where they appear
 // and who receives the ask, so the draft and its keyboard contract live here.
 export function useAskDraft({
@@ -52,14 +61,11 @@ export function useAskDraft({
       onDismissComposer();
       return;
     }
-    // A phone keyboard only types: Return is a newline and digits are text.
-    if (isTouch()) return;
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      submitDraft();
-      return;
-    }
+    // Return is a newline on every keyboard, desktop included. Sending is an
+    // explicit button press only, so a long question can span several lines.
+    if (event.key === "Enter") return;
     // Digits pick a preset only when the box is empty, so numbers type.
+    if (isTouch()) return;
     const keyboardPreset = presetFromKey(event.key, questionText, presets);
     if (keyboardPreset) {
       event.preventDefault();

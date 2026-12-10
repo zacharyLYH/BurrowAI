@@ -139,7 +139,7 @@ test("records guide-branch", async ({ browser, baseURL }) => {
     const input = await openDrawer(card(page, rootId));
     await input.fill("Which congestion signal is most reliable?");
     await page.waitForTimeout(700);
-    await input.press("Enter");
+    await page.getByTestId(`drawer-send-${rootId}`).click();
     await expect(cards(page)).toHaveCount(baseCount + 1);
     const first = cards(page).last();
     await expect(first).toHaveAttribute("data-status", "answered", { timeout: 20_000 });
@@ -156,7 +156,7 @@ test("records guide-branch", async ({ browser, baseURL }) => {
     const chipInput = page.getByTestId(`drawer-input-${rootId}`);
     await expect(chipInput).toBeFocused();
     await page.waitForTimeout(600);
-    await chipInput.press("Enter");
+    await page.getByTestId(`drawer-send-${rootId}`).click();
     await expect(cards(page)).toHaveCount(baseCount + 2);
     await expect(cards(page).last()).toHaveAttribute("data-status", "answered", {
       timeout: 20_000,
@@ -218,7 +218,7 @@ test("records guide-predict", async ({ browser, baseURL }) => {
       .getByTestId(`drawer-prediction-${rootId}`)
       .fill("I expect the sender to back off after every loss.");
     await page.waitForTimeout(700);
-    await input.press("Enter");
+    await page.getByTestId(`drawer-send-${rootId}`).click();
     await expect(cards(page)).toHaveCount(baseCount + 1);
     const predicted = cards(page).last();
     await expect(predicted).toHaveAttribute("data-status", "answered", { timeout: 20_000 });

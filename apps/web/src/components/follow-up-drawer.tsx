@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { motion } from "motion/react";
 import type { Node as BurrowNode, Preset } from "@burrowai/types";
-import { AskPresetButtons, useAskDraft } from "@/components/ask-composer";
+import { AskPresetButtons, growComposerField, useAskDraft } from "@/components/ask-composer";
 import { AttachmentPicker } from "@/components/attach-dialog";
 import { PredictionField } from "@/components/prediction";
 import { BorderBeam } from "@/components/ui/border-beam";
@@ -21,10 +21,7 @@ const KEYBOARD_RESIZE_DEBOUNCE_MS = 80;
 // Grow to fit the text up to the cap, then scroll. A fixed rows=1 base keeps the
 // card body from moving while the drawer animates.
 function growQuestionField(field: HTMLTextAreaElement | null) {
-  if (!field) return;
-  field.style.height = "auto";
-  field.style.height = `${Math.min(QUESTION_FIELD_MAX_HEIGHT, field.scrollHeight)}px`;
-  field.style.overflowY = field.scrollHeight > QUESTION_FIELD_MAX_HEIGHT ? "auto" : "hidden";
+  growComposerField(field, QUESTION_FIELD_MAX_HEIGHT);
 }
 
 type FollowUpDrawerProps = {

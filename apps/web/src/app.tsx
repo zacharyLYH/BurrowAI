@@ -319,6 +319,36 @@ export function App({
     });
   }, []);
 
+  // Signed-in chrome is anchored to the layout viewport; the document itself
+  // must never scroll, and the shell must follow the visible viewport when iOS
+  // pans or shrinks it for the keyboard.
+  useEffect(() => {
+    const rootElement = document.documentElement;
+    const viewport = window.visualViewport;
+    rootElement.classList.add("db-app-locked");
+    const syncViewport = () => {
+      if (!viewport) return;
+      rootElement.style.setProperty("--db-vv-top", `${viewport.offsetTop}px`);
+      rootElement.style.setProperty("--db-vv-left", `${viewport.offsetLeft}px`);
+      rootElement.style.setProperty("--db-vv-width", `${viewport.width}px`);
+      rootElement.style.setProperty("--db-vv-height", `${viewport.height}px`);
+    };
+    syncViewport();
+    viewport?.addEventListener("resize", syncViewport);
+    viewport?.addEventListener("scroll", syncViewport);
+    window.addEventListener("orientationchange", syncViewport);
+    return () => {
+      rootElement.classList.remove("db-app-locked");
+      rootElement.style.removeProperty("--db-vv-top");
+      rootElement.style.removeProperty("--db-vv-left");
+      rootElement.style.removeProperty("--db-vv-width");
+      rootElement.style.removeProperty("--db-vv-height");
+      viewport?.removeEventListener("resize", syncViewport);
+      viewport?.removeEventListener("scroll", syncViewport);
+      window.removeEventListener("orientationchange", syncViewport);
+    };
+  }, []);
+
   // The stored id wins when it still exists; otherwise the account's first
   // burrow. Selecting writes the id for this user on this device only.
   const selectedBurrow = useMemo(
@@ -405,7 +435,7 @@ export function App({
   const focusTarget = createdCard?.burrowId === selectedBurrow.id ? createdCard : deepLinkTarget;
 
   return (
-    <div data-testid="app" className="h-dvh w-full overflow-hidden">
+    <div data-testid="app" className="db-app-shell">
       <OfflineNotice />
       <SidebarProvider>
         <BurrowSidebar

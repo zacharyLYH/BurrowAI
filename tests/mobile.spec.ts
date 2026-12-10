@@ -77,6 +77,142 @@ test("tapping a preset in the drawer asks without closing it", async ({ page }) 
   await expect(page.getByTestId(`drawer-input-${rootId}`)).toHaveCount(1);
 });
 
+test("the app viewport cannot pan the toolbar off the safe area", async ({ page }) => {
+  await open(page);
+  const before = await page.getByTestId("toolbar").boundingBox();
+  if (!before) throw new Error("no toolbar");
+
+  // iOS reveals a focused input by panning the document. Anything that makes
+  // the document scrollable drags absolute chrome (the toolbar) with it, out
+  // of the safe area and away from the user's taps.
+  const after = await page.evaluate(() => {
+    const spacer = document.createElement("div");
+    spacer.style.height = "2000px";
+    document.body.append(spacer);
+    window.scrollTo(0, 400);
+    return {
+      scrollY: window.scrollY,
+      bodyPosition: getComputedStyle(document.body).position,
+      rootOverflow: getComputedStyle(document.documentElement).overflow,
+      shellPosition: getComputedStyle(document.querySelector('[data-testid="app"]')!).position,
+      toolbarPosition: getComputedStyle(document.querySelector('[data-testid="toolbar"]')!)
+        .position,
+      toolbarTop: document
+        .querySelector('[data-testid="toolbar"]')!
+        .getBoundingClientRect().top,
+    };
+  });
+
+  expect(after.scrollY).toBe(0);
+  expect(after.bodyPosition).toBe("fixed");
+  expect(after.rootOverflow).toBe("hidden");
+  expect(after.shellPosition).toBe("fixed");
+  expect(after.toolbarPosition).toBe("absolute");
+  expect(after.toolbarTop).toBeCloseTo(before.y, 0);
+});
+
+test("the app follows a visual viewport pan", async ({ page }) => {
+  // iOS can pan the visible region without scrolling the document. Inject the
+  // panned geometry before the app mounts, then prove the shell, toolbar and
+  // taps all live inside the region the user can actually see.
+  await page.addInitScript(() => {
+    const real = window.visualViewport;
+    if (!real) return;
+    const fake = {
+      width: 390,
+      height: 400,
+      offsetTop: 300,
+      offsetLeft: 0,
+      scale: 1,
+      addEventListener: real.addEventListener.bind(real),
+      removeEventListener: real.removeEventListener.bind(real),
+      dispatchEvent: real.dispatchEvent.bind(real),
+    } as unknown as VisualViewport;
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      get: () => fake,
+    });
+  });
+  await open(page);
+
+  const shell = await page.getByTestId("app").boundingBox();
+  const toolbar = await page.getByTestId("toolbar").boundingBox();
+  if (!shell || !toolbar) throw new Error("no shell or toolbar");
+  expect(shell.y).toBeCloseTo(300, 0);
+  expect(shell.height).toBeCloseTo(400, 0);
+  expect(toolbar.y).toBeGreaterThanOrEqual(300 + 8 - 1);
+
+  // A control inside the shell is still directly tappable.
+  await tap(page, `drawer-handle-${rootId}`);
+  await expect(page.getByTestId(`drawer-input-${rootId}`)).toBeFocused();
+});
+
+test("the canvas fills the app shell when the visible viewport grows", async ({ page }) => {
+  // Safari's URL bar collapsing makes the visible viewport taller than `svh`.
+  // The shell already tracks the visible height; the canvas must fill the shell,
+  // not stop at the small viewport and leave a strip of bare background.
+  await page.addInitScript(() => {
+    const real = window.visualViewport;
+    if (!real) return;
+    const fake = {
+      width: 390,
+      height: 800,
+      offsetTop: 0,
+      offsetLeft: 0,
+      scale: 1,
+      addEventListener: real.addEventListener.bind(real),
+      removeEventListener: real.removeEventListener.bind(real),
+      dispatchEvent: real.dispatchEvent.bind(real),
+    } as unknown as VisualViewport;
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      get: () => fake,
+    });
+  });
+  await open(page);
+
+  const shell = await page.getByTestId("app").boundingBox();
+  const canvas = await page.getByTestId("canvas").boundingBox();
+  if (!shell || !canvas) throw new Error("no shell or canvas");
+  expect(shell.height).toBeCloseTo(800, 0);
+  expect(canvas.height).toBeCloseTo(shell.height, 0);
+  expect(canvas.y + canvas.height).toBeCloseTo(shell.y + shell.height, 0);
+});
+
+test("clearing a suggested follow-up leaves the toolbar anchored and the drawer tappable", async ({
+  page,
+}) => {
+  await open(page);
+  const root = card(page, rootId);
+  const toolbar = page.getByTestId("toolbar");
+  const toolbarBefore = await toolbar.boundingBox();
+  const handle = root.getByTestId(`drawer-handle-${rootId}`);
+  await expect(handle).toBeVisible();
+
+  // The chip opens the drawer with a draft and focuses its field.
+  await root.locator(`[data-testid^="chip-${rootId}-"]`).first().tap();
+  const input = page.getByTestId(`drawer-input-${rootId}`);
+  await expect(input).toBeFocused();
+
+  // iOS auto-zooms focused controls below 16px; that zoom pans the visual
+  // viewport, which is how the toolbar escaped into the island before.
+  const fontSize = await input.evaluate((element) =>
+    parseFloat(getComputedStyle(element).fontSize),
+  );
+  expect(fontSize).toBeGreaterThanOrEqual(16);
+
+  // Reproduce the clearing gesture: select all, delete, then dismiss.
+  await input.evaluate((element) => (element as HTMLTextAreaElement).select());
+  await page.keyboard.press("Backspace");
+  await expect(input).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(handle).toBeVisible();
+
+  expect(await toolbar.boundingBox()).toEqual(toolbarBefore);
+  await handle.tap();
+  await expect(input).toBeFocused();
+});
+
 test("a real long-press selection opens the ask step, not the popover", async ({ page }) => {
   await open(page);
 
