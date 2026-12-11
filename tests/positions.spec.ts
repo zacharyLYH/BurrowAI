@@ -1,9 +1,16 @@
 import { expect, test } from "@playwright/test";
-import { fixtureNodes } from "./fixtures.ts";
-import { CARD_WIDTH } from "@burrowai/types";
+import { fixtureBurrow, fixtureNodes } from "./fixtures.ts";
+import {
+  CARD_GAP,
+  CARD_HEIGHT,
+  CARD_WIDTH,
+  CHILD_ROW_OFFSET,
+  NODE_STEP,
+} from "@burrowai/types";
 import { readNodeRow, readViewport, resetDemoBurrow } from "./db.ts";
 import {
   ask,
+  burrowNodes,
   card,
   closeBurrows,
   drag,
@@ -53,20 +60,46 @@ test("a drag writes flow coordinates that stay put across reloads", async ({ pag
   expect(Math.abs(again!.y - reloaded.y)).toBeLessThan(4);
 });
 
-test("a new card appends past the row instead of covering a sibling", async ({ page }) => {
+test("a new card lands below-right and stacks siblings downward", async ({ page }) => {
   await open(page);
-  const child = await ask(page, "What comes next?");
-  const id = (await child.getAttribute("data-testid"))!.replace("card-", "");
-  const row = readNodeRow(id)!;
-  const rightmost = Math.max(...fixtureNodes.map((node) => node.position.x));
+  // node_why has no children yet, so the first child tests the parent-relative
+  // offset and the second tests stacking under its sibling.
+  const parentId = "node_why";
+  const parentRow = readNodeRow(parentId)!;
+  const first = await ask(page, "What comes next?", parentId);
+  const firstId = (await first.getAttribute("data-testid"))!.replace("card-", "");
+  const firstRow = readNodeRow(firstId)!;
+  const idealX = parentRow.position_x + NODE_STEP;
+  const idealY = parentRow.position_y + CHILD_ROW_OFFSET;
 
-  expect(row.position_x).toBeGreaterThan(rightmost);
-  expect(row.position_y).toBe(0);
+  // The ideal slot is occupied by node_cubic, so the server drops the child
+  // lower instead of covering it.
+  expect(firstRow.position_x).toBe(idealX);
+  expect(firstRow.position_y).toBeGreaterThan(idealY);
   for (const node of fixtureNodes) {
-    const overlaps = Math.abs(node.position.y - row.position_y) < 1 &&
-      Math.abs(node.position.x - row.position_x) < CARD_WIDTH;
+    const overlaps =
+      Math.abs(node.position.y - firstRow.position_y) < CARD_HEIGHT &&
+      Math.abs(node.position.x - firstRow.position_x) < CARD_WIDTH;
     expect(overlaps).toBe(false);
   }
+
+  // A second child stacks under the first, not beside it on the same row.
+  await expect(first).toHaveAttribute("data-status", "answered");
+  const secondAsk = await page.request.post("/api/ask", {
+    data: {
+      parentId,
+      burrowId: fixtureBurrow.id,
+      origin: { question: "zzstack second" },
+    },
+  });
+  expect(secondAsk.ok()).toBe(true);
+  await secondAsk.text();
+  const secondNode = (await burrowNodes(page)).find(
+    (node) => node.origin.question === "zzstack second",
+  );
+  const secondRow = readNodeRow(secondNode!.id)!;
+  expect(secondRow.position_x).toBe(firstRow.position_x);
+  expect(secondRow.position_y).toBe(firstRow.position_y + CARD_HEIGHT + CARD_GAP);
 });
 
 test("the shared camera is written on move end and restored verbatim", async ({ page }) => {

@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import {
   MAX_UPLOAD_FILES,
   NODE_STEP,
+  nextChildPosition,
   titleFromOrigin,
   type Coords,
   type Node,
@@ -58,19 +59,12 @@ async function readAskRequest(c: Context<AuthEnv>): Promise<AskRequestData> {
   return { body: askBody, files };
 }
 
-// A new card appends after the rightmost card on the parent's row, never on top
-// of a sibling; the client centers the result.
-const nextCardPosition = (burrowCards: Node[], parentCard: Node | null): Coords => {
-  const rowY = parentCard?.position.y ?? 0;
-  const rightmostX = burrowCards.reduce(
-    (widestX, siblingCard) =>
-      Math.abs(siblingCard.position.y - rowY) < 1
-        ? Math.max(widestX, siblingCard.position.x)
-        : widestX,
-    parentCard?.position.x ?? 0,
-  );
-  return { x: rightmostX + NODE_STEP, y: rowY };
-};
+// A new card lands below-right of its parent. Siblings stack under the first
+// child, and an occupied ideal slot pushes the card down; the server owns it.
+const nextCardPosition = (burrowCards: Node[], parentCard: Node | null): Coords =>
+  parentCard
+    ? nextChildPosition(burrowCards, parentCard)
+    : { x: NODE_STEP, y: 0 };
 
 type AskTarget = {
   existingCard: Node | null;
