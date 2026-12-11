@@ -1,10 +1,5 @@
 ## Revision
-Keep the draft below and fix every blocking issue. Preserve what already works and stay on the same subject.
-
-Current draft:
-<draft>
-{{draft}}
-</draft>
+Fix every blocking issue in your previous draft above. Preserve what works and stay on the same subject.
 
 Blocking issues:
 {{issues}}
@@ -12,4 +7,4 @@ Blocking issues:
 Reviewer's note:
 {{summary}}
 
-Return only the corrected Markdown body. No title, follow-ups, sources, or commentary.
+Return only the corrected Markdown body. No title, follow-ups, sources, or commentary. Same voice and limit as a fresh card: under 300 words unless this is the root.

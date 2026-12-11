@@ -58,7 +58,7 @@ test("meta lands early, tokens grow, and the header never leaks", async ({ page 
   expect(JSON.parse(run.attrs_json)).toMatchObject({
     prediction: false,
     attachments: 0,
-    promptVersion: "2",
+    promptVersion: "5",
     promptHash: expect.stringMatching(/^[0-9a-f]{16}$/),
   });
   const names = readSpans(run.trace_id).map((span) => span.name);

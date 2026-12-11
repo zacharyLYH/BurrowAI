@@ -426,8 +426,9 @@ test("a static failure bounces with the draft and the exact issue", async ({ pag
     (call) => call.maxResults === undefined && !isAnswerReviewCall(call),
   );
   expect(drafts).toHaveLength(2);
+  expect(drafts[1].messages.at(-2)).toMatchObject({ role: "assistant", content: chattyBody });
   const revision = drafts[1].messages.at(-1)?.content ?? "";
-  expect(revision).toContain(chattyBody);
+  expect(revision).not.toContain(chattyBody);
   expect(revision).toContain("windup");
   expect(
     events.flatMap((event) => (event.type === "node.token" ? [event.text] : [])).join(""),

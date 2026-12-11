@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { contentText } from "../apps/api/src/llm.ts";
 import {
   buildAnswerRequest,
   buildBounceRequest,
@@ -9,7 +8,21 @@ import {
   type PromptContext,
   type PromptNode,
 } from "../apps/api/src/prompt-builder.ts";
-import { PASSAGE_DIRECTIVE, ROOT_DIRECTIVE, SYSTEM_PROMPT } from "../apps/api/src/prompts.ts";
+import {
+  CARD_MODE_CHILD_PROMPT,
+  CARD_MODE_ROOT_PROMPT,
+  CRITIC_FOLLOWUPS_ROOT_DIRECTIVE,
+  CRITIC_SYSTEM_PROMPT,
+  GAP_PROMPT,
+  GAP_SYSTEM_PROMPT,
+  fillPrompt,
+  SYSTEM_PROMPT,
+} from "../apps/api/src/prompts.ts";
+
+// The final messages, written out. Keep these literal: the point of this spec
+// is to read the whole prompt in one place, not to infer it from fragments.
+const childSystem = `${SYSTEM_PROMPT}\n\n${CARD_MODE_CHILD_PROMPT}`;
+const rootSystem = `${SYSTEM_PROMPT}\n\n${CARD_MODE_ROOT_PROMPT}`;
 
 const promptNode = (
   question: string,
@@ -30,24 +43,28 @@ const promptNode = (
 const contextOf = (current: PromptNode, ancestors: PromptNode[] = [], isRoot?: boolean) =>
   ({ ancestors, current, ...(isRoot ? { isRoot } : {}) }) satisfies PromptContext;
 
-test("the first turn carries the root directive and asks for body-only prose", () => {
+test("the card mode owns the word ceiling", () => {
+  expect(CARD_MODE_CHILD_PROMPT).toContain("Stay under 300 words.");
+  expect(CARD_MODE_ROOT_PROMPT).toContain("You may go past 300 words");
+  expect(SYSTEM_PROMPT).not.toContain("300 words");
+});
+
+test("root turn: system ends with the root card mode; user is the bare question", () => {
   const request = buildAnswerRequest({
     context: contextOf(promptNode("What is congestion control?", ""), [], true),
   });
 
-  expect(request.messages.map((message) => message.role)).toEqual(["system", "user"]);
-  const system = request.messages[0].content as string;
-  expect(system.startsWith(SYSTEM_PROMPT)).toBe(true);
-  expect(system).toContain(ROOT_DIRECTIVE);
-  expect(system).not.toContain(PASSAGE_DIRECTIVE);
-  expect(request.messages[1].content).toBe("What is congestion control?");
+  expect(request.messages).toEqual([
+    { role: "system", content: rootSystem },
+    { role: "user", content: "What is congestion control?" },
+  ]);
   // A response schema disables tools, so the generator is free-form.
   expect(request.responseFormat).toBeUndefined();
 });
 
-test("ancestors are grouped root first, each with its own asset list", () => {
+test("drill turn: ancestors are real user/assistant turns, then the current user", () => {
   const rootAsset = { url: "https://x.example/root.png", kind: "image" as const, name: "root.png" };
-  const childAsset = { url: "https://x.example/child.png", kind: "pdf" as const, name: "child.pdf" };
+  const childAsset = { url: "https://x.example/child.pdf", kind: "pdf" as const, name: "child.pdf" };
   const sibling = { url: "https://x.example/sibling.png", kind: "image" as const, name: "sibling.png" };
 
   const request = buildAnswerRequest({
@@ -57,24 +74,26 @@ test("ancestors are grouped root first, each with its own asset list", () => {
     ]),
   });
 
-  expect(request.messages.map((message) => message.role)).toEqual([
-    "system",
-    "user",
-    "assistant",
-    "user",
-    "assistant",
-    "user",
+  expect(request.messages).toEqual([
+    { role: "system", content: childSystem },
+    {
+      role: "user",
+      content:
+        "root question\n\nAttached assets:\n- https://x.example/root.png · image · root.png",
+    },
+    { role: "assistant", content: "root answer" },
+    {
+      role: "user",
+      content:
+        "child question\n\nAttached assets:\n- https://x.example/child.pdf · pdf · child.pdf",
+    },
+    { role: "assistant", content: "child answer" },
+    {
+      role: "user",
+      content:
+        "current question\n\nAttached assets:\n- https://x.example/sibling.png · image · sibling.png",
+    },
   ]);
-  expect(request.messages[1].content).toContain("root question");
-  expect(request.messages[1].content).toContain(rootAsset.url);
-  expect(request.messages[1].content).not.toContain(childAsset.url);
-  expect(request.messages[2].content).toBe("root answer");
-  expect(request.messages[3].content).toContain("child question");
-  expect(request.messages[3].content).toContain(childAsset.url);
-  expect(request.messages[3].content).not.toContain(rootAsset.url);
-  expect(request.messages[4].content).toBe("child answer");
-  expect(request.messages[5].content).toContain("current question");
-  expect(request.messages[5].content).toContain(sibling.url);
 });
 
 test("only the current node carries image bytes, as multimodal parts", () => {
@@ -103,18 +122,27 @@ test("only the current node carries image bytes, as multimodal parts", () => {
     ),
   });
 
-  const current = request.messages.at(-1)!;
-  expect(Array.isArray(current.content)).toBe(true);
-  const parts = current.content as { type: string; text?: string; image_url?: { url: string } }[];
-  expect(parts[0].type).toBe("text");
-  expect(parts[0].text).toContain("look at this");
-  expect(
-    parts.some((part) => part.type === "image_url" && part.image_url?.url.includes(base64)),
-  ).toBe(true);
-
-  expect(
-    request.messages.slice(0, -1).map((message) => contentText(message.content)).join("\n"),
-  ).not.toContain(base64);
+  expect(request.messages).toEqual([
+    { role: "system", content: childSystem },
+    {
+      role: "user",
+      content: "older\n\nAttached assets:\n- https://x.example/old.png · image · old.png",
+    },
+    { role: "assistant", content: "answer" },
+    {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "look at this\n\nAttached assets:\n- /api/nodes/n/assets/a.png · image · a.png",
+        },
+        {
+          type: "image_url",
+          image_url: { url: `data:image/png;base64,${base64}` },
+        },
+      ],
+    },
+  ]);
 });
 
 test("the same asset URL is used once per node", () => {
@@ -125,8 +153,12 @@ test("the same asset URL is used once per node", () => {
     ]),
   });
 
-  expect((request.messages[1].content as string).match(/https:\/\/x\.example\/same\.png/g)).toHaveLength(1);
-  expect((request.messages.at(-1)!.content as string).match(/https:\/\/x\.example\/same\.png/g)).toHaveLength(1);
+  expect(request.messages[1].content).toBe(
+    "one\n\nAttached assets:\n- https://x.example/same.png · image · same.png",
+  );
+  expect(request.messages.at(-1)!.content).toBe(
+    "two\n\nAttached assets:\n- https://x.example/same.png · image · same.png",
+  );
 });
 
 test("history keeps the nearest ancestors when the branch exceeds the depth cap", () => {
@@ -139,25 +171,25 @@ test("history keeps the nearest ancestors when the branch exceeds the depth cap"
   });
 
   expect(request.messages).toHaveLength(1 + MAX_ANCESTOR_TURNS * 2 + 1);
-  expect(request.messages[1].content).toContain("question 6");
-  expect(request.messages[1].content).not.toContain("question 0");
+  expect(request.messages[1].content).toBe("question 6");
   expect(request.messages.at(-1)!.content).toBe("latest");
 });
 
-test("a passage turn adds the directive and a blockquote", () => {
+test("a quoted passage and a preset ride in the current user turn", () => {
   const passage = "the quoted phrase";
   const preset = { label: "Go deeper", instruction: "Expand the mechanism step by step." };
   const request = buildAnswerRequest({
     context: contextOf(promptNode("Why this part?", "", [], passage, preset)),
   });
 
-  const system = request.messages[0].content as string;
-  expect(system).toContain(PASSAGE_DIRECTIVE);
-  expect(system).not.toContain(ROOT_DIRECTIVE);
-  expect(system.indexOf(PASSAGE_DIRECTIVE)).toBeGreaterThan(system.indexOf(SYSTEM_PROMPT));
-  expect(system.indexOf(preset.instruction)).toBeLessThan(system.indexOf(PASSAGE_DIRECTIVE));
-  expect(request.messages.at(-1)!.content).toContain(`> ${passage}`);
-  expect(request.messages.at(-1)!.content).toContain("Why this part?");
+  expect(request.messages).toEqual([
+    { role: "system", content: childSystem },
+    {
+      role: "user",
+      content:
+        "Quoted from an earlier card:\n> the quoted phrase\n\nWhy this part?\n\nPreset: Go deeper — Expand the mechanism step by step.",
+    },
+  ]);
 });
 
 test("a preset-only ask still sends a turn with a subject", () => {
@@ -168,22 +200,22 @@ test("a preset-only ask still sends a turn with a subject", () => {
     ]),
   });
 
-  expect(contentText(request.messages.at(-1)!.content)).toBe(
-    "Example: Give one concrete worked example.",
-  );
+  expect(request.messages).toEqual([
+    { role: "system", content: childSystem },
+    { role: "user", content: "What is a deadlock?" },
+    { role: "assistant", content: "Two threads wait on each other." },
+    { role: "user", content: "Example: Give one concrete worked example." },
+  ]);
 });
 
-test("a drill keeps the shared prompt and never gets the root directive", () => {
+test("a drill keeps the shared prompt and never gets the root card mode", () => {
   const request = buildAnswerRequest({
     context: contextOf(promptNode("Why double per RTT?", ""), [
       promptNode("root", "root answer"),
     ]),
   });
 
-  const system = request.messages[0].content as string;
-  expect(system).toBe(SYSTEM_PROMPT);
-  expect(system).not.toContain(ROOT_DIRECTIVE);
-  expect(system).not.toContain(PASSAGE_DIRECTIVE);
+  expect(request.messages[0]).toEqual({ role: "system", content: childSystem });
 });
 
 test("the transcript stays clean: building never rewrites markdown", () => {
@@ -206,47 +238,100 @@ test("the transcript stays clean: building never rewrites markdown", () => {
   expect(current.markdown).toBe("stored answer");
 });
 
-test("a repair bounce keeps the draft and a restart bounce drops it", () => {
-  const context = contextOf(promptNode("Why double per RTT?", ""));
-  const repair = buildBounceRequest({
-    context,
+test("a repair bounce is user, assistant draft, then user revision", () => {
+  const request = buildBounceRequest({
+    context: contextOf(promptNode("Why double per RTT?", "")),
     draftBody: "Draft body.",
     issues: [{ failureClass: "format", problem: "Unclosed code fence" }],
     branch: "repair",
   });
-  const repairPrompt = contentText(repair.messages.at(-1)!.content);
-  expect(repairPrompt).toContain("Draft body.");
-  expect(repairPrompt).toContain("[format] Unclosed code fence");
-  expect(repairPrompt).toContain("fix every blocking issue");
 
-  const restart = buildBounceRequest({
-    context,
+  expect(request.messages).toEqual([
+    { role: "system", content: childSystem },
+    { role: "user", content: "Why double per RTT?" },
+    { role: "assistant", content: "Draft body." },
+    {
+      role: "user",
+      content: [
+        "## Revision",
+        "Fix every blocking issue in your previous draft above. Preserve what works and stay on the same subject.",
+        "",
+        "Blocking issues:",
+        "- [format] Unclosed code fence",
+        "",
+        "Reviewer's note:",
+        "None.",
+        "",
+        "Return only the corrected Markdown body. No title, follow-ups, sources, or commentary. Same voice and limit as a fresh card: under 300 words unless this is the root.",
+      ].join("\n"),
+    },
+  ]);
+});
+
+test("a restart bounce keeps one user turn by folding the revision into it", () => {
+  const request = buildBounceRequest({
+    context: contextOf(promptNode("Why double per RTT?", "")),
     draftBody: "Bad draft.",
     issues: [{ failureClass: "language", problem: "Written in Russian" }],
     branch: "restart",
   });
-  const restartPrompt = contentText(restart.messages.at(-1)!.content);
-  expect(restartPrompt).not.toContain("Bad draft.");
-  expect(restartPrompt).toContain("[language] Written in Russian");
-  expect(restartPrompt).toContain("Start over");
+
+  expect(request.messages).toEqual([
+    { role: "system", content: childSystem },
+    {
+      role: "user",
+      content: [
+        "Why double per RTT?",
+        "",
+        "## Revision",
+        "Start over. The previous attempt failed an identity check, so write a fresh answer from scratch. Ignore the old attempt.",
+        "",
+        "Blocking issues:",
+        "- [language] Written in Russian",
+        "",
+        "Reviewer's note:",
+        "None.",
+        "",
+        "Return only the corrected Markdown body. No title, follow-ups, sources, or commentary. Same voice and limit as a fresh card: under 300 words unless this is the root.",
+      ].join("\n"),
+    },
+  ]);
 });
 
-test("the critic is structured, root-aware, and owns the header", () => {
+test("the critic gets its own system and a single full user turn", () => {
   const request = buildReviewRequest({
     context: contextOf(promptNode("What is congestion control?", ""), [], true),
     body: "Grow by one segment per RTT, halve on loss.",
     evidenceUrls: ["https://a.example/one"],
   });
 
-  expect(request.messages.map((message) => message.role)).toEqual(["system", "user"]);
-  const system = contentText(request.messages[0].content);
-  expect(system).toContain("## Card critic");
-  expect(system).toContain(ROOT_DIRECTIVE);
-  expect(system).toContain("3–5 follow-ups");
-  const user = contentText(request.messages[1].content);
-  expect(user).toContain("What is congestion control?");
-  expect(user).toContain("Grow by one segment per RTT, halve on loss.");
-  expect(user).toContain("https://a.example/one");
+  const followupRule = fillPrompt(CRITIC_FOLLOWUPS_ROOT_DIRECTIVE, {
+    min: "3",
+    max: "5",
+  });
+  expect(request.messages).toEqual([
+    {
+      role: "system",
+      content: fillPrompt(CRITIC_SYSTEM_PROMPT, { followupRule }),
+    },
+    {
+      role: "user",
+      content: [
+        "## Review this card",
+        "What the card answers:",
+        "What is congestion control?",
+        "",
+        "Evidence URLs:",
+        "https://a.example/one",
+        "",
+        "<answer>",
+        "Grow by one segment per RTT, halve on loss.",
+        "</answer>",
+        "",
+        "Return the review JSON: title, followups, blockingIssues, and minorIssues.",
+      ].join("\n"),
+    },
+  ]);
   expect(request.responseFormat).toMatchObject({
     type: "json_schema",
     json_schema: { name: "answer_review_root" },
@@ -259,9 +344,12 @@ test("the gap turn is one system message plus one user message", () => {
     answer: "A",
     prediction: "P",
   });
-  expect(gap.messages.map((message) => message.role)).toEqual(["system", "user"]);
-  expect(contentText(gap.messages[0].content)).toMatch(/learn/i);
-  expect(contentText(gap.messages[1].content)).toContain("Q");
-  expect(contentText(gap.messages[1].content)).toContain("A");
-  expect(contentText(gap.messages[1].content)).toContain("P");
+
+  expect(gap.messages).toEqual([
+    { role: "system", content: GAP_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: fillPrompt(GAP_PROMPT, { question: "Q", answer: "A", prediction: "P" }),
+    },
+  ]);
 });

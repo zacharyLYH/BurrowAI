@@ -12,11 +12,11 @@ Make the first node of a burrow behave differently from every other node. A foll
 
 ## Prompt shape
 
-Append a conditional `ROOT_DIRECTIVE` to the system prompt when `isRoot` is true, gated exactly like `PASSAGE_DIRECTIVE` in `prompt-builder.ts`. Never edit `system.md` globally; the shared prompt must keep serving drills unchanged.
+Append `CARD_MODE_ROOT_PROMPT` to the system prompt when `isRoot` is true, and append `CARD_MODE_CHILD_PROMPT` otherwise. The card mode is the last block in the system message: it carries the root orientation, this card's word limit, and the send check. Never edit `system.md` globally; the shared prompt keeps serving every card.
 
-`ROOT_DIRECTIVE`:
+The root mode:
 
-> This is the opening question of a burrow. The user wants to explore this topic, not receive a single final answer. Give a concise map of the territory: lead with the one core idea or answer, then lay out the main sub-areas, perspectives, or branches in short skimmable sections. Favor breadth and clear branching over exhaustive depth — depth is what follow-ups are for. The follow-ups are the user's menu of directions: make them genuinely divergent (for example foundational, applied, historical, debated, adjacent) and each a standalone question that names its subject.
+> This is the root card. It sets the trunk of the map. Give the one idea the topic rests on, add just enough orientation to see the shape ahead, and stop. It may go past 300 words, but only to set the trunk; never tour every branch.
 
 The root turn keeps the same free-form body contract. The critic owns the structured title and follow-ups.
 
@@ -37,7 +37,7 @@ The root turn keeps the same free-form body contract. The critic owns the struct
 
 ## Invariants
 
-- The root is the only turn that gets `ROOT_DIRECTIVE`; drills and passages are untouched.
+- The root is the only turn that gets `CARD_MODE_ROOT_PROMPT`; every other turn gets `CARD_MODE_CHILD_PROMPT`.
 - The root still returns a non-empty body; the static checks and the critic, not the directive, are the gate.
 - The menu is divergent: branches span distinct facets and each names its subject.
 - The follow-up count is conditional in the response schema; the record shape is unchanged.

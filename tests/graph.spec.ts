@@ -365,11 +365,13 @@ test("a static failure bounces with the draft and the exact issue", async () => 
   const chunks = await runGraph(providers);
 
   expect(turns).toHaveLength(2);
-  const revision = contentText(turns[1].messages.at(-1)?.content);
+  const repairMessages = turns[1].messages;
+  expect(repairMessages.at(-2)).toMatchObject({ role: "assistant", content: CHATTY_BODY });
+  const revision = contentText(repairMessages.at(-1)?.content);
   expect(turns[1].responseFormat).toBeUndefined();
-  expect(revision).toContain(CHATTY_BODY);
+  expect(revision).not.toContain(CHATTY_BODY);
   expect(revision).toContain("[style] Prose opens with a windup");
-  expect(revision).toContain("Keep the draft below");
+  expect(revision).toContain("previous draft above");
   expect(streamedText(chunks)).toBe(BODY);
   expect(storedEvents()).toContainEqual({
     name: "bounce",

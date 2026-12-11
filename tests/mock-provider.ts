@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { contentText } from "../apps/api/src/llm.ts";
-import { ROOT_DIRECTIVE } from "../apps/api/src/prompts.ts";
+import { CARD_MODE_ROOT_PROMPT } from "../apps/api/src/prompts.ts";
 import { titleFromAsk, type RecapScript } from "@burrowai/types";
 
 export type MockToolCall = { id: string; function: { name: string; arguments: string } };
@@ -157,7 +157,7 @@ const lastUserMessageText = (messages: MockMessage[]) =>
 
 const isRootPromptCall = (call: MockCall) =>
   contentText(call.messages.find((message) => message.role === "system")?.content).includes(
-    ROOT_DIRECTIVE,
+    CARD_MODE_ROOT_PROMPT,
   );
 
 const textBetween = (text: string, start: string, end: string) => {

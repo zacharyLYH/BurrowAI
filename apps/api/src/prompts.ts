@@ -7,9 +7,8 @@ const readPromptFile = (fileName: string) =>
   readFileSync(new URL(`../prompts/${fileName}`, import.meta.url), "utf8").trim();
 
 export const SYSTEM_PROMPT = readPromptFile("system.md");
-export const PRESET_DIRECTIVE = readPromptFile("preset-directive.md");
-export const PASSAGE_DIRECTIVE = readPromptFile("passage-directive.md");
-export const ROOT_DIRECTIVE = readPromptFile("root-directive.md");
+export const CARD_MODE_ROOT_PROMPT = readPromptFile("card-mode-root.md");
+export const CARD_MODE_CHILD_PROMPT = readPromptFile("card-mode-child.md");
 export const HARD_REQUIREMENT_DIRECTIVE = readPromptFile("hard-requirement-directive.md");
 export const BOUNCE_REPAIR_PROMPT = readPromptFile("bounce-repair.md");
 export const BOUNCE_RESTART_PROMPT = readPromptFile("bounce-restart.md");
@@ -38,14 +37,13 @@ export const fillPrompt = (template: string, values: Record<string, string>) =>
 
 // A prompt edit changes the hash, so a trace says which contract produced it.
 // Every prompt an ask can reach is in the hash; recap has its own contract.
-export const PROMPT_VERSION = "2";
+export const PROMPT_VERSION = "5";
 export const PROMPT_HASH = createHash("sha256")
   .update(
     [
       SYSTEM_PROMPT,
-      ROOT_DIRECTIVE,
-      PASSAGE_DIRECTIVE,
-      PRESET_DIRECTIVE,
+      CARD_MODE_ROOT_PROMPT,
+      CARD_MODE_CHILD_PROMPT,
       HARD_REQUIREMENT_DIRECTIVE,
       BOUNCE_REPAIR_PROMPT,
       BOUNCE_RESTART_PROMPT,

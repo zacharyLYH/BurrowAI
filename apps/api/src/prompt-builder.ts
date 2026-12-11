@@ -12,6 +12,8 @@ import type { ChatContentPart, ChatMessage, ToolSpec } from "./llm.ts";
 import {
   BOUNCE_REPAIR_PROMPT,
   BOUNCE_RESTART_PROMPT,
+  CARD_MODE_CHILD_PROMPT,
+  CARD_MODE_ROOT_PROMPT,
   CRITIC_FOLLOWUPS_DRILL_DIRECTIVE,
   CRITIC_FOLLOWUPS_ROOT_DIRECTIVE,
   CRITIC_PROMPT,
@@ -20,9 +22,6 @@ import {
   GAP_PROMPT,
   GAP_SYSTEM_PROMPT,
   HARD_REQUIREMENT_DIRECTIVE,
-  PASSAGE_DIRECTIVE,
-  PRESET_DIRECTIVE,
-  ROOT_DIRECTIVE,
   SYSTEM_PROMPT,
 } from "./prompts.ts";
 
@@ -80,12 +79,15 @@ export const askTextOf = (origin: Origin) => {
 };
 
 // What one node contributes as a user turn: the passage it quoted, its question
-// and any assets it carried.
+// or preset, and any assets it carried. All of it is turn data, not policy.
 const nodeTurnText = (node: PromptNode) => {
   const quotedPassage = node.origin.selectedText?.trim();
+  const question = node.origin.question.trim();
+  const preset = node.origin.preset;
   return [
-    quotedPassage ? `> ${quotedPassage}` : "",
+    quotedPassage ? `Quoted from an earlier card:\n> ${quotedPassage}` : "",
     askTextOf(node.origin),
+    question && preset ? `Preset: ${preset.label} — ${preset.instruction}` : "",
     attachedAssetBlock(node.assets),
   ]
     .filter(Boolean)
@@ -125,25 +127,14 @@ export const hardRequirementFor = (failureClasses: FailureClass[]) =>
       })
     : "";
 
-const systemPromptFor = (context: PromptContext, hardRequirement = "") => {
-  const { origin } = context.current;
-  const quotedPassage = Boolean(origin.selectedText?.trim());
-  const preset = origin.preset;
-  return [
+const systemPromptFor = (context: PromptContext, hardRequirement = "") =>
+  [
     SYSTEM_PROMPT,
-    preset
-      ? fillPrompt(PRESET_DIRECTIVE, {
-          label: preset.label,
-          instruction: preset.instruction,
-        })
-      : "",
-    quotedPassage ? PASSAGE_DIRECTIVE : "",
-    context.isRoot ? ROOT_DIRECTIVE : "",
     hardRequirement,
+    context.isRoot ? CARD_MODE_ROOT_PROMPT : CARD_MODE_CHILD_PROMPT,
   ]
     .filter(Boolean)
     .join("\n\n");
-};
 
 const currentTurnContent = (context: PromptContext): ChatMessage["content"] => {
   const attachedImages = attachedImageParts(context.current.assets);
@@ -195,16 +186,36 @@ export function buildBounceRequest(options: {
     .map((issue) => `- [${issue.failureClass}] ${issue.problem}`)
     .join("\n");
   const summary = revisionSummary.trim() || "None.";
-  const revisionMessage =
-    branch === "repair" && draftBody.trim()
-      ? fillPrompt(BOUNCE_REPAIR_PROMPT, {
-          draft: draftBody.trim(),
-          issues: issueList,
-          summary,
-        })
-      : fillPrompt(BOUNCE_RESTART_PROMPT, { issues: issueList, summary });
+  const draft = draftBody.trim();
+  const repairing = branch === "repair" && Boolean(draft);
+  const revisionMessage = fillPrompt(
+    repairing ? BOUNCE_REPAIR_PROMPT : BOUNCE_RESTART_PROMPT,
+    { issues: issueList, summary },
+  );
+  const messages = answerMessagesWithSystem(context, hardRequirement);
+  if (repairing) {
+    return requestWithTools(
+      [
+        ...messages,
+        { role: "assistant", content: draft },
+        { role: "user", content: revisionMessage },
+      ],
+      tools,
+    );
+  }
+  // A restart drops the draft, so the revision rides on the current user turn
+  // instead of becoming a second user message in a row.
+  const currentMessage = messages.at(-1)!;
   return requestWithTools(
-    [...answerMessagesWithSystem(context, hardRequirement), { role: "user", content: revisionMessage }],
+    [
+      ...messages.slice(0, -1),
+      {
+        role: "user",
+        content: Array.isArray(currentMessage.content)
+          ? [...currentMessage.content, { type: "text", text: revisionMessage }]
+          : `${currentMessage.content}\n\n${revisionMessage}`,
+      },
+    ],
     tools,
   );
 }
@@ -225,12 +236,7 @@ export function buildReviewRequest(options: {
     messages: [
       {
         role: "system",
-        content: [
-          fillPrompt(CRITIC_SYSTEM_PROMPT, { followupRule }),
-          isRootAsk ? ROOT_DIRECTIVE : "",
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
+        content: fillPrompt(CRITIC_SYSTEM_PROMPT, { followupRule }),
       },
       {
         role: "user",
