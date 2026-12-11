@@ -1,10 +1,11 @@
 FROM node:26-slim
+# Keep ffmpeg above the COPYs: a workspace package change must not reinstall it.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/api/package.json apps/api/package.json
 COPY packages/types/package.json packages/types/package.json
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN npm ci --omit=dev
 COPY apps/api apps/api
 COPY packages/types packages/types

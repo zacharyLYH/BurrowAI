@@ -187,6 +187,43 @@ html.db-app-locked body {
   }
 }
 
+/* A slow highlight sweep across the Surprise me button; CSS only, so reduced
+   motion and screenshots stay deterministic. */
+.db-surprise-sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 35%,
+    color-mix(in srgb, var(--primary-foreground) 35%, transparent) 50%,
+    transparent 65%
+  );
+  transform: translateX(-100%);
+  animation: db-surprise 4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.db-surprise:hover .db-surprise-sweep {
+  animation-duration: 1.8s;
+}
+
+@keyframes db-surprise {
+  0%,
+  55% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-surprise-sweep {
+    animation: none;
+    opacity: 0;
+  }
+}
+
 /* ---------- card ---------- */
 
 /* Content sets the height; the cap is where the body starts scrolling. Width

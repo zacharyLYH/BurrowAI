@@ -238,7 +238,12 @@ test("new burrow modal", async ({ page }) => {
   await open(page);
   await page.getByTestId("new-burrow").click();
   await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
+  await expect(page.getByTestId("new-burrow-tab-ask")).toBeVisible();
   await shot(page, "new-burrow-dialog.png");
+
+  await page.getByTestId("new-burrow-tab-random").click();
+  await expect(page.getByTestId("surprise-me")).toBeVisible();
+  await shot(page, "new-burrow-random.png");
 });
 
 test("delete burrow confirmation", async ({ page }) => {
@@ -478,6 +483,10 @@ test.describe("mobile", () => {
     await page.getByTestId("new-burrow").tap();
     await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
     await shot(page, "new-burrow-dialog-mobile.png");
+
+    await page.getByTestId("new-burrow-tab-random").tap();
+    await expect(page.getByTestId("surprise-me")).toBeVisible();
+    await shot(page, "new-burrow-random-mobile.png");
   });
 
   test("prediction gap", async ({ page }) => {

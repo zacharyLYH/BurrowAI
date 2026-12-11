@@ -80,6 +80,14 @@ jobs:
           docker compose logs --tail=200
           exit 1
 
+      # The dev server has no CSP; only the serving nginx does. Assert the real
+      # header so a Surprise me fetch cannot regress in production.
+      - name: Verify the CSP allows the Wikipedia Action API
+        run: |
+          curl -fsSI http://localhost:9994/ \
+            | tr -d '\r' \
+            | grep -qi "content-security-policy:.*connect-src [^;]*https://en.wikipedia.org"
+
       - name: Stop the stack
         if: always()
         run: docker compose down -v

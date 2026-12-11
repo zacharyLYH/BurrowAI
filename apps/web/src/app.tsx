@@ -34,6 +34,7 @@ import { recallBurrow, rememberBurrow, useBurrows } from "@/lib/use-burrows";
 import { ask as askApi } from "@/lib/stream";
 
 const FIT_VIEW_OPTIONS = { padding: 0.12, duration: 250 };
+const DUPLICATE_TITLE = "A burrow with that title already exists";
 type OverlayName = "palette" | "settings" | "shortcuts";
 
 function Notice({ children }: { children: ReactNode }) {
@@ -396,12 +397,22 @@ export function App({
 
   // A new burrow starts with its first question. The row is stored by the first
   // pending event; the canvas then loads it and attaches to the same run.
-  const startBurrowWithQuestion = async (
+  const startNewBurrow = async (
     questionText: string,
-    predictionText?: string,
-    uploadFiles?: File[],
+    predictionText: string | undefined,
+    uploadFiles: File[] | undefined,
+    titles: string[],
   ) => {
-    const createResult = await createBurrow(titleFromAsk(questionText) || "New burrow");
+    let createResult = await createBurrow(titles[0]);
+    for (
+      let attempt = 1;
+      attempt < titles.length &&
+      "error" in createResult &&
+      createResult.error === DUPLICATE_TITLE;
+      attempt++
+    ) {
+      createResult = await createBurrow(titles[attempt]);
+    }
     if ("error" in createResult) return createResult.error;
     const newBurrowId = createResult.burrow.id;
     const { cardId: firstCardId, failure: firstAskFailure } = await firstCardOfNewAsk(
@@ -423,6 +434,26 @@ export function App({
     selectBurrow(newBurrowId);
     setCreatedCard({ burrowId: newBurrowId, nodeId: firstCardId });
     return null;
+  };
+
+  const startBurrowWithQuestion = (
+    questionText: string,
+    predictionText?: string,
+    uploadFiles?: File[],
+  ) =>
+    startNewBurrow(questionText, predictionText, uploadFiles, [
+      titleFromAsk(questionText) || "New burrow",
+    ]);
+
+  // Only a Surprise me title is suffixed: the user did not type it, and a
+  // repeated Wikipedia topic should not fail the start.
+  const startSurpriseBurrow = (questionText: string) => {
+    const title = titleFromAsk(questionText) || "New burrow";
+    return startNewBurrow(questionText, undefined, undefined, [
+      title,
+      `${title} (2)`,
+      `${title} (3)`,
+    ]);
   };
 
   if (burrowsAreLoading) return <Notice>Loading burrows…</Notice>;
@@ -479,6 +510,7 @@ export function App({
           open={newBurrowDialogOpen}
           onOpenChange={setNewBurrowDialogOpen}
           onCreate={startBurrowWithQuestion}
+          onSurprise={startSurpriseBurrow}
         />
         <Toaster />
       </SidebarProvider>
