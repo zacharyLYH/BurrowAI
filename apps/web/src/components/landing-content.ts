@@ -39,7 +39,7 @@ export const GUIDE_STEPS: GuideStep[] = [
   {
     title: "Connect your model",
     body:
-      "Open Settings → Providers and add an OpenAI-compatible base URL, model name, and API key. Search is optional. After this, answers run on your account, not ours.",
+      "Open Settings → Providers and add an OpenAI-compatible base URL, model name, and API key. Search is optional. After this, the model runs on your key, not ours.",
     media: {
       kind: "image",
       testId: "guide-model",
@@ -50,13 +50,13 @@ export const GUIDE_STEPS: GuideStep[] = [
   {
     title: "Ask the real question",
     body:
-      "Type what you're actually trying to understand. The answer arrives as a card you can keep and build on, instead of scrolling away in a chat log.",
+      "Type what you're actually trying to understand. It comes back as a card you can keep and build on, instead of scrolling away in a chat log.",
     media: {
       kind: "video",
       testId: "guide-ask-video",
       src: "/guide-ask.webm",
       poster: "/guide-ask-poster.png",
-      label: "Asking a question and watching the answer arrive as a card.",
+      label: "Asking a question and watching it turn into a card.",
     },
   },
   {
@@ -86,7 +86,7 @@ export const GUIDE_STEPS: GuideStep[] = [
   {
     title: "Find it again",
     body:
-      "The sidebar holds every burrow. Hit ⌘K (Ctrl+K on Windows) and type a word—titles, questions, passages, and answers all match.",
+      "The sidebar holds every burrow. Hit ⌘K (Ctrl+K on Windows) and type a word—titles, questions, passages, and card text all match.",
     media: {
       kind: "video",
       testId: "guide-find-video",
@@ -98,13 +98,13 @@ export const GUIDE_STEPS: GuideStep[] = [
   {
     title: "Optional: guess first",
     body:
-      "Write down what you expect before you read the answer. BurrowAI compares the two and shows where you were off. Skip it when you're in a hurry.",
+      "Write what you expect before the card lands. BurrowAI shows where your guess was close or off. Skip it when you're in a hurry.",
     media: {
       kind: "video",
       testId: "guide-predict-video",
       src: "/guide-predict.webm",
       poster: "/guide-predict-poster.png",
-      label: "Writing a prediction and comparing it with the generated answer.",
+      label: "Writing a prediction and comparing it with the card.",
     },
   },
   {
@@ -125,13 +125,13 @@ export const GUIDE_STEPS: GuideStep[] = [
 export const FEATURES = [
   "Canvas layout",
   "Ask follow-up questions",
-  "Ask about a specific sentence",
-  "Pretesting your intuition",
-  "Turn canvas into podcasts",
-  "Draw your questions",
+  "Ask about one sentence",
+  "Guess before the answer",
+  "Turn a burrow into a podcast",
+  "Sketch an idea",
   "Web search",
   "Export a web page",
-  "BYOK",
-  "Notify when answers land",
-  "PWA",
+  "Your own keys",
+  "Notify when cards land",
+  "Installable app",
 ];

@@ -186,7 +186,7 @@ test("an empty provider reply names the shape on the failed node", async ({ page
     {
       question: "zzreasoning",
       reply: { message: { content: "", reasoning: "thinking" } },
-      error: "Model returned reasoning but no answer text",
+      error: "The model returned reasoning but no text",
     },
     {
       question: "zzrefusal",
@@ -311,10 +311,10 @@ test("the model calls web_search and answers from the raw results verbatim", asy
   const body = events.flatMap((event) => (event.type === "node.token" ? [event.text] : [])).join("");
   expect(body).toBe(BODY);
   expect(events.flatMap((event) => (event.type === "node.progress" ? [event.line] : []))).toEqual([
-    "Writing the answer…",
+    "Writing the card…",
     "Searching the web…",
-    "Writing the answer…",
-    "Reviewing the answer…",
+    "Writing the card…",
+    "Reviewing the thread…",
   ]);
 
   const search = provider.calls.find((call) => call.maxResults !== undefined);
@@ -605,7 +605,7 @@ test("the settings sheet surfaces the saved provider and keeps the key write-onl
   await page.getByTestId("model-model").fill(uiModel);
   await page.getByTestId("model-save").click();
   await expect(page.getByTestId("model-model")).toHaveValue(uiModel);
-  await expect(page.getByTestId("model-status")).toHaveText("Registered");
+  await expect(page.getByTestId("model-status")).toHaveText("Connected");
   expect(readProviderRow()?.model_api_key_enc).not.toBeNull();
 
   // Replacing the key is a deliberate step; a bad one keeps the stored config.
@@ -615,7 +615,7 @@ test("the settings sheet surfaces the saved provider and keeps the key write-onl
   await page.getByTestId("model-api-key").fill("sk-bad");
   await page.getByTestId("model-save").click();
   await expect(page.getByTestId("model-error")).toContainText("Invalid API key");
-  await expect(page.getByTestId("model-status")).toHaveText("Registered");
+  await expect(page.getByTestId("model-status")).toHaveText("Connected");
 
   // A blank key keeps the stored one, so only the changed fields are needed.
   useReply(defaultReply());

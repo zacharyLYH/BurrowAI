@@ -94,7 +94,7 @@ function Mermaid({ source }: { source: string }) {
           setDiagramError(
             renderError instanceof Error
               ? renderError.message.split("\n")[0]
-              : "Diagram failed",
+              : "Diagram didn’t render",
           );
       }
     })();

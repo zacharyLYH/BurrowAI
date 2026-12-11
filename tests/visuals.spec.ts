@@ -129,7 +129,7 @@ test("rich markdown card", async ({ page }) => {
 test("pending card shows generation work", async ({ page }) => {
   await open(page);
   const card = await ask(page, "zzslow show generation");
-  await expect(card.locator('[data-testid^="progress-"]')).toContainText("Writing the answer…");
+  await expect(card.locator('[data-testid^="progress-"]')).toContainText("Writing the card…");
   await expect(card.locator('[data-testid^="stop-"]')).toBeVisible();
   await page.waitForTimeout(300);
   await shot(page, "pending-card.png");
@@ -422,7 +422,7 @@ test.describe("mobile", () => {
   test("pending card", async ({ page }) => {
     await open(page);
     const card = await ask(page, "zzslow show generation");
-    await expect(card.locator('[data-testid^="progress-"]')).toContainText("Writing the answer…");
+    await expect(card.locator('[data-testid^="progress-"]')).toContainText("Writing the card…");
     await expect(card.locator('[data-testid^="stop-"]')).toBeVisible();
     await page.waitForTimeout(300);
     await shot(page, "pending-card-mobile.png");

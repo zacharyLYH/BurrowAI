@@ -140,7 +140,7 @@ const contentKeysOf = (content: unknown) =>
 // and the log instead of looking like a provider outage.
 const emptyReplyMessage = (diagnostics: EmptyReplyDiagnostics) => {
   if (diagnostics.reasoningChars > 0 && diagnostics.textChars === 0)
-    return "Model returned reasoning but no answer text";
+    return "The model returned reasoning but no text";
   if (diagnostics.refusalChars) return "Provider refused to answer";
   return "Model returned an empty reply";
 };
@@ -247,15 +247,15 @@ export const isProviderFailure = (error: unknown) =>
 // User-supplied endpoints must not reach this machine or a private network.
 export async function safeEndpoint(raw: string) {
   const url = new URL(raw);
-  if (!["http:", "https:"].includes(url.protocol)) throw new Error("Endpoint must be http(s)");
+  if (!["http:", "https:"].includes(url.protocol)) throw new Error("The endpoint must use http or https.");
   // The loopback escape hatch is for local development and tests only.
   if (process.env.ALLOW_PRIVATE_PROVIDERS === "1") return url;
-  if (url.protocol !== "https:") throw new Error("Endpoint must use https");
+  if (url.protocol !== "https:") throw new Error("The endpoint must use https.");
   const hosts = isIP(url.hostname)
     ? [url.hostname]
     : (await lookup(url.hostname, { all: true })).map((item) => item.address);
   if (hosts.length === 0 || hosts.some((host) => PRIVATE_ADDRESS_PATTERN.test(host))) {
-    throw new Error("Endpoint resolves to a private address");
+    throw new Error("That endpoint points to a private address.");
   }
   return url;
 }
@@ -292,7 +292,7 @@ const parseChatReply = (raw: string) => {
       typeof choice?.finish_reason === "string" ? choice.finish_reason : undefined;
     return { message, usage: measured, finishReason, rawChars: raw.length };
   } catch {
-    throw new Error(`Unexpected provider response: ${raw.trim().slice(0, 300)}`);
+    throw new Error(`The provider sent an unexpected response: ${raw.trim().slice(0, 300)}`);
   }
 };
 

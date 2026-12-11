@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 const PREDICTION_STATUS: Record<NodeStatus, { label: string; note: string }> = {
   pending: { label: "Waiting", note: "The gap explanation follows the answer." },
-  answered: { label: "Ready", note: "No gap explanation was produced." },
+  answered: { label: "Ready", note: "No gap explanation this time." },
   stopped: { label: "Stopped", note: "The gap explanation was stopped." },
   failed: { label: "Failed", note: "The gap explanation didn’t finish. Retry the card." },
 };
@@ -81,8 +81,8 @@ export function PredictionField({
       contentClassName="pb-0"
     >
       <p className="mb-2 text-xs leading-snug text-muted-foreground">
-        Write what you expect. After the answer, BurrowAI explains where your prediction was
-        close or off. It does not change the answer.
+        Write what you expect. Once the answer arrives, BurrowAI shows where your guess was
+        close or off. It won’t rewrite the answer.
       </p>
       <label
         htmlFor={fieldId}
@@ -139,7 +139,7 @@ export function PredictionPanel({
             </p>
           </div>
           <div>
-            <p className="db-prediction-label">Where the answer differed</p>
+            <p className="db-prediction-label">Where your guess differed</p>
             <div data-testid={`prediction-gap-${cardId}`} className="db-prediction-gap">
               {trimmedGap ? (
                 <>

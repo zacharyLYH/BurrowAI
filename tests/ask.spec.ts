@@ -79,7 +79,7 @@ test("progress lines show work, then clear when text streams", async ({ page }) 
   const card = await ask(page, "What is additive increase?");
   const lines = card.locator('[data-testid^="progress-"]');
 
-  await expect(lines).toContainText("Writing the answer");
+  await expect(lines).toContainText("Writing the card");
 
   // Tokens clear the progress list while the card is still pending.
   await expect(lines).toHaveCount(0, { timeout: 15000 });
@@ -151,7 +151,7 @@ test("a stop that cannot reach the server says so", async ({ page }) => {
   await page.route("**/api/nodes/*/cancel", (route) => route.abort());
   await card.locator('[data-testid^="stop-"]').click();
 
-  await expect(page.locator("[data-sonner-toast]")).toContainText("Could not stop this answer.");
+  await expect(page.locator("[data-sonner-toast]")).toContainText("Could not stop this card.");
 });
 
 test("stopping freezes the body on what had already arrived", async ({ page }) => {
@@ -280,7 +280,7 @@ test("an interrupted answer shows why it stopped, not a silent stop", async ({ p
   const interruptedNode = {
     ...fixtureNodes[1],
     status: "stopped" as const,
-    error: "The server restarted before this answer finished.",
+    error: "The server restarted before this card finished.",
   };
   await page.route(`**/api/burrows/${fixtureBurrow.id}`, (route) =>
     route.fulfill({ json: { burrow: fixtureBurrow, nodes: [fixtureNodes[0], interruptedNode] } }),
@@ -290,7 +290,7 @@ test("an interrupted answer shows why it stopped, not a silent stop", async ({ p
   const interruptedCard = card(page, interruptedNode.id);
   await expect(interruptedCard).toHaveAttribute("data-status", "stopped");
   await expect(interruptedCard).toContainText(
-    "Stopped: The server restarted before this answer finished.",
+    "Stopped: The server restarted before this card finished.",
   );
 });
 
@@ -320,7 +320,7 @@ test("a follow-up that never starts says so", async ({ page }) => {
   await input.fill("Does this survive a server error?");
   await page.getByTestId(`drawer-send-${rootId}`).click();
 
-  await expect(page.locator("[data-sonner-toast]")).toContainText("Could not start this answer");
+  await expect(page.locator("[data-sonner-toast]")).toContainText("Could not start this card");
   await expect(cards(page)).toHaveCount(baseCount);
 });
 

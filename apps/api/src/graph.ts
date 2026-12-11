@@ -163,8 +163,8 @@ const generateStep = (providers: AgentProviders) => async (
     emitProgressLine(
       runnableConfig,
       branch === "restart"
-        ? `Rethinking the answer… (round ${state.bounces + 1})`
-        : `Revising the answer… (round ${state.bounces + 1})`,
+        ? `Rethinking the card… (round ${state.bounces + 1})`
+        : `Revising the card… (round ${state.bounces + 1})`,
     );
     request = buildBounceRequest({
       context,
@@ -176,7 +176,7 @@ const generateStep = (providers: AgentProviders) => async (
       revisionSummary: state.revisionSummary,
     });
   } else {
-    emitProgressLine(runnableConfig, "Writing the answer…");
+    emitProgressLine(runnableConfig, "Writing the card…");
     request = continuingToolLoop
       ? { messages: state.currentConversation, ...(researchTools ? { tools: researchTools } : {}) }
       : buildAnswerRequest({ context, tools: researchTools, hardRequirement });
@@ -384,7 +384,7 @@ const requestReview = async (
     evidenceUrls: [...allowedSourceUrlsOf(state)],
   });
   return askStructured({
-    label: "Answer review",
+    label: "Card review",
     messages: reviewRequest.messages,
     request: async (messages) =>
       (
@@ -406,7 +406,7 @@ const reviewStep = (providers: AgentProviders) => async (
   state: AnswerGraphState,
   runnableConfig: LangGraphRunnableConfig,
 ) => {
-  emitProgressLine(runnableConfig, "Reviewing the answer…");
+  emitProgressLine(runnableConfig, "Reviewing the thread…");
   const review = await requestReview(providers, state, runnableConfig);
   trace.event("review.issues", {
     round: state.bounces + 1,
@@ -442,14 +442,14 @@ const bounceStep = (state: AnswerGraphState) => {
 };
 
 const failStep = (state: AnswerGraphState) => {
-  if (!state.draftBody.trim()) throw new Error("Empty answer");
+  if (!state.draftBody.trim()) throw new Error("The card came back empty.");
   const issue = state.blockingIssues[0];
-  throw new Error(`Answer failed checks: ${issue?.problem ?? "unknown"}`);
+  throw new Error(issue?.problem ?? "Unknown error");
 };
 
 const deliverStep = (state: AnswerGraphState, runnableConfig: LangGraphRunnableConfig) => {
   const review = state.answerReview;
-  if (!review) throw new Error("Missing answer review");
+  if (!review) throw new Error("The card review did not run.");
   const answerHeader: Meta = {
     title: review.title,
     // The server owns sources: they come from pages the run actually read.

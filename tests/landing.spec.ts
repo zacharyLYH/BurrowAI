@@ -141,7 +141,7 @@ test("signed-in visitors stay on the landing page and can open the workspace", a
 
   const cta = page.getByTestId("landing-open");
   const gradient = cta.locator(".animate-gradient");
-  await expect(gradient).toHaveText("Continue to workspace");
+  await expect(gradient).toHaveText("Go to your burrows");
   expect(await gradient.evaluate((element) => getComputedStyle(element).animationName)).toBe(
     "gradient",
   );

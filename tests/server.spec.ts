@@ -39,7 +39,7 @@ test("real server streams ordered events and persists the answer", async () => {
   expect(events.every((event) => event.nodeId === nodeId)).toBe(true);
 
   const progress = events.flatMap((event) => (event.type === "node.progress" ? [event.line] : []));
-  expect(progress[0]).toBe("Writing the answer…");
+  expect(progress[0]).toBe("Writing the card…");
 
   const metaAt = events.findIndex((event) => event.type === "node.meta");
   const firstTokenAt = events.findIndex((event) => event.type === "node.token");

@@ -51,7 +51,7 @@ const windupProblem = (answerBody: string) => {
   const windupSentence = proseText ? findWindupSentence(proseText) : undefined;
   if (!windupSentence) return null;
   const quotedOpening = windupSentence.split(/\s+/).slice(0, 4).join(" ");
-  return `Prose opens with a windup ("${quotedOpening}"); state the answer in the first sentence`;
+  return `Prose opens with a windup ("${quotedOpening}"); state the point in the first sentence`;
 };
 
 const flattenMarkdown = (node: MarkdownNode): MarkdownNode[] =>
@@ -67,16 +67,16 @@ const MIN_ANSWER_WORDS = 6;
 const contentIssues = (answerBody: string, askText: string): AnswerIssue[] => {
   const bodyIssues: AnswerIssue[] = [];
   if (!answerBody.trim()) {
-    bodyIssues.push({ failureClass: "substance", problem: "Answer body is empty" });
+    bodyIssues.push({ failureClass: "substance", problem: "Response is empty" });
   } else if (wordCount(answerBody) < MIN_ANSWER_WORDS) {
     const bodyWords = wordCount(answerBody);
     bodyIssues.push({
       failureClass: "substance",
-      problem: `Answer body is too short to answer anything (${bodyWords} word${bodyWords === 1 ? "" : "s"})`,
+      problem: `Response is too short to say anything useful (${bodyWords} word${bodyWords === 1 ? "" : "s"})`,
     });
   }
   bodyIssues.push(
-    ...languageErrors("Answer body", answerBody, askText).map((problem) => ({
+    ...languageErrors("Response", answerBody, askText).map((problem) => ({
       failureClass: "language" as const,
       problem,
     })),
@@ -104,7 +104,7 @@ const parseMarkdown = (answerBody: string): { tree: MarkdownNode; issues: Answer
 
 const codeBlockWrappingIssue = (tree: MarkdownNode): AnswerIssue | null =>
   tree.children?.length === 1 && tree.children[0].type === "code"
-    ? { failureClass: "format", problem: "Answer is wrapped in one code block" }
+    ? { failureClass: "format", problem: "Response is wrapped in one code block" }
     : null;
 
 const mathIssue = (node: MarkdownNode): AnswerIssue | null => {
@@ -142,12 +142,12 @@ const linkIssue = (
   const isLink = node.type === "link" || node.type === "image" || node.type === "definition";
   if (!isLink || !node.url) return null;
   if (!WEB_URL_PATTERN.test(node.url)) {
-    return { failureClass: "links", problem: `Answer link is not HTTP(S): ${node.url}` };
+    return { failureClass: "links", problem: `Link is not HTTP(S): ${node.url}` };
   }
   if (evidenceUrls.size && node.url.startsWith("http") && !evidenceUrls.has(node.url)) {
     return {
       failureClass: "links",
-      problem: `Answer link is not in evidence: ${node.url}; allowed: ${[...evidenceUrls].join(", ")}`,
+      problem: `Link is not in the evidence: ${node.url}; allowed: ${[...evidenceUrls].join(", ")}`,
     };
   }
   return null;

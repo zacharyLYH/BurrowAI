@@ -9,7 +9,7 @@ import { getRun, subscribe, type Run } from "./runs.ts";
 const HEARTBEAT_MS = Number(process.env.SSE_HEARTBEAT_MS ?? 15_000);
 
 // A run lives only in memory, so a restart leaves its row pending with no owner.
-const INTERRUPTED_REASON = "The server restarted before this answer finished.";
+const INTERRUPTED_REASON = "The server restarted before this card finished.";
 
 const settled = (node: Node): Event => ({
   nodeId: node.id,

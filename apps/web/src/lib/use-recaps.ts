@@ -65,7 +65,7 @@ export function useRecaps(burrowId: string) {
         };
         if (!retried.ok) {
           // A job already running for this row is the truth, not a failure.
-          if (retried.status === 409 && payload.error === "A recap is already generating.") {
+          if (retried.status === 409 && payload.error === "A recap is already being made.") {
             void load();
             return;
           }

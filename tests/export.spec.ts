@@ -31,7 +31,7 @@ const absentChrome = (html: string) => {
   expect(html).not.toContain('data-testid="menu-');
   expect(html).not.toContain('data-testid="chip-');
   expect(html).not.toContain("Copy as Markdown");
-  expect(html).not.toContain("Ask follow-up");
+  expect(html).not.toContain("Ask a follow-up");
   expect(html).not.toMatch(/class="[^"]*react-flow__handle/);
   expect(html).not.toMatch(/class="[^"]*react-flow__background/);
   expect(html).not.toContain("<link");

@@ -217,10 +217,10 @@ test("a free-form generator can search, then the critic names the card", async (
   });
   expect(streamedText(chunks)).toBe(BODY);
   expect(progressLines(chunks)).toEqual([
-    "Writing the answer…",
+    "Writing the card…",
     "Searching the web…",
-    "Writing the answer…",
-    "Reviewing the answer…",
+    "Writing the card…",
+    "Reviewing the thread…",
   ]);
   const metaAt = chunks.findIndex((chunk) => chunk.type === "meta");
   const firstTokenAt = chunks.findIndex((chunk) => chunk.type === "token");
@@ -246,7 +246,7 @@ test("search stops after six rounds, then the generator answers without the tool
   expect(searches).toBe(6);
   expect(turns).toHaveLength(7);
   expect(turns[6].tools).toBeUndefined();
-  expect(progressLines(chunks).filter((line) => line === "Writing the answer…")).toHaveLength(7);
+  expect(progressLines(chunks).filter((line) => line === "Writing the card…")).toHaveLength(7);
 });
 
 test("a failed search is reported to the model and the answer continues", async () => {
@@ -309,7 +309,7 @@ test("the run can use every bounce and research round without hitting the graph 
     search: async () => EVIDENCE,
   });
 
-  await expect(runGraph(providers)).rejects.toThrow("Answer failed checks");
+  await expect(runGraph(providers)).rejects.toThrow("Prose opens with a windup");
   expect(turns).toHaveLength(13);
 });
 
@@ -460,7 +460,7 @@ test("an invalid critic record gets one correction before anything streams", asy
 
 test("a critic that ignores the schema through exhaustion fails clearly", async () => {
   const { providers } = scriptModel({ drafts: [BODY], reviews: ["not json", "still not json"] });
-  await expect(runGraph(providers)).rejects.toThrow("Answer review returned invalid JSON");
+  await expect(runGraph(providers)).rejects.toThrow("Card review returned invalid JSON");
 });
 
 test("a provider that rejects json_schema fails instead of falling back", async () => {
@@ -473,13 +473,13 @@ test("bounce exhaustion fails after six bounces, never shipping junk", async () 
     drafts: Array.from({ length: 7 }, () => CHATTY_BODY),
   });
 
-  await expect(runGraph(providers)).rejects.toThrow("Answer failed checks");
+  await expect(runGraph(providers)).rejects.toThrow("Prose opens with a windup");
   expect(turns).toHaveLength(7);
 });
 
 test("an empty final draft fails with its named reason", async () => {
   const { providers } = scriptModel({ drafts: ["", ""] });
-  await expect(runGraph(providers)).rejects.toThrow("Empty answer");
+  await expect(runGraph(providers)).rejects.toThrow("The card came back empty.");
 });
 
 test("cancellation aborts the run mid-call", async () => {
@@ -514,12 +514,12 @@ test("body checks defer to the real math and mermaid runtimes", async () => {
   expect((await problems("[bad](javascript:alert(1))")).join()).toContain("not HTTP(S)");
   expect((await problems("$\\frac{1}$")).join()).toContain("Math error");
   expect((await problems("```mermaid\nnot a diagram\n```")).join()).toContain("Mermaid error");
-  expect(await problems("```md\n# heading\n```")).toContain("Answer is wrapped in one code block");
+  expect(await problems("```md\n# heading\n```")).toContain("Response is wrapped in one code block");
   expect(
     (await checkAnswerBody("[ok](https://nope.example)", EVIDENCE_URLS))
       .map((issue) => issue.problem)
       .join(),
-  ).toContain("not in evidence");
+  ).toContain("not in the evidence");
   expect(
     await checkAnswerBody("[ok](https://nope.example)", EVIDENCE_URLS),
   ).toContainEqual(expect.objectContaining({ failureClass: "links" }));
@@ -528,14 +528,14 @@ test("body checks defer to the real math and mermaid runtimes", async () => {
 test("language, substance and style are typed checks", async () => {
   const askText = "How does congestion control work?";
   expect(await checkAnswerBody("э", new Set(), askText)).toEqual([
-    { failureClass: "substance", problem: "Answer body is too short to answer anything (1 word)" },
+    { failureClass: "substance", problem: "Response is too short to say anything useful (1 word)" },
     {
       failureClass: "language",
-      problem: "Answer body must be written in the language of the question",
+      problem: "Response must be written in the language of the question",
     },
   ]);
   expect(await checkAnswerBody("Halve the window.", new Set(), askText)).toEqual([
-    { failureClass: "substance", problem: "Answer body is too short to answer anything (3 words)" },
+    { failureClass: "substance", problem: "Response is too short to say anything useful (3 words)" },
   ]);
   expect(
     (await checkAnswerBody("Grow by one segment per RTT.", new Set(), askText)).map(

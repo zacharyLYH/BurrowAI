@@ -49,7 +49,7 @@ pushRoutes.post("/test", async (c) => {
   if ("error" in parsedTestPush) return c.json({ error: parsedTestPush.error }, 400);
   const { endpoint, testId = randomUUID() } = parsedTestPush.body;
   if (!hasPushSubscription(c.get("userId"), endpoint)) {
-    return c.json({ error: "This device is not subscribed" }, 404);
+    return c.json({ error: "This device isn't subscribed to notifications." }, 404);
   }
   await sendPush(
     c.get("userId"),

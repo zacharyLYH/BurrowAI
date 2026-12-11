@@ -113,7 +113,7 @@ export function useBurrow(
   const failCard = (id: string | null, streamError: string) =>
     id
       ? patchCard(id, { status: "failed", error: streamError })
-      : onError?.(`Could not start this answer (${streamError})`);
+      : onError?.(`Could not start this card: ${streamError}`);
 
   // Optimistic or fire-and-forget writes still surface transport and status
   // failures; otherwise the local change looks saved forever.
@@ -230,7 +230,7 @@ export function useBurrow(
   };
 
   const stop = (id: string) =>
-    void writeOrReport(cancel(id), "Could not stop this answer.");
+    void writeOrReport(cancel(id), "Could not stop this card.");
 
   // Rename is optimistic; a rejected write falls back to the stored title.
   const rename = async (id: string, renamedTitle: string) => {

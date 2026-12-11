@@ -355,7 +355,7 @@ function LandingHeader({ signedIn }: { signedIn: boolean }) {
         <nav className="flex items-center gap-3 text-sm">
           {signedIn ? (
             <a href="/app" data-testid="open-workspace" className={secondary}>
-              Open workspace
+              Your burrows
             </a>
           ) : (
             <a
@@ -377,7 +377,7 @@ function HeroSection({ signedIn }: { signedIn: boolean }) {
   return (
     <section className="mx-auto max-w-2xl pt-10 text-center md:pt-16">
       <Badge variant="secondary" className="mb-4">
-        Cloud-synced · BYOK · PWA
+        Cloud-synced · Your keys · Installable
       </Badge>
       <h1 className="text-balance text-3xl font-semibold tracking-tight md:text-5xl">
         Deep research with AI the{" "}
@@ -385,12 +385,13 @@ function HeroSection({ signedIn }: { signedIn: boolean }) {
         bubbles don&apos;t cut it.
       </h1>
       <p className="mx-auto mt-4 max-w-xl text-pretty text-sm text-muted-foreground md:text-base">
-        BurrowAI gives you a canvas and every rabbithole becomes a branch you can grow. BYOK, Search compatible, PWA.
+        A canvas for deep research: every rabbithole becomes a branch you can grow. Bring
+        your own model and search keys; install it like an app.
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
         {signedIn ? (
           <a href="/app" data-testid="landing-open" className={primary}>
-            <AnimatedGradientText>Continue to workspace</AnimatedGradientText>
+            <AnimatedGradientText>Go to your burrows</AnimatedGradientText>
           </a>
         ) : (
           <a href="/sign-in" data-testid="landing-signup" className={primary}>

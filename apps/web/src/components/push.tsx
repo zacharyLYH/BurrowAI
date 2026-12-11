@@ -12,7 +12,7 @@ import {
 } from "@/lib/push";
 
 const message = (cause: unknown) =>
-  cause instanceof Error ? cause.message : "Could not update notifications";
+  cause instanceof Error ? cause.message : "Could not update notifications.";
 
 const LABELS: Record<PushState, string> = {
   loading: "Checking…",
@@ -36,7 +36,7 @@ export function usePush() {
     const testId = crypto.randomUUID();
     const received = waitForTestPush(testId);
     await sendTestPush(testId);
-    toast((await received) ? "Test notification received" : "Test sent; no receipt from this browser");
+    toast((await received) ? "Test notification received" : "Test sent. This browser didn't confirm.");
   };
 
   const act = async (action: () => Promise<void>) => {
@@ -81,7 +81,7 @@ export function PushPrompt({ push, userId }: { push: PushController; userId: str
       className="db-bottom-overlay fixed left-1/2 z-40 flex w-[min(92%,420px)] -translate-x-1/2 items-center gap-2 rounded-lg border bg-card p-2 text-xs shadow-lg"
     >
       <span className="min-w-0 flex-1 text-muted-foreground">
-        Get a notification when an answer is ready.
+        Get a notification when a card is ready.
       </span>
       <Button data-testid="push-enable" size="xs" disabled={busy} onClick={() => void enable()}>
         Enable
@@ -136,7 +136,7 @@ export function PushSettings({ push }: { push: PushController }) {
         )}
       </div>
       <p className="db-hint">
-        Completion notifications are generic. They never include your question or answer.
+        Completion notifications are generic. They never include your question or the card's content.
       </p>
     </div>
   );

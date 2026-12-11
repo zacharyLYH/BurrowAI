@@ -198,7 +198,7 @@ export function AttachmentPicker({
             <div className="min-w-0">
               <DialogTitle className="text-sm font-semibold">Attach images or PDFs</DialogTitle>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Verified and saved with this card when you ask.
+                Saved with this card when you ask.
               </p>
             </div>
           </div>

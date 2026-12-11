@@ -83,7 +83,7 @@ const saveProviderHandler = (kind: ProviderKind) => async (c: AuthContext) => {
   if ("error" in providerInput) return c.json({ error: providerInput.error }, 400);
   // A blank key keeps the stored one, so editing a URL need not resend secrets.
   const apiKey = providerInput.body.apiKey || providerHandlers.read(userId)?.apiKey || "";
-  if (!apiKey) return c.json({ error: "baseUrl, model and apiKey are required" }, 400);
+  if (!apiKey) return c.json({ error: "Add a base URL, model, and API key." }, 400);
   const nextProviderConfig: ProviderConfig = { ...providerInput.body, apiKey };
 
   try {

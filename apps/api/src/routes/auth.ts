@@ -45,7 +45,7 @@ authRoutes.post("/email", async (c) => {
 });
 
 authRoutes.post("/verify", async (c) => {
-  if (throttled(c, "verify")) return c.json({ error: "Too many attempts" }, 429);
+  if (throttled(c, "verify")) return c.json({ error: "Too many attempts. Try again in a minute." }, 429);
   const parsedVerify = parseVerify(await c.req.json<unknown>().catch(() => null));
   if (
     "error" in parsedVerify ||

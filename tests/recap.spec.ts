@@ -127,7 +127,7 @@ test("a recap list that cannot be read says so", async ({ page }) => {
   await open(page);
   await page.route(/\/api\/burrows\/[^/]+\/recaps$/, (route) =>
     route.request().method() === "POST"
-      ? route.fulfill({ status: 409, json: { error: "A recap is already generating." } })
+      ? route.fulfill({ status: 409, json: { error: "A recap is already being made." } })
       : route.abort(),
   );
   await startRecap(page);

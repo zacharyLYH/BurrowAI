@@ -144,7 +144,7 @@ function CurrentRecapCard({
           <span className="db-hint">
             {recap.state === "synthesizing"
               ? "Recording the voices…"
-              : "Audio is missing; generate again."}
+              : "Audio is missing. Generate it again."}
           </span>
         )}
         {!liveDetail && (

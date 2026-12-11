@@ -278,10 +278,10 @@ function launch(job: Job) {
 export function startRecap(userId: string, email: string, burrowId: string): StartedRecap {
   const view = getBurrow(userId, burrowId);
   if (!view) return { error: "burrow not found", status: 404 };
-  if (view.nodes.length < 2) return { error: "Not enough burrow to recap.", status: 400 };
+  if (view.nodes.length < 2) return { error: "There isn't enough in this burrow to recap yet.", status: 400 };
   const running = jobs.get(burrowId);
   if (running && running.state !== "failed") {
-    return { error: "A recap is already generating.", status: 409 };
+    return { error: "A recap is already being made.", status: 409 };
   }
 
   const recap = createRecap(userId, burrowId);
@@ -313,11 +313,11 @@ export function retryRecap(
   if (!view) return { error: "burrow not found", status: 404 };
   const stored = getRecap(userId, burrowId, recapId);
   if (!stored) return { error: "recap not found", status: 404 };
-  if (stored.audioPath) return { error: "This recap is already ready.", status: 409 };
-  if (!stored.error) return { error: "This recap has not failed.", status: 409 };
+  if (stored.audioPath) return { error: "This recap already has audio.", status: 409 };
+  if (!stored.error) return { error: "Only a failed recap can be retried.", status: 409 };
   const running = jobs.get(burrowId);
   if (running && running.state !== "failed") {
-    return { error: "A recap is already generating.", status: 409 };
+    return { error: "A recap is already being made.", status: 409 };
   }
   // A scripted failure only needs speech, even if the burrow shrank since.
   if (!stored.script && view.nodes.length < 2) {

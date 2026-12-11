@@ -347,7 +347,7 @@ function CardMenu({
   );
 }
 
-// Everything below the answer: only some of it applies to any given card.
+// Everything below the card text: only some of it applies to any given card.
 function CardDetails({
   cardNode,
   cardStatus,

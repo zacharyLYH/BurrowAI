@@ -89,7 +89,7 @@ test("a first ask that fails keeps the current burrow and says so", async ({ pag
 
   await expect(
     page.getByText(
-      "The burrow was created, but its first answer could not start (HTTP 500)",
+      "The burrow was created, but its first card could not start: Request failed (HTTP 500).",
     ),
   ).toBeVisible();
   await expect(page.getByTestId("burrow-title")).toHaveText(fixtureBurrow.title);
@@ -109,23 +109,35 @@ test("a new burrow that cannot reach the server says so and unlocks the form", a
   await expect(page.getByTestId("new-burrow-submit")).toBeEnabled();
 });
 
-test("holding Enter while a new burrow starts creates it once", async ({ page }) => {
+test("Return adds a newline in the new burrow input; Start submits", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("new-burrow").click();
+
+  const input = page.getByTestId("new-burrow-input");
+  await input.fill("First line");
+  await input.press("Enter");
+  await input.type("Second line");
+  await expect(input).toHaveValue("First line\nSecond line");
+  await expect(page.getByTestId("new-burrow-dialog")).toBeVisible();
+
+  await page.getByTestId("new-burrow-submit").click();
+  await expect(page.getByTestId("new-burrow-dialog")).toHaveCount(0, { timeout: 10000 });
+});
+
+test("double-clicking Start creates one burrow", async ({ page }) => {
   await open(page);
   let creates = 0;
   await page.route("**/api/burrows", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     creates += 1;
-    // Keep the dialog open long enough for key repeat to hit submit again.
+    // Keep the dialog open long enough for the second click to hit submit again.
     await new Promise((resolve) => setTimeout(resolve, 400));
     await route.continue();
   });
 
   await page.getByTestId("new-burrow").click();
-  const input = page.getByTestId("new-burrow-input");
-  await input.fill("Ask only once");
-  await input.press("Enter");
-  await input.press("Enter");
-  await input.press("Enter");
+  await page.getByTestId("new-burrow-input").fill("Ask only once");
+  await page.getByTestId("new-burrow-submit").dblclick();
 
   await expect(page.getByTestId("new-burrow-dialog")).toHaveCount(0, { timeout: 10000 });
   expect(creates).toBe(1);

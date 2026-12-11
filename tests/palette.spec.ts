@@ -39,7 +39,7 @@ test("searches title, origin question and selected passage", async ({ page }) =>
   await expect(page.getByTestId("palette-row-0")).toContainText("question");
 
   await page.getByTestId("palette-input").fill("nothing matches this");
-  await expect(page.getByText("No match")).toBeVisible();
+  await expect(page.getByText("No matches")).toBeVisible();
 });
 
 test("commands run and Esc closes", async ({ page }) => {

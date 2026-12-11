@@ -194,7 +194,8 @@ function OfflineNotice() {
       data-testid="offline-notice"
       className="db-bottom-overlay fixed left-1/2 z-50 -translate-x-1/2 rounded-md bg-foreground px-3 py-2 text-xs text-background shadow-lg"
     >
-      You’re offline. Sign-in, burrow loading, asks and completion notifications need a connection; nothing was queued.
+      You’re offline. Signing in, loading burrows, asking questions, and notifications all
+      need a connection. Nothing was queued.
     </div>
   );
 }
@@ -254,7 +255,7 @@ export function AuthGate() {
       />
     );
   }
-  if (currentPath === "/sign-in") return <Notice>Opening workspace…</Notice>;
+  if (currentPath === "/sign-in") return <Notice>Opening your burrows…</Notice>;
 
   return (
     <App
@@ -422,11 +423,11 @@ export function App({
       uploadFiles,
     );
     if (!firstCardId) {
-      // The burrow exists but is empty; say why the first answer never started.
+      // The burrow exists but is empty; say why the first card never started.
       toast.error(
         firstAskFailure
-          ? `The burrow was created, but its first answer could not start (${firstAskFailure})`
-          : "The burrow was created, but its first answer could not start.",
+          ? `The burrow was created, but its first card could not start: ${firstAskFailure}`
+          : "The burrow was created, but its first card could not start.",
       );
       return null;
     }

@@ -11,12 +11,12 @@ export const onAuthExpired = (authExpiredListener: () => void) => {
 
 // One shape for a failure the user will read.
 export const errorText = (cause: unknown) =>
-  cause instanceof Error ? cause.message : "Failed";
+  cause instanceof Error ? cause.message : "Something went wrong.";
 
 // A rejected request explains itself in the body; the status alone hides why.
 export const serverErrorMessage = async (failedResponse: Response) =>
   ((await failedResponse.json().catch(() => ({}))) as { error?: string }).error ||
-  `HTTP ${failedResponse.status}`;
+  `Request failed (HTTP ${failedResponse.status}).`;
 
 async function refreshSession() {
   sessionRefresh ??= fetch("/api/auth/refresh", { method: "POST" })

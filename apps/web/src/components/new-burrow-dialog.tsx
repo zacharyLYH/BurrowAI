@@ -8,7 +8,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { errorText } from "@/lib/api";
 import { fetchSurpriseMe, SurpriseMeError } from "@/lib/surprise-me";
 import { useAttachments } from "@/lib/use-attachments";
-import { isTouch } from "@/lib/utils";
 import { usePredictionInput } from "@/lib/use-prediction";
 
 type SurprisePhase = "idle" | "finding" | "slow" | "starting";
@@ -114,7 +113,7 @@ export function NewBurrowDialog({
     if (isBusy) return;
     const trimmedQuestion = questionText.trim();
     if (!trimmedQuestion) {
-      setSubmitError("Ask a question or paste a link.");
+      setSubmitError("Type a question or paste a link.");
       return;
     }
     setIsSubmitting(true);
@@ -229,20 +228,13 @@ export function NewBurrowDialog({
                 data-testid="new-burrow-input"
                 value={questionText}
                 rows={3}
-                placeholder="Ask a question or paste a link to start this burrow…"
+                placeholder="Ask anything, or paste a link to start this burrow…"
                 className="resize-none"
                 onChange={(changeEvent) => setQuestionText(changeEvent.target.value)}
-                onKeyDown={(keyEvent) => {
-                  // A phone keyboard only types; Start is the send button there.
-                  if (keyEvent.key === "Enter" && !keyEvent.shiftKey && !isTouch()) {
-                    keyEvent.preventDefault();
-                    void createBurrow();
-                  }
-                }}
               />
               <AttachmentPicker scope="new-burrow" {...attachmentState.picker} />
               <PredictionField prediction={predictionInput} testId="new-burrow-prediction" />
-              <p className="text-xs text-muted-foreground">Questions and links both work.</p>
+              <p className="text-xs text-muted-foreground">Start sends. Enter adds a line.</p>
               {submitError && (
                 <p
                   data-testid="new-burrow-error"

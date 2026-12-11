@@ -208,11 +208,11 @@ const reviewReplyFor = (call: MockCall): MockResult => {
   const sample = answerFor(question, isRootPromptCall(call));
   const blockingIssues: { failureClass: string; problem: string }[] = [];
   if (!body.trim()) {
-    blockingIssues.push({ failureClass: "substance", problem: "Answer body is empty" });
+    blockingIssues.push({ failureClass: "substance", problem: "Response is empty" });
   } else if ((body.match(/\S+/g) ?? []).length < 6) {
     blockingIssues.push({
       failureClass: "substance",
-      problem: "Answer body is too short to answer anything",
+      problem: "Response is too short to say anything useful",
     });
   }
   return {

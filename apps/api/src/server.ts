@@ -42,7 +42,7 @@ app.post("/ask", ask);
 
 // One place turns a thrown error into the same JSON shape the routes use. The
 // client gets a generic message; the trace captures the detail.
-app.onError((_error, c) => c.json({ error: "Internal server error" }, 500));
+app.onError((_error, c) => c.json({ error: "Something went wrong. Try again." }, 500));
 
 // An unmatched path answers like every other not-found, not with plain text.
 app.notFound((c) => c.json({ error: "not found" }, 404));

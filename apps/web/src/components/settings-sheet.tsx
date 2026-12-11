@@ -152,12 +152,12 @@ function PresetEditor() {
             savePresets(DEFAULT_PRESETS[setsAreLinked ? "selection" : editedSurface])
           }
         >
-          Reset set
+          Reset list
         </Button>
       </div>
 
       <label className="db-setting-row cursor-pointer">
-        <span className="db-setting-label">Link sets</span>
+        <span className="db-setting-label">Link lists</span>
         <input
           type="checkbox"
           data-testid="preset-link"
@@ -197,12 +197,12 @@ const PROVIDERS: { kind: ProviderKind; title: string; purpose: string }[] = [
   {
     kind: "model",
     title: "Language model",
-    purpose: "Writes every answer, title and follow-up question. Required to ask.",
+    purpose: "Writes each card's text, title, and follow-ups. Required to ask.",
   },
   {
     kind: "search",
     title: "Web search",
-    purpose: "Optional. Finds pages the model can cite as evidence in its answers.",
+    purpose: "Optional. Finds pages the model can cite as evidence in a card.",
   },
   {
     kind: "tts",
@@ -358,7 +358,7 @@ function ProviderSection({
           </span>
         ) : (
           <Badge data-testid={`${kind}-status`} className={statusClass}>
-            {provider?.configured ? "Registered" : "Not registered"}
+            {provider?.configured ? "Connected" : "Not connected"}
           </Badge>
         )}
       </div>
@@ -520,14 +520,14 @@ export function SettingsSheet({
                   data-testid="presets-help"
                   className="mb-2 text-xs leading-snug text-muted-foreground"
                 >
-                  A preset is a saved prompt. On the canvas, it gets added to the instructions to
-                  steer the AI. Add or edit them to steer it your way.
+                  Presets are saved prompts. When you ask, their instructions steer the AI. Edit
+                  them to steer it your way.
                   <br />
                   <strong className="font-medium text-foreground">Selection</strong> presets appear
                   when you highlight text.{" "}
                   <strong className="font-medium text-foreground">Follow-up</strong> presets appear
-                  under an answer. With an empty ask box, press a preset's number. Link sets keeps
-                  both lists the same.
+                  under a card. With an empty ask box, press a preset's number. Linked lists stay in
+                  sync.
                 </p>
                 <PresetEditor />
               </AccordionContent>

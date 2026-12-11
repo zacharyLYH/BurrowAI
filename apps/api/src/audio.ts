@@ -58,7 +58,7 @@ export async function synthesizeTurn(
           ? AbortSignal.any([signal, AbortSignal.timeout(TTS_TIMEOUT_MS)])
           : AbortSignal.timeout(TTS_TIMEOUT_MS),
       });
-      if (!response.ok) throw new Error(`Speech failed with HTTP ${response.status}`);
+      if (!response.ok) throw new Error(`Speech failed (HTTP ${response.status})`);
       const bytes = Buffer.from(await response.arrayBuffer());
       if (bytes.length < 44) throw new Error("Speech returned empty audio");
       return bytes;

@@ -37,7 +37,7 @@ const admitAsset = (bytes: Buffer, mime: string): AdmissionResult => {
   const kind = detectAssetKind(bytes);
   return kind && mimeMatchesKind(mime, kind)
     ? { kind }
-    : { problem: "Only verified images and PDFs can be attached." };
+    : { problem: "Only images and PDFs can be attached." };
 };
 
 const downloadFileName = (header: string | null) => {

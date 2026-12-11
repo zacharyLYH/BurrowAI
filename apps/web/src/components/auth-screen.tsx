@@ -162,7 +162,13 @@ export function AuthScreen({
               className="w-full"
               disabled={isSubmitting}
             >
-              {isSubmitting ? "Working…" : isEmailStep ? "Send code" : "Continue"}
+              {isSubmitting
+                ? isEmailStep
+                  ? "Sending…"
+                  : "Checking…"
+                : isEmailStep
+                  ? "Send code"
+                  : "Continue"}
             </Button>
 
             {isEmailStep ? (

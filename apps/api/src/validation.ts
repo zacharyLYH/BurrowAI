@@ -261,11 +261,11 @@ export type ProviderInput = { baseUrl: string; model: string; apiKey?: string };
 // Accept a pasted endpoint URL as the base: the request builders append their
 // own path, so keeping /chat/completions or /audio/speech would double it.
 const parseBaseUrl = (rawUrl: string): { baseUrl: string } | { error: string } => {
-  if (rawUrl.length > 2048) return { error: "baseUrl is too long" };
+  if (rawUrl.length > 2048) return { error: "That base URL is too long." };
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return { error: "Base URL must use http or https" };
+      return { error: "The base URL must start with http:// or https://." };
     }
   } catch {
     return { error: "Enter a valid base URL" };
@@ -278,14 +278,14 @@ const parseBaseUrl = (rawUrl: string): { baseUrl: string } | { error: string } =
 };
 
 export const parseProvider = (value: unknown): { body: ProviderInput } | { error: string } => {
-  if (!isRecord(value)) return { error: "invalid provider" };
+  if (!isRecord(value)) return { error: "Enter the provider details." };
   const baseUrl = parseBaseUrl(trimmedText(value.baseUrl));
   if ("error" in baseUrl) return baseUrl;
   const model = trimmedText(value.model);
   const apiKey = trimmedText(value.apiKey);
-  if (!model) return { error: "model is required" };
-  if (model.length > 200) return { error: "model is too long" };
-  if (apiKey.length > 4096) return { error: "apiKey is too long" };
+  if (!model) return { error: "Enter a model name." };
+  if (model.length > 200) return { error: "That model name is too long." };
+  if (apiKey.length > 4096) return { error: "That API key is too long." };
   return { body: { baseUrl: baseUrl.baseUrl, model, ...(apiKey ? { apiKey } : {}) } };
 };
 
@@ -293,12 +293,12 @@ export const parsePushEndpoint = (
   value: unknown,
 ): { endpoint: string } | { error: string } => {
   const endpoint = trimmedText(value);
-  if (!endpoint) return { error: "endpoint required" };
-  if (endpoint.length > 2048) return { error: "endpoint is too long" };
+  if (!endpoint) return { error: "The push endpoint is missing." };
+  if (endpoint.length > 2048) return { error: "The push endpoint is too long." };
   try {
-    if (new URL(endpoint).protocol !== "https:") return { error: "endpoint must use https" };
+    if (new URL(endpoint).protocol !== "https:") return { error: "Push endpoints must use https." };
   } catch {
-    return { error: "invalid endpoint" };
+    return { error: "The push endpoint is invalid." };
   }
   return { endpoint };
 };
@@ -306,7 +306,7 @@ export const parsePushEndpoint = (
 export const parseEndpointBody = (
   value: unknown,
 ): { body: { endpoint: string } } | { error: string } => {
-  if (!isRecord(value)) return { error: "endpoint required" };
+  if (!isRecord(value)) return { error: "This browser didn't send a push endpoint." };
   const endpoint = parsePushEndpoint(value.endpoint);
   if ("error" in endpoint) return { error: endpoint.error };
   return { body: { endpoint: endpoint.endpoint } };
@@ -315,13 +315,13 @@ export const parseEndpointBody = (
 export const parsePushSubscription = (
   value: unknown,
 ): { body: PushSubscription } | { error: string } => {
-  if (!isRecord(value)) return { error: "Invalid subscription" };
+  if (!isRecord(value)) return { error: "This browser's notification subscription is invalid." };
   const endpoint = parsePushEndpoint(value.endpoint);
-  if ("error" in endpoint) return { error: "Invalid subscription" };
+  if ("error" in endpoint) return { error: "This browser's notification subscription is invalid." };
   const p256dh = trimmedText(value.p256dh);
   const auth = trimmedText(value.auth);
   if (!p256dh || p256dh.length > 1024 || !auth || auth.length > 1024) {
-    return { error: "Invalid subscription" };
+    return { error: "This browser's notification subscription is invalid." };
   }
   return { body: { endpoint: endpoint.endpoint, p256dh, auth } };
 };
@@ -329,7 +329,7 @@ export const parsePushSubscription = (
 export const parseTestPush = (
   value: unknown,
 ): { body: { endpoint: string; testId?: string } } | { error: string } => {
-  if (!isRecord(value)) return { error: "endpoint required" };
+  if (!isRecord(value)) return { error: "This browser didn't send a push endpoint." };
   const endpoint = parsePushEndpoint(value.endpoint);
   if ("error" in endpoint) return { error: endpoint.error };
   if (value.testId !== undefined && typeof value.testId !== "string") {

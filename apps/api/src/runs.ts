@@ -292,7 +292,7 @@ async function executeAnswerRun(run: Run, node: Node) {
 
     // An answer with no text is a failed run, not an empty card: retry is the
     // only way forward, and the stored meta (title, sources) is kept.
-    if (!answerMarkdown.trim()) throw new Error("Empty answer");
+    if (!answerMarkdown.trim()) throw new Error("The card came back empty.");
 
     if (node.prediction) {
       const gapRequest = buildGapRequest({

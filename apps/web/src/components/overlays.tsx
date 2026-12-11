@@ -6,7 +6,7 @@ const SHORTCUT_ROWS: [string, string][] = [
   ["⌘K / Ctrl+K", "Search cards and run commands"],
   ["?", "This list"],
   ["Esc", "Close palette, settings, popover or drawer"],
-  ["1–3", "Submit a preset from the popover or drawer"],
+  ["1–3", "Use a preset from the popover or drawer"],
   ["Shift+drag", "Move a whole branch"],
 ];
 

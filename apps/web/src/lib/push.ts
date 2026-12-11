@@ -72,24 +72,24 @@ export async function enablePush() {
     !subscriptionJson.keys?.p256dh ||
     !subscriptionJson.keys.auth
   ) {
-    throw new Error("Could not create a push subscription");
+    throw new Error("Could not create a push subscription.");
   }
   const saveResponse = await apiJson("/push/subscription", "POST", {
     endpoint: subscriptionJson.endpoint,
     p256dh: subscriptionJson.keys.p256dh,
     auth: subscriptionJson.keys.auth,
   });
-  if (!saveResponse.ok) throw new Error("Could not save this device");
+  if (!saveResponse.ok) throw new Error("Could not save this device.");
 }
 
 export async function sendTestPush(testId: string) {
   const pushSubscription = await readPushSubscription();
-  if (!pushSubscription) throw new Error("Enable notifications on this device first");
+  if (!pushSubscription) throw new Error("Enable notifications on this device first.");
   const testResponse = await apiJson("/push/test", "POST", {
     endpoint: pushSubscription.endpoint,
     testId,
   });
-  if (!testResponse.ok) throw new Error("Could not send a test notification");
+  if (!testResponse.ok) throw new Error("Could not send a test notification.");
 }
 
 export function waitForTestPush(testId: string) {

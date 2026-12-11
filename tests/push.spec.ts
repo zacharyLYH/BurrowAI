@@ -154,7 +154,7 @@ test("completion sends one generic push after the answer is stored", async ({ pa
   const push = await waitForPush((item) => item.payload.burrowId === fixtureBurrow.id);
   expect(push.payload).toMatchObject({
     title: fixtureBurrow.title,
-    body: "Your answer is ready.",
+    body: "Your card is ready.",
     burrowId: fixtureBurrow.id,
   });
   expect(push.payload.nodeId).toBeTruthy();
@@ -325,7 +325,7 @@ test("failure sends one generic push after the card is stored", async ({ page })
   const push = await waitForPush((item) => item.payload.kind === "failure");
   expect(push.payload).toMatchObject({
     title: fixtureBurrow.title,
-    body: "Your answer failed. Open BurrowAI to retry.",
+    body: "Couldn't finish this card. Open BurrowAI to retry.",
     burrowId: fixtureBurrow.id,
     kind: "failure",
   });

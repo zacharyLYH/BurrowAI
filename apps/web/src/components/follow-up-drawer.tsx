@@ -182,7 +182,7 @@ export function FollowUpDrawer({
                 onDrawerOpenChange(false);
               }
             }}
-            placeholder="Ask follow-up"
+            placeholder="Ask a follow-up"
             className="min-h-0 resize-none rounded-none border-0 bg-transparent px-2 py-1 text-sm leading-snug shadow-none focus-visible:ring-0"
           />
           <AttachmentPicker scope={cardNode.id} {...attachmentDraft.picker} className="mt-1" />

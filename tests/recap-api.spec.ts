@@ -322,7 +322,7 @@ test("only failed recaps can be retried", async () => {
 
   const ready = await retryRecap(recapId);
   expect(ready.status).toBe(409);
-  expect(ready.body.error).toBe("This recap is already ready.");
+  expect(ready.body.error).toBe("This recap already has audio.");
 
   expect((await retryRecap("missing")).status).toBe(404);
   expect((await retryRecap(recapId, "burrow_second")).status).toBe(404);
@@ -398,7 +398,7 @@ test("one invalid writer reply is repaired before the job continues", async () =
 test("empty and one-card burrows are refused without creating a row", async () => {
   const empty = await startRecap("burrow_second");
   expect(empty.status).toBe(400);
-  expect(empty.body.error).toBe("Not enough burrow to recap.");
+  expect(empty.body.error).toBe("There isn't enough in this burrow to recap yet.");
 
   addCard("Only card", "burrow_second", null);
   const single = await startRecap("burrow_second");

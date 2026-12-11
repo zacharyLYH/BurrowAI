@@ -317,7 +317,7 @@ test("an unverified upload saves nothing and is rejected before the card exists"
     ]),
   });
   expect(response.status()).toBe(400);
-  expect(await response.json()).toMatchObject({ error: expect.stringContaining("verified") });
+  expect(await response.json()).toMatchObject({ error: expect.stringContaining("images and PDFs") });
   expect(countAssets()).toBe(0);
 });
 
@@ -345,7 +345,7 @@ test("a rejected upload says why in the composer, not just the status code", asy
 
   // The API already explains the rejection; the toast must repeat that reason.
   await expect(page.locator("[data-sonner-toast]")).toContainText(
-    "Only verified images and PDFs can be attached.",
+    "Only images and PDFs can be attached.",
   );
   expect(countAssets()).toBe(0);
 });
@@ -373,9 +373,9 @@ test("a first ask that never starts says why the burrow is empty", async ({ page
   await page.getByTestId("attach-done-new-burrow").click();
   await page.getByTestId("new-burrow-submit").click();
 
-  // The burrow exists; the reason its first answer never started must not vanish.
+  // The burrow exists; the reason its first card never started must not vanish.
   await expect(page.locator("[data-sonner-toast]")).toContainText(
-    "Only verified images and PDFs can be attached.",
+    "Only images and PDFs can be attached.",
   );
   expect(countAssets()).toBe(0);
 });

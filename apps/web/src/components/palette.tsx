@@ -126,7 +126,7 @@ export function Palette({ open, nodes: cards, commands: paletteCommands, onJump,
                 </button>
               </li>
             ))}
-            {visibleRows.length === 0 && <li className="db-palette-empty">No match</li>}
+            {visibleRows.length === 0 && <li className="db-palette-empty">No matches</li>}
           </ul>
         </motion.div>
       </DialogContent>

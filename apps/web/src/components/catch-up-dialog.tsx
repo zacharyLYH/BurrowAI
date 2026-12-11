@@ -23,8 +23,8 @@ export function CatchUpDialog({
       >
         <DialogTitle className="text-sm font-semibold">Catch up needs a voice</DialogTitle>
         <p className="mt-1 text-xs text-muted-foreground">
-          A recap is a short two-host podcast of this whole burrow. Add a speech endpoint
-          in Settings → Providers → Speech, then Catch up can read it aloud.
+          A recap turns this burrow into a short two-host podcast. Add a speech endpoint
+          in Settings → Providers → Speech to hear it.
         </p>
         <div className="mt-4 flex justify-end gap-2">
           <Button data-testid="recap-speech-cancel" size="sm" variant="ghost" onClick={onClose}>
