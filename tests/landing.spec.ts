@@ -30,6 +30,8 @@ test("signed-out visitors see the public landing page and its sign-in links", as
     [page.getByTestId("guide-predict-video"), "/guide-predict.webm"],
   ] as const) {
     await expect(video).toBeVisible();
+    // Media below the fold mounts its source only when it is near the viewport.
+    await video.scrollIntoViewIfNeeded();
     expect(
       await video.evaluate(
         (element: HTMLVideoElement) => element.autoplay && element.loop && element.muted,

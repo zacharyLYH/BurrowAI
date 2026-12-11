@@ -108,7 +108,7 @@ export function BurrowSidebar({
             className="shrink-0 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <img
-              src="/burrowai_logo.png"
+              src="/logo-96.png"
               alt=""
               width={24}
               height={24}

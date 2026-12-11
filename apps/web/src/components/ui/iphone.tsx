@@ -1,4 +1,5 @@
-import type { HTMLAttributes } from "react";
+import { useRef, type HTMLAttributes } from "react";
+import { useNearViewport } from "@/lib/use-near-viewport";
 import { cn } from "@/lib/utils";
 
 const PHONE_WIDTH = 433;
@@ -42,18 +43,21 @@ export function Iphone({
   style,
   ...props
 }: IphoneProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const isNear = useNearViewport(hostRef);
   const hasVideo = Boolean(videoSrc);
   const hasMedia = hasVideo || Boolean(src);
 
   return (
     <div
+      ref={hostRef}
       className={cn("relative inline-block w-full align-middle leading-none", className)}
       style={{ aspectRatio: `${PHONE_WIDTH}/${PHONE_HEIGHT}`, ...style }}
       {...props}
     >
       {hasVideo && (
         <div
-          className="absolute z-0 overflow-hidden"
+          className="absolute z-0 overflow-hidden bg-black"
           style={{
             left: `${LEFT_PCT}%`,
             top: `${TOP_PCT}%`,
@@ -62,23 +66,25 @@ export function Iphone({
             borderRadius: `${RADIUS_H}% / ${RADIUS_V}%`,
           }}
         >
-          <video
-            data-testid={videoTestId}
-            className="block size-full bg-black object-cover"
-            controls={videoControls}
-            autoPlay
-            loop
-            muted
-            playsInline
-            preload="metadata"
-            poster={videoPoster}
-            aria-label={videoLabel}
-          >
-            <source src={videoSrc} type="video/webm" />
-            {captions && (
-              <track kind="captions" src={captions} srcLang="en" label={captionsLabel} default />
-            )}
-          </video>
+          {isNear && (
+            <video
+              data-testid={videoTestId}
+              className="block size-full bg-black object-cover"
+              controls={videoControls}
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="metadata"
+              poster={videoPoster}
+              aria-label={videoLabel}
+            >
+              <source src={videoSrc} type="video/webm" />
+              {captions && (
+                <track kind="captions" src={captions} srcLang="en" label={captionsLabel} default />
+              )}
+            </video>
+          )}
         </div>
       )}
 

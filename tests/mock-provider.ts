@@ -155,10 +155,17 @@ const RICH_BODY = [
 const lastUserMessageText = (messages: MockMessage[]) =>
   contentText(messages.filter((message) => message.role === "user").at(-1)?.content);
 
-const isRootPromptCall = (call: MockCall) =>
-  contentText(call.messages.find((message) => message.role === "system")?.content).includes(
-    CARD_MODE_ROOT_PROMPT,
+// The writer says it with the root card mode; the critic says it in its
+// follow-up rule. Both need the wider root follow-up list.
+const isRootPromptCall = (call: MockCall) => {
+  const systemText = contentText(
+    call.messages.find((message) => message.role === "system")?.content,
   );
+  return (
+    systemText.includes(CARD_MODE_ROOT_PROMPT) ||
+    systemText.includes("For an opening question")
+  );
+};
 
 const textBetween = (text: string, start: string, end: string) => {
   const startAt = text.indexOf(start);

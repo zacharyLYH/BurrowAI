@@ -1,4 +1,6 @@
-import type { HTMLAttributes } from "react";
+import { useRef, type HTMLAttributes } from "react";
+import { useIsMobile } from "@/lib/use-mobile";
+import { useNearViewport } from "@/lib/use-near-viewport";
 import { cn } from "@/lib/utils";
 
 const SAFARI_WIDTH = 1203;
@@ -20,6 +22,7 @@ type SafariProps = HTMLAttributes<HTMLDivElement> & {
   videoTestId?: string;
   videoLabel?: string;
   videoPoster?: string;
+  videoPosterSmall?: string;
   videoControls?: boolean;
   captions?: string;
   captionsLabel?: string;
@@ -33,6 +36,7 @@ export function Safari({
   videoTestId,
   videoLabel,
   videoPoster,
+  videoPosterSmall,
   videoControls = false,
   captions,
   captionsLabel = "English",
@@ -41,18 +45,23 @@ export function Safari({
   style,
   ...props
 }: SafariProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const isNear = useNearViewport(hostRef);
+  const isMobile = useIsMobile();
+  const poster = isMobile && videoPosterSmall ? videoPosterSmall : videoPoster;
   const hasVideo = Boolean(videoSrc);
   const hasMedia = hasVideo || Boolean(imageSrc);
 
   return (
     <div
+      ref={hostRef}
       className={cn("relative inline-block w-full align-middle leading-none", className)}
       style={{ aspectRatio: `${SAFARI_WIDTH}/${SAFARI_HEIGHT}`, ...style }}
       {...props}
     >
       {hasVideo && (
         <div
-          className="absolute z-0 overflow-hidden"
+          className="absolute z-0 overflow-hidden bg-black"
           style={{
             left: `${LEFT_PCT}%`,
             top: `${TOP_PCT}%`,
@@ -60,23 +69,25 @@ export function Safari({
             height: `${HEIGHT_PCT}%`,
           }}
         >
-          <video
-            data-testid={videoTestId}
-            className="block size-full bg-black object-contain"
-            controls={videoControls}
-            autoPlay
-            loop
-            muted
-            playsInline
-            preload="metadata"
-            poster={videoPoster}
-            aria-label={videoLabel}
-          >
-            <source src={videoSrc} type="video/webm" />
-            {captions && (
-              <track kind="captions" src={captions} srcLang="en" label={captionsLabel} default />
-            )}
-          </video>
+          {isNear && (
+            <video
+              data-testid={videoTestId}
+              className="block size-full bg-black object-contain"
+              controls={videoControls}
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="metadata"
+              poster={poster}
+              aria-label={videoLabel}
+            >
+              <source src={videoSrc} type="video/webm" />
+              {captions && (
+                <track kind="captions" src={captions} srcLang="en" label={captionsLabel} default />
+              )}
+            </video>
+          )}
         </div>
       )}
 

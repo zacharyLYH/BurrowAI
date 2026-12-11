@@ -4,6 +4,7 @@
 export type Video = {
   src: string;
   poster: string;
+  posterSmall?: string;
   label: string;
   captions?: string;
   portrait?: boolean;
@@ -13,6 +14,7 @@ export const WALKTHROUGH = {
   desktop: {
     src: "/walkthrough-desktop.webm",
     poster: "/walkthrough-desktop-poster.png",
+    posterSmall: "/walkthrough-desktop-poster-640.webp",
     label: "BurrowAI desktop walkthrough",
     captions: "/walkthrough-desktop.vtt",
   },

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { INSTALL_STEPS, InstallSteps } from "@/components/install";
 import {
   FEATURES,
@@ -26,6 +26,7 @@ import { Iphone } from "@/components/ui/iphone";
 import { Marquee } from "@/components/ui/marquee";
 import { ProgressiveBlur } from "@/components/ui/progressive-blur";
 import { Safari } from "@/components/ui/safari";
+import { useNearViewport } from "@/lib/use-near-viewport";
 import { cn } from "@/lib/utils";
 
 const primary =
@@ -54,8 +55,11 @@ function Player({
   controls?: boolean;
   className?: string;
 }) {
+  const videoHostRef = useRef<HTMLVideoElement>(null);
+  const isNear = useNearViewport(videoHostRef);
   return (
     <video
+      ref={videoHostRef}
       data-testid={testId}
       className={cn("block w-full bg-black", !video.portrait && "aspect-video", className)}
       style={video.portrait ? { aspectRatio: "390 / 844" } : undefined}
@@ -65,11 +69,11 @@ function Player({
       muted
       playsInline
       preload="metadata"
-      poster={video.poster}
+      poster={isNear ? video.poster : undefined}
       aria-label={video.label}
     >
-      <source src={video.src} type="video/webm" />
-      {video.captions && (
+      {isNear && <source src={video.src} type="video/webm" />}
+      {isNear && video.captions && (
         <track kind="captions" src={video.captions} srcLang="en" label="English" default />
       )}
     </video>
@@ -141,6 +145,7 @@ function BrowserFrame({ onOpen }: { onOpen: (video: Video) => void }) {
           videoTestId="walkthrough-desktop-video"
           videoLabel={video.label}
           videoPoster={video.poster}
+          videoPosterSmall={video.posterSmall}
           videoControls
           captions={video.captions}
         />
@@ -344,7 +349,7 @@ function LandingHeader({ signedIn }: { signedIn: boolean }) {
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-4 md:py-5">
         <a href="/" className="flex items-center gap-2.5">
           <img
-            src="/burrowai_logo.png"
+            src="/logo-96.png"
             alt=""
             className="size-9 rounded-lg object-contain"
             width={36}

@@ -90,7 +90,7 @@ export function AuthScreen({
         className="absolute left-4 top-4 flex items-center gap-2 text-sm font-semibold tracking-tight text-muted-foreground hover:text-foreground"
       >
         <img
-          src="/burrowai_logo.png"
+          src="/logo-96.png"
           alt=""
           className="size-7 rounded-md object-contain"
           width={28}
