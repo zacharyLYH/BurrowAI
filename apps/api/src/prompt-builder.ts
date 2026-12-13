@@ -8,7 +8,7 @@ import {
   type BounceBranch,
   type FailureClass,
 } from "./compose.ts";
-import type { ChatContentPart, ChatMessage, ToolSpec } from "./llm.ts";
+import { contentText, type ChatContentPart, type ChatMessage, type ToolSpec } from "./llm.ts";
 import {
   BOUNCE_REPAIR_PROMPT,
   BOUNCE_RESTART_PROMPT,
@@ -23,6 +23,7 @@ import {
   GAP_SYSTEM_PROMPT,
   HARD_REQUIREMENT_DIRECTIVE,
   SYSTEM_PROMPT,
+  VOICE_REMINDER_PROMPT,
 } from "./prompts.ts";
 
 // How many ancestor turns of a branch a prompt can carry.
@@ -118,8 +119,8 @@ const attachedImageParts = (assets: PromptAsset[] = []): ChatContentPart[] =>
     ];
   });
 
-// The second repeat is not a nudge problem; it becomes a hard rule in the
-// system prompt so the next generation cannot miss it.
+// The second repeat is not a nudge problem; it becomes a hard rule on the
+// revision tail so the next generation cannot miss it.
 export const hardRequirementFor = (failureClasses: FailureClass[]) =>
   failureClasses.length
     ? fillPrompt(HARD_REQUIREMENT_DIRECTIVE, {
@@ -127,27 +128,70 @@ export const hardRequirementFor = (failureClasses: FailureClass[]) =>
       })
     : "";
 
-const systemPromptFor = (context: PromptContext, hardRequirement = "") =>
-  [
-    SYSTEM_PROMPT,
-    hardRequirement,
-    context.isRoot ? CARD_MODE_ROOT_PROMPT : CARD_MODE_CHILD_PROMPT,
-  ]
+// Prompt caching is exact-prefix matching. Keep the system message and the
+// completed ancestors byte-stable. A trailing reminder may clash when the turn
+// becomes the last ancestor; that is a few tokens, not the start of the prompt.
+const systemPromptFor = (context: PromptContext) =>
+  [SYSTEM_PROMPT, context.isRoot ? CARD_MODE_ROOT_PROMPT : CARD_MODE_CHILD_PROMPT]
     .filter(Boolean)
     .join("\n\n");
 
-const currentTurnContent = (context: PromptContext): ChatMessage["content"] => {
-  const attachedImages = attachedImageParts(context.current.assets);
-  return attachedImages.length
-    ? [{ type: "text" as const, text: nodeTurnText(context.current) }, ...attachedImages]
-    : nodeTurnText(context.current);
+const appendContent = (
+  content: ChatMessage["content"],
+  text: string,
+): ChatMessage["content"] =>
+  Array.isArray(content)
+    ? [...content, { type: "text" as const, text }]
+    : `${content}\n\n${text}`;
+
+export const withVoiceReminder = (content: ChatMessage["content"]) =>
+  appendContent(content, VOICE_REMINDER_PROMPT);
+
+// A tool result is the last message after research, so a short user turn
+// returns the writer to prose. It is tail-only and never becomes history.
+export const withVoiceReminderMessage = (messages: ChatMessage[]): ChatMessage[] => {
+  const last = messages.at(-1);
+  return last?.role === "user" && contentText(last.content).includes(VOICE_REMINDER_PROMPT)
+    ? messages
+    : [...messages, { role: "user", content: VOICE_REMINDER_PROMPT }];
 };
 
-const answerMessagesWithSystem = (context: PromptContext, hardRequirement: string) => [
-  { role: "system" as const, content: systemPromptFor(context, hardRequirement) },
+const currentTurnContent = (
+  context: PromptContext,
+  includeReminder = true,
+): ChatMessage["content"] => {
+  const attachedImages = attachedImageParts(context.current.assets);
+  const text = nodeTurnText(context.current);
+  return attachedImages.length
+    ? [
+        {
+          type: "text" as const,
+          text: includeReminder ? `${text}\n\n${VOICE_REMINDER_PROMPT}` : text,
+        },
+        ...attachedImages,
+      ]
+    : includeReminder
+      ? `${text}\n\n${VOICE_REMINDER_PROMPT}`
+      : text;
+};
+
+const answerMessagesWithSystem = (context: PromptContext, includeReminder = true) => [
+  { role: "system" as const, content: systemPromptFor(context) },
   ...ancestorTurns(context.ancestors),
-  { role: "user" as const, content: currentTurnContent(context) },
+  { role: "user" as const, content: currentTurnContent(context, includeReminder) },
 ];
+
+// A per-round rule changes only the final user message, so the system and
+// ancestor prefix stays cacheable.
+const withTailRule = (messages: ChatMessage[], rule: string): ChatMessage[] => {
+  if (!rule) return messages;
+  const last = messages.at(-1);
+  if (last?.role !== "user") return messages;
+  return [
+    ...messages.slice(0, -1),
+    { ...last, content: appendContent(last.content, rule) },
+  ];
+};
 
 const requestWithTools = (messages: ChatMessage[], tools?: ToolSpec[]): LlmRequest => ({
   messages,
@@ -161,7 +205,10 @@ export function buildAnswerRequest(options: {
   hardRequirement?: string;
 }): LlmRequest {
   const { context, tools, hardRequirement = "" } = options;
-  return requestWithTools(answerMessagesWithSystem(context, hardRequirement), tools);
+  return requestWithTools(
+    withTailRule(answerMessagesWithSystem(context), hardRequirement),
+    tools,
+  );
 }
 
 export function buildBounceRequest(options: {
@@ -188,17 +235,24 @@ export function buildBounceRequest(options: {
   const summary = revisionSummary.trim() || "None.";
   const draft = draftBody.trim();
   const repairing = branch === "repair" && Boolean(draft);
-  const revisionMessage = fillPrompt(
-    repairing ? BOUNCE_REPAIR_PROMPT : BOUNCE_RESTART_PROMPT,
-    { issues: issueList, summary },
-  );
-  const messages = answerMessagesWithSystem(context, hardRequirement);
+  // The base turn stays clean. The revision, any hard rule, and the reminder
+  // land on the last user message, so the system and ancestors are unchanged.
+  const revisionMessage = [
+    fillPrompt(repairing ? BOUNCE_REPAIR_PROMPT : BOUNCE_RESTART_PROMPT, {
+      issues: issueList,
+      summary,
+    }),
+    hardRequirement,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const messages = answerMessagesWithSystem(context, false);
   if (repairing) {
     return requestWithTools(
       [
         ...messages,
         { role: "assistant", content: draft },
-        { role: "user", content: revisionMessage },
+        { role: "user", content: withVoiceReminder(revisionMessage) },
       ],
       tools,
     );
@@ -211,9 +265,7 @@ export function buildBounceRequest(options: {
       ...messages.slice(0, -1),
       {
         role: "user",
-        content: Array.isArray(currentMessage.content)
-          ? [...currentMessage.content, { type: "text", text: revisionMessage }]
-          : `${currentMessage.content}\n\n${revisionMessage}`,
+        content: withVoiceReminder(appendContent(currentMessage.content, revisionMessage)),
       },
     ],
     tools,
@@ -223,9 +275,8 @@ export function buildBounceRequest(options: {
 export function buildReviewRequest(options: {
   context: PromptContext;
   body: string;
-  evidenceUrls: string[];
 }): LlmRequest {
-  const { context, body, evidenceUrls } = options;
+  const { context, body } = options;
   const isRootAsk = Boolean(context.isRoot);
   const [minFollowups, maxFollowups] = followupLimits(isRootAsk);
   const followupRule = fillPrompt(
@@ -242,7 +293,6 @@ export function buildReviewRequest(options: {
         role: "user",
         content: fillPrompt(CRITIC_PROMPT, {
           question: askTextOf(context.current.origin),
-          evidenceUrls: evidenceUrls.join("\n") || "none",
           body: body.trim(),
         }),
       },

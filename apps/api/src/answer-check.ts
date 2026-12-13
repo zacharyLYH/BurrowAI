@@ -63,16 +63,24 @@ const firstErrorLine = (error: unknown) =>
 // A card teaches one idea. A handful of words is a stray token or a refusal
 // fragment, not an answer, so it must not ship as one.
 const MIN_ANSWER_WORDS = 6;
+// The prompt asks for 250; the static check allows 300 so a near miss does not
+// bounce. The prompt ceiling is the target, this is the hard stop.
+const MAX_ANSWER_WORDS = 300;
 
 const contentIssues = (answerBody: string, askText: string): AnswerIssue[] => {
   const bodyIssues: AnswerIssue[] = [];
+  const bodyWords = wordCount(answerBody);
   if (!answerBody.trim()) {
     bodyIssues.push({ failureClass: "substance", problem: "Response is empty" });
-  } else if (wordCount(answerBody) < MIN_ANSWER_WORDS) {
-    const bodyWords = wordCount(answerBody);
+  } else if (bodyWords < MIN_ANSWER_WORDS) {
     bodyIssues.push({
       failureClass: "substance",
       problem: `Response is too short to say anything useful (${bodyWords} word${bodyWords === 1 ? "" : "s"})`,
+    });
+  } else if (bodyWords > MAX_ANSWER_WORDS) {
+    bodyIssues.push({
+      failureClass: "length",
+      problem: `Response is over the ${MAX_ANSWER_WORDS}-word ceiling (${bodyWords} words)`,
     });
   }
   bodyIssues.push(
@@ -164,7 +172,7 @@ export async function checkAnswerBody(
   const unclosedFence = fenceIssue(answerBody);
   if (unclosedFence) bodyIssues.push(unclosedFence);
   const windup = windupProblem(answerBody);
-  if (windup) bodyIssues.push({ failureClass: "style", problem: windup });
+  if (windup) bodyIssues.push({ failureClass: "core", problem: windup });
 
   const { tree, issues: parseIssues } = parseMarkdown(answerBody);
   bodyIssues.push(...parseIssues);

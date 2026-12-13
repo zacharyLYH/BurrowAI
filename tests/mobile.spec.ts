@@ -179,6 +179,88 @@ test("the canvas fills the app shell when the visible viewport grows", async ({ 
   expect(canvas.y + canvas.height).toBeCloseTo(shell.y + shell.height, 0);
 });
 
+test("the canvas grows when the visible viewport grows after mount", async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.visualViewport;
+    if (!real) return;
+    const fake = {
+      width: 390,
+      height: 700,
+      offsetTop: 0,
+      offsetLeft: 0,
+      scale: 1,
+      addEventListener: real.addEventListener.bind(real),
+      removeEventListener: real.removeEventListener.bind(real),
+      dispatchEvent: real.dispatchEvent.bind(real),
+    } as unknown as VisualViewport;
+    (window as unknown as { __fakeViewport: VisualViewport }).__fakeViewport = fake;
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      get: () => fake,
+    });
+  });
+  await open(page);
+
+  const shell = page.getByTestId("app");
+  const canvas = page.getByTestId("canvas");
+  expect((await shell.boundingBox())?.height).toBeCloseTo(700, 0);
+  expect((await canvas.boundingBox())?.height).toBeCloseTo(700, 0);
+
+  // Safari's URL bar collapsing grows the visible viewport after mount.
+  await page.evaluate(() => {
+    const fake = (window as unknown as { __fakeViewport: VisualViewport }).__fakeViewport;
+    (fake as unknown as { height: number }).height = 844;
+    window.visualViewport!.dispatchEvent(new Event("resize"));
+  });
+
+  await expect.poll(async () => (await shell.boundingBox())?.height).toBeCloseTo(844, 0);
+  await expect.poll(async () => (await canvas.boundingBox())?.height).toBeCloseTo(844, 0);
+  const flow = page.locator(".react-flow");
+  expect((await flow.boundingBox())?.height).toBeCloseTo(844, 0);
+  const bottomIsCanvas = await page.evaluate(() => {
+    const element = document.elementFromPoint(window.innerWidth / 2, window.innerHeight - 2);
+    return Boolean(element?.closest(".react-flow"));
+  });
+  expect(bottomIsCanvas).toBe(true);
+});
+
+test("the shell covers the layout viewport when the visual viewport is shorter", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const real = window.visualViewport;
+    if (!real) return;
+    const fake = {
+      width: 390,
+      height: 600,
+      offsetTop: 0,
+      offsetLeft: 0,
+      scale: 1,
+      addEventListener: real.addEventListener.bind(real),
+      removeEventListener: real.removeEventListener.bind(real),
+      dispatchEvent: real.dispatchEvent.bind(real),
+    } as unknown as VisualViewport;
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      get: () => fake,
+    });
+  });
+  await open(page);
+
+  const layoutHeight = await page.evaluate(() => window.innerHeight);
+  const shell = await page.getByTestId("app").boundingBox();
+  const canvas = await page.getByTestId("canvas").boundingBox();
+  if (!shell || !canvas) throw new Error("no shell or canvas");
+  expect(shell.height).toBeCloseTo(layoutHeight, 0);
+  expect(canvas.y + canvas.height).toBeCloseTo(layoutHeight, 0);
+
+  const bottomIsCanvas = await page.evaluate(() => {
+    const element = document.elementFromPoint(window.innerWidth / 2, window.innerHeight - 2);
+    return Boolean(element?.closest(".react-flow"));
+  });
+  expect(bottomIsCanvas).toBe(true);
+});
+
 test("clearing a suggested follow-up leaves the toolbar anchored and the drawer tappable", async ({
   page,
 }) => {
@@ -311,6 +393,59 @@ test("the ask popover survives the keyboard pan that follows focus", async ({ pa
   await expect(page.getByTestId("ask-input")).toBeFocused();
   await page.evaluate(() => window.dispatchEvent(new Event("scroll")));
   await expect(page.getByTestId("ask-popover")).toBeVisible();
+});
+
+test("the burrows sheet list scrolls on mobile", async ({ page }) => {
+  await open(page);
+  for (let index = 0; index < 20; index += 1) {
+    const created = await page.request.post("/api/burrows", {
+      data: { title: `Scroll burrow ${index}` },
+    });
+    expect(created.ok()).toBe(true);
+  }
+  // The sidebar loads once per page load; refresh so the new rows exist.
+  await page.reload();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await page.getByTestId("open-burrows").tap();
+  const sheet = page.getByRole("dialog", { name: "Burrows" });
+  await expect(sheet).toBeVisible();
+  const list = page.getByTestId("burrow-list");
+  await expect(list).toBeVisible();
+
+  const metrics = await list.evaluate((element) => ({
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+    overflowY: getComputedStyle(element).overflowY,
+  }));
+  expect(metrics.overflowY).toBe("auto");
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+
+  await list.hover();
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+});
+
+test("the settings sheet body scrolls on mobile", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("open-settings").tap();
+  const body = page.locator(".db-sheet-body");
+  await expect(body).toBeVisible();
+  // Open every section so the sheet has more content than one screen.
+  for (const trigger of await page.locator('[data-testid^="settings-section-"]').all()) {
+    await trigger.click();
+  }
+
+  const metrics = await body.evaluate((element) => ({
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+    overflowY: getComputedStyle(element).overflowY,
+  }));
+  expect(metrics.overflowY).toBe("auto");
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+
+  await body.hover();
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 });
 
 test("the settings sheet clears the bottom safe area", async ({ page }) => {

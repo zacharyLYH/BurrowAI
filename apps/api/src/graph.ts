@@ -22,6 +22,7 @@ import {
   buildBounceRequest,
   buildReviewRequest,
   hardRequirementFor,
+  withVoiceReminderMessage,
   type LlmRequest,
   type PromptContext,
 } from "./prompt-builder.ts";
@@ -130,8 +131,8 @@ const searchQueryFrom = (toolCall: ToolCall) => {
   }
 };
 
-// A failure class that repeats escalates: first drop the ancestors, then turn
-// the class into a hard rule in the system prompt. Both derive from the counts.
+// A failure class that repeats becomes a hard rule on the revision tail. The
+// cached system and ancestor prefix is never rewritten to escalate.
 const failureClassesAtLeast = (
   failureCounts: Partial<Record<FailureClass, number>>,
   threshold: number,
@@ -140,13 +141,6 @@ const failureClassesAtLeast = (
     .filter(([, failCount]) => failCount >= threshold)
     .map(([failureClass]) => failureClass);
 
-const contextForGeneration = (state: AnswerGraphState): PromptContext => {
-  const promptContext = requirePromptContext(state);
-  return failureClassesAtLeast(state.failureCounts, 2).length
-    ? { ...promptContext, ancestors: [] }
-    : promptContext;
-};
-
 const generateStep = (providers: AgentProviders) => async (
   state: AnswerGraphState,
   runnableConfig: LangGraphRunnableConfig,
@@ -154,7 +148,7 @@ const generateStep = (providers: AgentProviders) => async (
   const continuingToolLoop = state.currentConversation.length > 0;
   const revising = !continuingToolLoop && state.blockingIssues.length > 0;
   const researchTools = state.researchRounds < MAX_RESEARCH_ROUNDS ? [SEARCH_TOOL] : undefined;
-  const context = contextForGeneration(state);
+  const context = requirePromptContext(state);
   const hardRequirement = hardRequirementFor(failureClassesAtLeast(state.failureCounts, 3));
 
   let request: LlmRequest;
@@ -178,7 +172,10 @@ const generateStep = (providers: AgentProviders) => async (
   } else {
     emitProgressLine(runnableConfig, "Writing the card…");
     request = continuingToolLoop
-      ? { messages: state.currentConversation, ...(researchTools ? { tools: researchTools } : {}) }
+      ? {
+          messages: withVoiceReminderMessage(state.currentConversation),
+          ...(researchTools ? { tools: researchTools } : {}),
+        }
       : buildAnswerRequest({ context, tools: researchTools, hardRequirement });
   }
 
@@ -381,7 +378,6 @@ const requestReview = async (
   const reviewRequest = buildReviewRequest({
     context,
     body: state.draftBody,
-    evidenceUrls: [...allowedSourceUrlsOf(state)],
   });
   return askStructured({
     label: "Card review",
@@ -433,9 +429,8 @@ const bounceStep = (state: AnswerGraphState) => {
     branch: bounceBranchOf(issues),
     bounces,
     classes: [...new Set(issues.map((issue) => issue.failureClass))],
-    // The next generate derives both escalation rules from the counts; the
-    // event records what that round will do.
-    contextReset: failureClassesAtLeast(failureCounts, 2).length > 0,
+    // The next generate derives the escalation rule from the counts; the event
+    // records what that round will do.
     strict: failureClassesAtLeast(failureCounts, 3).length > 0,
   });
   return { bounces, failureCounts, answerReview: null, revisionSummary };

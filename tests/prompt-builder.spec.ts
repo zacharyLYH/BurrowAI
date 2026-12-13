@@ -8,6 +8,7 @@ import {
   type PromptContext,
   type PromptNode,
 } from "../apps/api/src/prompt-builder.ts";
+import { contentText } from "../apps/api/src/llm.ts";
 import {
   CARD_MODE_CHILD_PROMPT,
   CARD_MODE_ROOT_PROMPT,
@@ -17,12 +18,14 @@ import {
   GAP_SYSTEM_PROMPT,
   fillPrompt,
   SYSTEM_PROMPT,
+  VOICE_REMINDER_PROMPT,
 } from "../apps/api/src/prompts.ts";
 
 // The final messages, written out. Keep these literal: the point of this spec
 // is to read the whole prompt in one place, not to infer it from fragments.
 const childSystem = `${SYSTEM_PROMPT}\n\n${CARD_MODE_CHILD_PROMPT}`;
 const rootSystem = `${SYSTEM_PROMPT}\n\n${CARD_MODE_ROOT_PROMPT}`;
+const ask = (text: string) => `${text}\n\n${VOICE_REMINDER_PROMPT}`;
 
 const promptNode = (
   question: string,
@@ -44,19 +47,49 @@ const contextOf = (current: PromptNode, ancestors: PromptNode[] = [], isRoot?: b
   ({ ancestors, current, ...(isRoot ? { isRoot } : {}) }) satisfies PromptContext;
 
 test("the card mode owns the word ceiling", () => {
-  expect(CARD_MODE_CHILD_PROMPT).toContain("Stay under 300 words.");
-  expect(CARD_MODE_ROOT_PROMPT).toContain("You may go past 300 words");
-  expect(SYSTEM_PROMPT).not.toContain("300 words");
+  expect(CARD_MODE_CHILD_PROMPT).toContain("Stay under 250 words.");
+  expect(CARD_MODE_ROOT_PROMPT).toContain("Stay under 250 words.");
+  expect(SYSTEM_PROMPT).not.toContain("250 words");
 });
 
-test("root turn: system ends with the root card mode; user is the bare question", () => {
+test("a child prompt keeps the system and completed ancestors as an exact prefix", () => {
+  const root = promptNode("root question", "");
+  const parent = promptNode("parent question", "");
+  const parentRequest = buildAnswerRequest({
+    context: contextOf(parent, [root]),
+  });
+  const childRequest = buildAnswerRequest({
+    context: contextOf(promptNode("child question", ""), [
+      root,
+      { ...parent, markdown: "parent answer" },
+    ]),
+  });
+
+  // Everything before the last parent turn is byte-identical. The parent's
+  // trailing reminder may be the only seam; that is a few tokens, not the start.
+  expect(childRequest.messages.slice(0, parentRequest.messages.length - 1)).toEqual(
+    parentRequest.messages.slice(0, -1),
+  );
+  const parentAsk = contentText(parentRequest.messages.at(-1)!.content);
+  const ancestorAsk = contentText(
+    childRequest.messages[parentRequest.messages.length - 1]!.content,
+  );
+  expect(parentAsk.startsWith(ancestorAsk)).toBe(true);
+});
+
+test("the reader question is not always the Wait shape", () => {
+  expect(SYSTEM_PROMPT).toContain("How can adding more sound make a room quieter?");
+  expect(SYSTEM_PROMPT).toContain("force every card into the");
+});
+
+test("root turn: system ends with the root card mode; user is the question and reminder", () => {
   const request = buildAnswerRequest({
     context: contextOf(promptNode("What is congestion control?", ""), [], true),
   });
 
   expect(request.messages).toEqual([
     { role: "system", content: rootSystem },
-    { role: "user", content: "What is congestion control?" },
+    { role: "user", content: ask("What is congestion control?") },
   ]);
   // A response schema disables tools, so the generator is free-form.
   expect(request.responseFormat).toBeUndefined();
@@ -90,8 +123,9 @@ test("drill turn: ancestors are real user/assistant turns, then the current user
     { role: "assistant", content: "child answer" },
     {
       role: "user",
-      content:
+      content: ask(
         "current question\n\nAttached assets:\n- https://x.example/sibling.png · image · sibling.png",
+      ),
     },
   ]);
 });
@@ -134,7 +168,9 @@ test("only the current node carries image bytes, as multimodal parts", () => {
       content: [
         {
           type: "text",
-          text: "look at this\n\nAttached assets:\n- /api/nodes/n/assets/a.png · image · a.png",
+          text: ask(
+            "look at this\n\nAttached assets:\n- /api/nodes/n/assets/a.png · image · a.png",
+          ),
         },
         {
           type: "image_url",
@@ -157,7 +193,7 @@ test("the same asset URL is used once per node", () => {
     "one\n\nAttached assets:\n- https://x.example/same.png · image · same.png",
   );
   expect(request.messages.at(-1)!.content).toBe(
-    "two\n\nAttached assets:\n- https://x.example/same.png · image · same.png",
+    ask("two\n\nAttached assets:\n- https://x.example/same.png · image · same.png"),
   );
 });
 
@@ -172,7 +208,7 @@ test("history keeps the nearest ancestors when the branch exceeds the depth cap"
 
   expect(request.messages).toHaveLength(1 + MAX_ANCESTOR_TURNS * 2 + 1);
   expect(request.messages[1].content).toBe("question 6");
-  expect(request.messages.at(-1)!.content).toBe("latest");
+  expect(request.messages.at(-1)!.content).toBe(ask("latest"));
 });
 
 test("a quoted passage and a preset ride in the current user turn", () => {
@@ -186,8 +222,9 @@ test("a quoted passage and a preset ride in the current user turn", () => {
     { role: "system", content: childSystem },
     {
       role: "user",
-      content:
+      content: ask(
         "Quoted from an earlier card:\n> the quoted phrase\n\nWhy this part?\n\nPreset: Go deeper — Expand the mechanism step by step.",
+      ),
     },
   ]);
 });
@@ -204,7 +241,7 @@ test("a preset-only ask still sends a turn with a subject", () => {
     { role: "system", content: childSystem },
     { role: "user", content: "What is a deadlock?" },
     { role: "assistant", content: "Two threads wait on each other." },
-    { role: "user", content: "Example: Give one concrete worked example." },
+    { role: "user", content: ask("Example: Give one concrete worked example.") },
   ]);
 });
 
@@ -238,6 +275,26 @@ test("the transcript stays clean: building never rewrites markdown", () => {
   expect(current.markdown).toBe("stored answer");
 });
 
+test("a repair bounce keeps the system and ancestors as an exact prefix", () => {
+  const context = contextOf(promptNode("Why double per RTT?", ""), [
+    promptNode("What is congestion control?", "Grow by one, halve on loss."),
+  ]);
+  const answer = buildAnswerRequest({ context });
+  const repair = buildBounceRequest({
+    context,
+    draftBody: "Draft body.",
+    issues: [{ failureClass: "format", problem: "Unclosed code fence" }],
+    branch: "repair",
+  });
+
+  expect(repair.messages.slice(0, answer.messages.length - 1)).toEqual(
+    answer.messages.slice(0, -1),
+  );
+  const answerAsk = contentText(answer.messages.at(-1)!.content);
+  const repairAsk = contentText(repair.messages[answer.messages.length - 1]!.content);
+  expect(answerAsk.startsWith(repairAsk)).toBe(true);
+});
+
 test("a repair bounce is user, assistant draft, then user revision", () => {
   const request = buildBounceRequest({
     context: contextOf(promptNode("Why double per RTT?", "")),
@@ -252,18 +309,20 @@ test("a repair bounce is user, assistant draft, then user revision", () => {
     { role: "assistant", content: "Draft body." },
     {
       role: "user",
-      content: [
-        "## Revision",
-        "Fix every blocking issue in your previous draft above. Preserve what works and stay on the same subject.",
-        "",
-        "Blocking issues:",
-        "- [format] Unclosed code fence",
-        "",
-        "Reviewer's note:",
-        "None.",
-        "",
-        "Return only the corrected Markdown body. No title, follow-ups, sources, or commentary. Same voice and limit as a fresh card: under 300 words unless this is the root.",
-      ].join("\n"),
+      content: ask(
+        [
+          "## Revision",
+          "Fix every blocking issue in your previous draft above. Preserve what works and stay on the same subject.",
+          "",
+          "Blocking issues:",
+          "- [format] Unclosed code fence",
+          "",
+          "Reviewer's note:",
+          "None.",
+          "",
+          "Return only the corrected Markdown body. Do not add commentary around it. Same voice and limit as a fresh card: under 250 words.",
+        ].join("\n"),
+      ),
     },
   ]);
 });
@@ -280,20 +339,22 @@ test("a restart bounce keeps one user turn by folding the revision into it", () 
     { role: "system", content: childSystem },
     {
       role: "user",
-      content: [
-        "Why double per RTT?",
-        "",
-        "## Revision",
-        "Start over. The previous attempt failed an identity check, so write a fresh answer from scratch. Ignore the old attempt.",
-        "",
-        "Blocking issues:",
-        "- [language] Written in Russian",
-        "",
-        "Reviewer's note:",
-        "None.",
-        "",
-        "Return only the corrected Markdown body. No title, follow-ups, sources, or commentary. Same voice and limit as a fresh card: under 300 words unless this is the root.",
-      ].join("\n"),
+      content: ask(
+        [
+          "Why double per RTT?",
+          "",
+          "## Revision",
+          "Start over. The previous attempt failed an identity check, so write a fresh answer from scratch. Ignore the old attempt.",
+          "",
+          "Blocking issues:",
+          "- [language] Written in Russian",
+          "",
+          "Reviewer's note:",
+          "None.",
+          "",
+          "Return only the corrected Markdown body. Do not add commentary around it. Same voice and limit as a fresh card: under 250 words.",
+        ].join("\n"),
+      ),
     },
   ]);
 });
@@ -302,7 +363,6 @@ test("the critic gets its own system and a single full user turn", () => {
   const request = buildReviewRequest({
     context: contextOf(promptNode("What is congestion control?", ""), [], true),
     body: "Grow by one segment per RTT, halve on loss.",
-    evidenceUrls: ["https://a.example/one"],
   });
 
   const followupRule = fillPrompt(CRITIC_FOLLOWUPS_ROOT_DIRECTIVE, {
@@ -321,9 +381,6 @@ test("the critic gets its own system and a single full user turn", () => {
         "What the card answers:",
         "What is congestion control?",
         "",
-        "Evidence URLs:",
-        "https://a.example/one",
-        "",
         "<answer>",
         "Grow by one segment per RTT, halve on loss.",
         "</answer>",
@@ -336,6 +393,36 @@ test("the critic gets its own system and a single full user turn", () => {
     type: "json_schema",
     json_schema: { name: "answer_review_root" },
   });
+});
+
+test("the critic schema makes each style rule a described field", () => {
+  const request = buildReviewRequest({
+    context: contextOf(promptNode("What is congestion control?", ""), [], true),
+    body: "Grow by one segment per RTT, halve on loss.",
+  });
+  type FieldSchema = { type?: string; description?: string };
+  const schema = request.responseFormat as {
+    json_schema: {
+      schema: {
+        properties: {
+          blockingIssues: {
+            required: string[];
+            properties: Record<string, FieldSchema>;
+          };
+        };
+      };
+    };
+  };
+  const blocking = schema.json_schema.schema.properties.blockingIssues;
+
+  expect(blocking.required).toEqual(
+    expect.arrayContaining(["core", "mental-model", "llm-smell", "formatting", "grounding"]),
+  );
+  expect(blocking.properties.core).toMatchObject({ type: "string" });
+  expect(blocking.properties.core.description).toContain("central idea");
+  expect(blocking.properties["llm-smell"].description).toContain("Equal-weight");
+  expect(blocking.properties.format).toBeUndefined();
+  expect(blocking.properties.links).toBeUndefined();
 });
 
 test("the gap turn is one system message plus one user message", () => {

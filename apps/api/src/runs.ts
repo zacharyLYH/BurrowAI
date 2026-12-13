@@ -121,6 +121,8 @@ function createAgentProviders(run: Run, node: Node, metrics: RunMetrics): AgentP
           reasoning: replyValue.reasoning.length,
           prompt: replyValue.usage?.promptTokens ?? null,
           completion: replyValue.usage?.completionTokens ?? null,
+          cached: replyValue.usage?.cachedTokens ?? null,
+          cacheWrite: replyValue.usage?.cacheWriteTokens ?? null,
           toolCalls: replyValue.toolCalls.length,
         }),
       );

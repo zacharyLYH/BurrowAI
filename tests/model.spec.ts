@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { parseEvents, type Node as BurrowNode } from "@burrowai/types";
-import { contentText } from "../apps/api/src/llm.ts";
-import { SYSTEM_PROMPT } from "../apps/api/src/prompts.ts";
+import { contentText, providerCacheControl } from "../apps/api/src/llm.ts";
+import { SYSTEM_PROMPT, VOICE_REMINDER_PROMPT } from "../apps/api/src/prompts.ts";
 import { clearProviders, readProviderRow, readSpans, readTraces, resetDemoBurrow } from "./db.ts";
 import { burrowNodes, open, signIn } from "./helpers.ts";
 import {
@@ -16,6 +16,30 @@ import {
   type MockReply,
   type MockResult,
 } from "./mock-provider.ts";
+
+test("OpenRouter Claude requests opt into prompt caching", () => {
+  expect(
+    providerCacheControl({
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "anthropic/claude-haiku-5.5",
+      apiKey: KEY,
+    }),
+  ).toEqual({ type: "ephemeral" });
+  expect(
+    providerCacheControl({
+      baseUrl: "https://openrouter.ai/api/v1",
+      model: "openai/gpt-5.6",
+      apiKey: KEY,
+    }),
+  ).toBeUndefined();
+  expect(
+    providerCacheControl({
+      baseUrl: "https://api.openai.com/v1",
+      model: "anthropic/claude-haiku-5.5",
+      apiKey: KEY,
+    }),
+  ).toBeUndefined();
+});
 
 const CHAT_MODEL = "mock/chat";
 const SEARCH_MODEL = "mock/search";
@@ -360,7 +384,9 @@ test("the model calls web_search and answers from the raw results verbatim", asy
   expect(firstTurn[4].content).toContain("Each ACK acknowledges two segments");
   // Siblings stay out of the transcript.
   expect(contentText(firstTurn[1].content)).not.toContain("CUBIC's cubic growth");
-  expect(firstTurn.at(-1)?.content).toBe(QUESTION);
+  expect(contentText(firstTurn.at(-1)?.content ?? "")).toBe(
+    `${QUESTION}\n\n${VOICE_REMINDER_PROMPT}`,
+  );
   expect(chat[0].tools?.map((tool) => tool.function?.name)).toEqual(["web_search"]);
 
   // Second turn carries the assistant tool call and the raw response as a tool result.
@@ -374,6 +400,7 @@ test("the model calls web_search and answers from the raw results verbatim", asy
     "user",
     "assistant",
     "tool",
+    "user",
   ]);
   expect(answerTurn[1].content).toBe(firstTurn[1].content);
   expect(answerTurn[6].tool_calls?.[0]?.function.name).toBe("web_search");
@@ -451,6 +478,8 @@ test("the trace stores the full conversation, reply, and reasoning", async ({ pa
   const [run] = readTraces(done.node.id);
   const modelSpan = readSpans(run.trace_id).find((span) => span.name === "model.call");
   if (!modelSpan) throw new Error("no model.call span");
+  // Cache telemetry: the provider's cached-token count is stored beside usage.
+  expect(JSON.parse(modelSpan.attrs_json)).toMatchObject({ prompt: 1200, cached: 1000 });
   const spanEvents = JSON.parse(modelSpan.events_json) as {
     name: string;
     attrs: Record<string, string>;
@@ -463,7 +492,9 @@ test("the trace stores the full conversation, reply, and reasoning", async ({ pa
     role: string;
     content: unknown;
   }[];
-  expect(tracedMessages.at(-1)).toMatchObject({ role: "user", content: QUESTION });
+  expect(contentText(tracedMessages.at(-1)?.content)).toBe(
+    `${QUESTION}\n\n${VOICE_REMINDER_PROMPT}`,
+  );
   expect(JSON.parse(responseEvent.attrs.reply)).toMatchObject({ content: BODY });
   expect(responseEvent.attrs.reasoning).toBe(reasoning);
 });
@@ -555,7 +586,7 @@ test("a long branch keeps every root-to-leaf ancestor in the prompt", async ({ p
         }),
       };
     }
-    const ask = call.messages.at(-1)?.content ?? "";
+    const ask = contentText(call.messages.at(-1)?.content).split("\n\n<this-card>")[0];
     return { content: `Marker ${ask}. The window grows one segment per round trip.` };
   });
 

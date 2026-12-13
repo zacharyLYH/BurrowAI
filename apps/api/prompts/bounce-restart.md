@@ -7,4 +7,4 @@ Blocking issues:
 Reviewer's note:
 {{summary}}
 
-Return only the corrected Markdown body. No title, follow-ups, sources, or commentary. Same voice and limit as a fresh card: under 300 words unless this is the root.
+Return only the corrected Markdown body. Do not add commentary around it. Same voice and limit as a fresh card: under 250 words.

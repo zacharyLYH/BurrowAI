@@ -36,7 +36,13 @@ const PROVIDER_VERIFY_FORMAT = jsonSchemaFormat("provider_check", {
   type: "object",
   additionalProperties: false,
   required: ["ready"],
-  properties: { ready: { type: "string" } },
+  properties: {
+    ready: {
+      type: "string",
+      description:
+        "Return the literal string 'ready' when the provider can follow a JSON schema. Any other value is a failure.",
+    },
+  },
 });
 
 const verifyModelProvider = async (nextProviderConfig: ProviderConfig) => {

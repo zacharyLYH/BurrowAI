@@ -231,18 +231,35 @@ export const SCRIPT_FORMAT = jsonSchemaFormat("recap_script", {
   additionalProperties: false,
   required: [...SCRIPT_KEYS],
   properties: {
-    title: { type: "string", minLength: 1, maxLength: MAX_TITLE_CHARS },
+    title: {
+      type: "string",
+      minLength: 1,
+      maxLength: MAX_TITLE_CHARS,
+      description: "Concrete subject or conclusion for the recap, at most 80 characters.",
+    },
     turns: {
       type: "array",
       minItems: MIN_TURNS,
       maxItems: MAX_TURNS,
+      description:
+        "The two-host conversation in order. Mira asks the listener's naive question; Theo answers it.",
       items: {
         type: "object",
         additionalProperties: false,
         required: [...TURN_KEYS],
         properties: {
-          speaker: { type: "string", enum: [...SPEAKERS] },
-          text: { type: "string", minLength: 1, maxLength: MAX_TURN_CHARS },
+          speaker: {
+            type: "string",
+            enum: [...SPEAKERS],
+            description: "Mira asks. Theo answers. Never the other way around.",
+          },
+          text: {
+            type: "string",
+            minLength: 1,
+            maxLength: MAX_TURN_CHARS,
+            description:
+              "One spoken turn. No Markdown, bullets, tables, URLs, code, emoji, or visual references.",
+          },
         },
       },
     },
@@ -257,17 +274,45 @@ export const ISSUES_FORMAT = jsonSchemaFormat("recap_issues", {
     issues: {
       type: "array",
       maxItems: MAX_ISSUES,
+      description:
+        "Blockers and majors that must be fixed, plus minor nits. Empty when the script is ready.",
       items: {
         type: "object",
         additionalProperties: false,
         required: [...ISSUE_REQUIRED_KEYS],
         properties: {
-          severity: { type: "string", enum: [...SEVERITIES] },
-          category: { type: "string", enum: [...CATEGORIES] },
-          turn: { type: "integer", minimum: 0 },
-          quote: { type: "string" },
-          problem: { type: "string", minLength: 1, maxLength: MAX_ISSUE_CHARS },
-          fix: { type: "string", minLength: 1, maxLength: MAX_ISSUE_CHARS },
+          severity: {
+            type: "string",
+            enum: [...SEVERITIES],
+            description: "Minors may ship; blockers and majors must not.",
+          },
+          category: {
+            type: "string",
+            enum: [...CATEGORIES],
+            description: "Which recap rule failed.",
+          },
+          turn: {
+            type: "integer",
+            minimum: 0,
+            description:
+              "0 when the issue applies to the whole script; otherwise the turn index.",
+          },
+          quote: {
+            type: "string",
+            description: "Exact script text the issue points to, when useful.",
+          },
+          problem: {
+            type: "string",
+            minLength: 1,
+            maxLength: MAX_ISSUE_CHARS,
+            description: "One concrete, self-contained statement of what is wrong.",
+          },
+          fix: {
+            type: "string",
+            minLength: 1,
+            maxLength: MAX_ISSUE_CHARS,
+            description: "One concrete change that would fix it.",
+          },
         },
       },
     },

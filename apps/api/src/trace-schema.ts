@@ -33,7 +33,6 @@ export type EventAttrs = {
     branch: string;
     bounces: number;
     classes: string[];
-    contextReset: boolean;
     strict: boolean;
   };
   "run.progress": { line: string };

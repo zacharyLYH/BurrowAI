@@ -1,8 +1,8 @@
-# Root prompt — orientation and a direction menu
+# Root prompt — answer first, follow-ups as the menu
 
 ## Goal
 
-Make the first node of a burrow behave differently from every other node. A follow-up is a drill: narrow, deepen, stay anchored. The root is orientation: the user is at the mouth of the burrow deciding which way to dig. The root answer should map the territory and hand back a menu of directions, not front-load depth the user has not asked for.
+The first node of a burrow answers the user's question. A follow-up is also a drill: narrow, deepen, stay anchored. The root is not an orientation deck: it should not map the territory or hand the reader side paths to think about. It answers the question as directly and simply as it can, and adds context only when that context serves the answer. The reader asks for more if they want more.
 
 ## Where the root is known
 
@@ -12,11 +12,11 @@ Make the first node of a burrow behave differently from every other node. A foll
 
 ## Prompt shape
 
-Append `CARD_MODE_ROOT_PROMPT` to the system prompt when `isRoot` is true, and append `CARD_MODE_CHILD_PROMPT` otherwise. The card mode is the last block in the system message: it carries the root orientation, this card's word limit, and the send check. Never edit `system.md` globally; the shared prompt keeps serving every card.
+Append `CARD_MODE_ROOT_PROMPT` to the system prompt when `isRoot` is true, and append `CARD_MODE_CHILD_PROMPT` otherwise. The card mode is the last block in the system message: it carries this card's scope, word limit, and the send check. The shared voice reminder rides on the final user turn. Never edit `system.md` globally; the shared prompt keeps serving every card.
 
 The root mode:
 
-> This is the root card. It sets the trunk of the map. Give the one idea the topic rests on, add just enough orientation to see the shape ahead, and stop. It may go past 300 words, but only to set the trunk; never tour every branch.
+> This is the root card. Answer the question as directly and simply as you can. Stay on it: do not map the topic or list where the reader could go next. Add context only when it serves the answer. Stay under 250 words.
 
 The root turn keeps the same free-form body contract. The critic owns the structured title and follow-ups.
 
@@ -24,7 +24,7 @@ The root turn keeps the same free-form body contract. The critic owns the struct
 
 - **title** — unchanged.
 - **followups** — at the root, 3–5 questions (not 2–3), each a distinct facet. This is the navigation menu; two or three is too thin to choose from, and three rephrasings of one sub-topic are a failure.
-- **body** — a map: the core idea first, then 2–4 named sub-areas. Deliberately not exhaustive.
+- **body** — the answer to the question, one chain, no topic map. Context appears only where it helps the answer.
 
 ## Contract and validator changes
 
@@ -44,4 +44,4 @@ The root turn keeps the same free-form body contract. The critic owns the struct
 
 ## Exit
 
-A new burrow opens on a root card whose answer reads as a map of the topic and whose 3–5 follow-up chips offer genuinely different directions to branch into, while every drill and passage prompt behaves exactly as it does today.
+A new burrow opens on a root card that answers the question directly, while its 3–5 follow-up chips offer genuinely different directions to branch into. Every drill and passage prompt behaves exactly as it does today.

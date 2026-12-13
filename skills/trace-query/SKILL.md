@@ -90,7 +90,9 @@ ORDER BY t.started_at DESC
 LIMIT 50;
 ```
 
-The `model.call` attrs carry `finish`, `prompt`, `completion`, and `toolCalls`.
+The `model.call` attrs carry `finish`, `prompt`, `completion`, `cached`,
+`cacheWrite`, and `toolCalls`. `cached` is the provider's cached-token count;
+zero means no prefix cache hit.
 The `error_json` diagnostics carry `contentType`, `textChars`,
 `reasoningChars`, `refusalChars`, `rawChars`, and part keys.
 

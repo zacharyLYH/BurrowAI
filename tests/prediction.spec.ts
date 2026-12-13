@@ -41,7 +41,16 @@ test("a child prediction streams its gap and survives reload", async ({ page }) 
   await openPanel(page, id);
   await expect(page.getByTestId(`prediction-text-${id}`)).toHaveText(prediction);
   await expect(created).toHaveAttribute("data-status", "answered", { timeout: 15000 });
-  await expect(page.getByTestId(`prediction-gap-${id}`)).toContainText(gapText);
+  const gap = page.getByTestId(`prediction-gap-${id}`);
+  await expect(gap).toContainText(gapText);
+
+  // The canvas must not steal the wheel over the prediction's scroll area.
+  await gap.evaluate((element) => {
+    element.style.maxHeight = "40px";
+  });
+  await gap.hover();
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => gap.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 
   await page.getByTestId(`prediction-toggle-${id}`).click();
   await expect(page.getByTestId(`prediction-text-${id}`)).toHaveCount(0);

@@ -5,6 +5,22 @@ import { fillPrompt, STRUCTURED_CORRECTION_PROMPT } from "./prompts.ts";
 import { trace } from "./trace.ts";
 
 export type ProviderConfig = { baseUrl: string; model: string; apiKey: string };
+
+// Anthropic caches only at explicit breakpoints. OpenRouter exposes a top-level
+// automatic breakpoint for Claude, so request it there; implicit-caching
+// providers need no field, and arbitrary OpenAI-compatible endpoints may reject
+// an unknown one.
+export const providerCacheControl = (config: ProviderConfig) => {
+  try {
+    const host = new URL(config.baseUrl).hostname;
+    const openRouter = host === "openrouter.ai" || host.endsWith(".openrouter.ai");
+    return openRouter && config.model.includes("anthropic/")
+      ? { type: "ephemeral" as const }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
 export type ToolSpec = {
   type: "function";
   function: {
@@ -101,8 +117,14 @@ export const contentText = (content: unknown): string => {
     })
     .join("\n");
 };
-// The two usage fields lineage size needs; omitted providers leave them absent.
-type TokenUsage = { promptTokens: number; completionTokens: number };
+// The usage fields lineage size and cache diagnostics need; omitted providers
+// leave them absent.
+type TokenUsage = {
+  promptTokens: number;
+  completionTokens: number;
+  cachedTokens?: number;
+  cacheWriteTokens?: number;
+};
 export type EmptyReplyDiagnostics = {
   contentType: "string" | "array" | "null" | "undefined" | "other";
   textChars: number;
@@ -268,6 +290,8 @@ type ProviderMessage = {
   refusal?: unknown;
 };
 
+const tokenCount = (value: unknown) => (typeof value === "number" ? value : undefined);
+
 const parseChatReply = (raw: string) => {
   try {
     const parsed = JSON.parse(raw) as {
@@ -275,17 +299,31 @@ const parseChatReply = (raw: string) => {
         message?: ProviderMessage;
         finish_reason?: unknown;
       }[];
-      usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+      usage?: {
+        prompt_tokens?: unknown;
+        completion_tokens?: unknown;
+        prompt_tokens_details?: {
+          cached_tokens?: unknown;
+          cache_write_tokens?: unknown;
+        };
+        prompt_cache_hit_tokens?: unknown;
+      };
     };
     const choice = parsed.choices?.[0];
     const message = choice?.message;
     if (!message) throw new Error("no message");
     const usage = parsed.usage;
+    const cachedTokens =
+      tokenCount(usage?.prompt_tokens_details?.cached_tokens) ??
+      tokenCount(usage?.prompt_cache_hit_tokens);
+    const cacheWriteTokens = tokenCount(usage?.prompt_tokens_details?.cache_write_tokens);
     const measured =
       typeof usage?.prompt_tokens === "number" && typeof usage.completion_tokens === "number"
         ? {
             promptTokens: usage.prompt_tokens,
             completionTokens: usage.completion_tokens,
+            ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+            ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
           }
         : undefined;
     const finishReason =
@@ -452,6 +490,7 @@ export async function chatCompletion(
       messages: traceConversation(messages),
     });
   }
+  const cacheControl = providerCacheControl(config);
   const raw = await postToProvider(
     config,
     {
@@ -461,6 +500,7 @@ export async function chatCompletion(
       ...(options.sessionId ? { session_id: options.sessionId } : {}),
       ...(options.tools?.length ? { tools: options.tools } : {}),
       ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
+      ...(cacheControl ? { cache_control: cacheControl } : {}),
     },
     options,
   );

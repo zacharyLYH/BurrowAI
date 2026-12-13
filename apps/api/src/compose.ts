@@ -3,20 +3,37 @@ import { jsonSchemaFormat, parseJsonReply, type Checked } from "./llm.ts";
 import { languageErrors } from "./language.ts";
 import { isRecord } from "./text.ts";
 
-// A failure class drives both routing (repair vs restart) and escalation
-// (the same class failing twice means the draft needs reset or a hard rule).
+// Static checks own language, substance, format, links, and the windup. The
+// critic owns the style rules and grounding. The legacy classes stay in the
+// union so old fixtures and stored issues still parse.
+export const STATIC_FAILURE_CLASSES = ["language", "substance", "format", "links", "length"] as const;
+
+export const STYLE_FAILURE_CLASSES = [
+  "core",
+  "depth",
+  "delivery",
+  "calibration",
+  "jargon",
+  "mental-model",
+  "llm-smell",
+  "reader-question",
+  "power-of-3",
+  "concreteness",
+  "example",
+  "formatting",
+] as const;
+
+export const CRITIC_FAILURE_CLASSES = [...STYLE_FAILURE_CLASSES, "grounding"] as const;
+
 export const FAILURE_CLASSES = [
-  "language",
-  "substance",
-  "off-topic",
+  ...STATIC_FAILURE_CLASSES,
+  ...STYLE_FAILURE_CLASSES,
   "grounding",
-  "format",
-  "links",
-  "style",
-  "meta",
+  "off-topic",
 ] as const;
 
 export type FailureClass = (typeof FAILURE_CLASSES)[number];
+export type CriticFailureClass = (typeof CRITIC_FAILURE_CLASSES)[number];
 
 export type AnswerIssue = {
   failureClass: FailureClass;
@@ -25,7 +42,11 @@ export type AnswerIssue = {
 
 // Identity failures are about what the card is, not how it reads. They need a
 // fresh generation; everything else can repair the draft it already has.
-const IDENTITY_FAILURE_CLASSES = new Set<FailureClass>(["language", "substance", "off-topic"]);
+const IDENTITY_FAILURE_CLASSES = new Set<FailureClass>([
+  "language",
+  "substance",
+  "off-topic",
+]);
 
 export type BounceBranch = "repair" | "restart";
 
@@ -49,6 +70,39 @@ const MAX_BLOCKING_ISSUES = 8;
 const MAX_MINOR_ISSUES = 20;
 const MAX_REVISION_SUMMARY_CHARS = 600;
 
+// The schema descriptions are the critic rubric the model sees. Keep them
+// concrete: the class name alone is not enough for a provider to calibrate.
+const CRITIC_CLASS_DESCRIPTIONS: Record<CriticFailureClass, string> = {
+  core: "No clear central idea; opens with setup, a generic frame, or a tour instead of the point.",
+  depth:
+    "Answers beyond the question: a topic map, side paths, or extra material that does not serve the answer.",
+  delivery:
+    "The story jumps, backtracks, or takes parallel tangents; the reader has to re-read to follow the order.",
+  calibration: "Assumes more or less than the question's level.",
+  jargon: "A load-bearing term lands before the intuition.",
+  "mental-model":
+    "Facts or a tour, no transferable model; the reader cannot retell it or apply it to a new case.",
+  "llm-smell":
+    "Equal-weight fact lists, abstract nouns doing the work of actors, or talking without a concrete referent.",
+  "reader-question":
+    "A Socratic quiz, a riddle, a generic 'Have you ever wondered', or a question not answered immediately. A real reader question or deeper paradox is good.",
+  "power-of-3":
+    "A decorative three-part rhythm that adds no information. A real three-step process is fine.",
+  concreteness:
+    "A generic start or end; no concrete test, consequence, or decision rule.",
+  example:
+    "Stacked analogies, more than one 101-level example, or an analogy that never maps back to the mechanism.",
+  formatting:
+    "A wall of prose when the content has parts, steps, or a real comparison; missing headers, lists, tables, or bold terms that would make the structure visible; or decorative over-formatting.",
+  grounding:
+    "A factual claim contradicts the evidence or is invented. Missing citation alone is not a blocker.",
+};
+
+const issueFieldSchema = (failureClass: CriticFailureClass) => ({
+  type: "string",
+  description: `${CRITIC_CLASS_DESCRIPTIONS[failureClass]} Leave empty when the rule passes; write one concrete problem when it fails.`,
+});
+
 export const answerReviewFormat = (isRootAsk: boolean) => {
   const [minFollowups, maxFollowups] = followupLimits(isRootAsk);
   return jsonSchemaFormat(isRootAsk ? "answer_review_root" : "answer_review_child", {
@@ -56,32 +110,45 @@ export const answerReviewFormat = (isRootAsk: boolean) => {
     additionalProperties: false,
     required: ["title", "followups", "blockingIssues", "minorIssues", "revisionSummary"],
     properties: {
-      title: { type: "string", minLength: 1, maxLength: TITLE_MAX },
+      title: {
+        type: "string",
+        minLength: 1,
+        maxLength: TITLE_MAX,
+        description: "Concrete subject or conclusion, at most 80 characters.",
+      },
       followups: {
         type: "array",
         minItems: minFollowups,
         maxItems: maxFollowups,
         items: { type: "string", minLength: 1 },
+        description:
+          "Standalone questions that name their subject and open the next block.",
       },
       blockingIssues: {
-        type: "array",
-        maxItems: MAX_BLOCKING_ISSUES,
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: ["failureClass", "problem"],
-          properties: {
-            failureClass: { type: "string", enum: [...FAILURE_CLASSES] },
-            problem: { type: "string", minLength: 1 },
-          },
-        },
+        type: "object",
+        additionalProperties: false,
+        required: [...CRITIC_FAILURE_CLASSES],
+        properties: Object.fromEntries(
+          CRITIC_FAILURE_CLASSES.map((failureClass) => [
+            failureClass,
+            issueFieldSchema(failureClass),
+          ]),
+        ),
+        description:
+          "One field per style rule. The class descriptions define each rule. Put one concrete problem in the field that fails; leave the rest empty.",
       },
       minorIssues: {
         type: "array",
         maxItems: MAX_MINOR_ISSUES,
         items: { type: "string" },
+        description: "Nits that never stop a card. One short sentence each.",
       },
-      revisionSummary: { type: "string", maxLength: MAX_REVISION_SUMMARY_CHARS },
+      revisionSummary: {
+        type: "string",
+        maxLength: MAX_REVISION_SUMMARY_CHARS,
+        description:
+          "When any blocking field is non-empty, name the pattern that must not repeat, what to preserve, and the path that already failed.",
+      },
     },
   });
 };
@@ -89,28 +156,45 @@ export const answerReviewFormat = (isRootAsk: boolean) => {
 const failureClassOf = (value: unknown): FailureClass | null =>
   FAILURE_CLASSES.find((failureClass) => failureClass === value) ?? null;
 
+// The live schema is a per-rule object. The array form stays for old fixtures
+// and for providers that ignore the new shape.
 const issueErrors = (value: unknown): { issues: AnswerIssue[]; errors: string[] } => {
-  if (!Array.isArray(value)) return { issues: [], errors: ["blockingIssues must be an array"] };
+  if (Array.isArray(value)) {
+    const issues: AnswerIssue[] = [];
+    const errors: string[] =
+      value.length > MAX_BLOCKING_ISSUES
+        ? [`blockingIssues must have at most ${MAX_BLOCKING_ISSUES} items`]
+        : [];
+    value.forEach((rawIssue, index) => {
+      if (!isRecord(rawIssue)) {
+        errors.push(`blockingIssues[${index}] must be an object`);
+        return;
+      }
+      const failureClass = failureClassOf(rawIssue.failureClass);
+      const problem = typeof rawIssue.problem === "string" ? rawIssue.problem.trim() : "";
+      if (!failureClass) {
+        errors.push(`blockingIssues[${index}] has an unknown failure class`);
+      }
+      if (!problem) {
+        errors.push(`blockingIssues[${index}] has no problem`);
+      }
+      if (failureClass && problem) issues.push({ failureClass, problem });
+    });
+    return { issues, errors };
+  }
+
+  if (!isRecord(value)) return { issues: [], errors: ["blockingIssues must be an object"] };
   const issues: AnswerIssue[] = [];
-  const errors: string[] =
-    value.length > MAX_BLOCKING_ISSUES
-      ? [`blockingIssues must have at most ${MAX_BLOCKING_ISSUES} items`]
-      : [];
-  value.forEach((rawIssue, index) => {
-    if (!isRecord(rawIssue)) {
-      errors.push(`blockingIssues[${index}] must be an object`);
-      return;
+  const errors: string[] = [];
+  for (const failureClass of CRITIC_FAILURE_CLASSES) {
+    const rawProblem = value[failureClass];
+    if (typeof rawProblem !== "string") {
+      errors.push(`blockingIssues.${failureClass} must be a string`);
+      continue;
     }
-    const failureClass = failureClassOf(rawIssue.failureClass);
-    const problem = typeof rawIssue.problem === "string" ? rawIssue.problem.trim() : "";
-    if (!failureClass) {
-      errors.push(`blockingIssues[${index}] has an unknown failure class`);
-    }
-    if (!problem) {
-      errors.push(`blockingIssues[${index}] has no problem`);
-    }
-    if (failureClass && problem) issues.push({ failureClass, problem });
-  });
+    const problem = rawProblem.trim();
+    if (problem) issues.push({ failureClass, problem });
+  }
   return { issues, errors };
 };
 

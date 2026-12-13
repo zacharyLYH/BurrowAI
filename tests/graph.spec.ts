@@ -21,6 +21,7 @@ import { sourcesFromMarkdown, unreadableUrlReason } from "../apps/api/src/search
 import { trace } from "../apps/api/src/trace.ts";
 import { resetTraceStore } from "../apps/api/src/trace-store.ts";
 import { checkAnswerBody } from "../apps/api/src/answer-check.ts";
+import { CRITIC_FAILURE_CLASSES } from "../apps/api/src/compose.ts";
 
 const traceDir = mkdtempSync(join(tmpdir(), "burrowai-graph-"));
 const tracePath = join(traceDir, "burrowai.db");
@@ -63,11 +64,14 @@ const searchToolReply = (query: string, id = "call_1"): ChatReply => ({
   reasoning: "",
 });
 
+const emptyBlockingIssues = () =>
+  Object.fromEntries(CRITIC_FAILURE_CLASSES.map((failureClass) => [failureClass, ""]));
+
 const reviewText = (overrides: Record<string, unknown> = {}) =>
   JSON.stringify({
     title: "Additive increase",
     followups: FOLLOWUPS,
-    blockingIssues: [],
+    blockingIssues: emptyBlockingIssues(),
     minorIssues: [],
     revisionSummary: "",
     ...overrides,
@@ -75,7 +79,7 @@ const reviewText = (overrides: Record<string, unknown> = {}) =>
 
 const blockingReview = (failureClass: string, problem: string) =>
   reviewText({
-    blockingIssues: [{ failureClass, problem }],
+    blockingIssues: { ...emptyBlockingIssues(), [failureClass]: problem },
     revisionSummary: "Do not repeat the blocking pattern; keep the rest of the draft.",
   });
 
@@ -194,12 +198,14 @@ test("a free-form generator can search, then the critic names the card", async (
     "user",
     "assistant",
     "tool",
+    "user",
   ]);
-  expect(turns[1].messages.at(-1)).toEqual({
+  expect(turns[1].messages.at(-2)).toEqual({
     role: "tool",
     tool_call_id: "call_1",
     content: EVIDENCE,
   });
+  expect(contentText(turns[1].messages.at(-1)?.content ?? "")).toContain("<this-card>");
 
   expect(reviewTurns).toHaveLength(1);
   expect(reviewTurns[0].responseFormat).toMatchObject({
@@ -259,7 +265,7 @@ test("a failed search is reported to the model and the answer continues", async 
   const chunks = await runGraph(providers);
 
   expect(progressLines(chunks)).toContain("Search failed; continuing.");
-  expect(turns[1].messages.at(-1)).toEqual({
+  expect(turns[1].messages.at(-2)).toEqual({
     role: "tool",
     tool_call_id: "call_1",
     content: "Search failed.",
@@ -285,7 +291,7 @@ test("a URL read once is replayed from the run cache", async () => {
 
   expect(searches).toBe(1);
   expect(turns).toHaveLength(3);
-  expect(turns[2].messages.at(-1)).toEqual({
+  expect(turns[2].messages.at(-2)).toEqual({
     role: "tool",
     tool_call_id: "call_2",
     content: EVIDENCE,
@@ -334,7 +340,7 @@ test("an index URL is skipped without calling search", async () => {
       url: "https://example.com/search?q=irrelevant",
     },
   });
-  expect(contentText(turns[1].messages.at(-1)?.content ?? "")).toContain(
+  expect(contentText(turns[1].messages.at(-2)?.content ?? "")).toContain(
     "specific article or video URL",
   );
 });
@@ -352,7 +358,7 @@ test("an OpenAI chat envelope is unwrapped and a fetched URL is its own source",
   });
   const chunks = await runGraph(providers, `What is this? ${page}`);
 
-  expect(turns[1].messages.at(-1)).toEqual({
+  expect(turns[1].messages.at(-2)).toEqual({
     role: "tool",
     tool_call_id: "call_1",
     content: BODY,
@@ -370,7 +376,7 @@ test("a static failure bounces with the draft and the exact issue", async () => 
   const revision = contentText(repairMessages.at(-1)?.content);
   expect(turns[1].responseFormat).toBeUndefined();
   expect(revision).not.toContain(CHATTY_BODY);
-  expect(revision).toContain("[style] Prose opens with a windup");
+  expect(revision).toContain("[core] Prose opens with a windup");
   expect(revision).toContain("previous draft above");
   expect(streamedText(chunks)).toBe(BODY);
   expect(storedEvents()).toContainEqual({
@@ -397,28 +403,27 @@ test("an identity failure restarts without carrying the draft", async () => {
   });
 });
 
-test("a repeated failure class first drops ancestors, then adds a hard rule", async () => {
+test("a repeated failure class keeps ancestors and adds a hard rule to the revision", async () => {
   const { turns, providers } = scriptModel({
     drafts: [CHATTY_BODY, CHATTY_BODY, CHATTY_BODY, BODY],
   });
   await runGraph(providers, "What is additive increase?", "Parent answer");
 
   expect(turns).toHaveLength(4);
-  // First bounce: the branch's ancestors are still in context.
-  expect(contentText(turns[1].messages.at(-1)?.content)).toBeTruthy();
-  expect(
-    turns[1].messages.some((message) => contentText(message.content).includes("Parent answer")),
-  ).toBe(true);
-  // Second bounce: the same class repeated, so ancestors are gone.
-  expect(
-    turns[2].messages.some((message) => contentText(message.content).includes("Parent answer")),
-  ).toBe(false);
-  // Third bounce: the hard requirement lands in the system prompt.
-  expect(contentText(turns[3].messages[0].content)).toContain("<hard-requirement>");
+  // Every bounce keeps the same system and ancestor prefix, so the provider's
+  // prompt cache still hits. Only the final user turn changes.
+  for (const turn of turns) {
+    expect(
+      turn.messages.some((message) => contentText(message.content).includes("Parent answer")),
+    ).toBe(true);
+    expect(contentText(turn.messages[0].content)).not.toContain("<hard-requirement>");
+  }
+  // Third bounce: the hard requirement lands on the revision tail.
+  expect(contentText(turns[3].messages.at(-1)?.content)).toContain("<hard-requirement>");
   expect(storedEvents()).toContainEqual({
     name: "bounce",
     at: expect.any(Number),
-    attrs: expect.objectContaining({ contextReset: true }),
+    attrs: expect.objectContaining({ strict: true }),
   });
 });
 
@@ -426,7 +431,7 @@ test("a critic blocker bounces; a minor never does", async () => {
   const { turns, reviewTurns, providers } = scriptModel({
     drafts: [BODY, BODY],
     reviews: [
-      blockingReview("off-topic", "The body answers a different question."),
+      blockingReview("core", "The body never states the central idea."),
       reviewText({ minorIssues: ["One awkward sentence."] }),
     ],
   });
@@ -435,14 +440,14 @@ test("a critic blocker bounces; a minor never does", async () => {
   expect(turns).toHaveLength(2);
   expect(reviewTurns).toHaveLength(2);
   const revision = contentText(turns[1].messages.at(-1)?.content);
-  expect(revision).toContain("[off-topic] The body answers a different question.");
+  expect(revision).toContain("[core] The body never states the central idea.");
   expect(revision).toContain("Do not repeat the blocking pattern");
   expect(revision).not.toContain("<draft>");
   expect(streamedText(chunks)).toBe(BODY);
   expect(storedEvents()).toContainEqual({
     name: "review.issues",
     at: expect.any(Number),
-    attrs: expect.objectContaining({ blocking: 1, classes: ["off-topic"] }),
+    attrs: expect.objectContaining({ blocking: 1, classes: ["core"] }),
   });
 });
 
@@ -527,7 +532,7 @@ test("body checks defer to the real math and mermaid runtimes", async () => {
   ).toContainEqual(expect.objectContaining({ failureClass: "links" }));
 });
 
-test("language, substance and style are typed checks", async () => {
+test("language, substance and core are typed checks", async () => {
   const askText = "How does congestion control work?";
   expect(await checkAnswerBody("э", new Set(), askText)).toEqual([
     { failureClass: "substance", problem: "Response is too short to say anything useful (1 word)" },
@@ -546,7 +551,14 @@ test("language, substance and style are typed checks", async () => {
   ).toEqual([]);
   expect(
     (await checkAnswerBody(CHATTY_BODY, new Set(), askText)).map((issue) => issue.failureClass),
-  ).toContain("style");
+  ).toContain("core");
+});
+
+test("the 300-word ceiling is a typed check", async () => {
+  const under = Array.from({ length: 300 }, () => "word").join(" ");
+  const over = `${under} word`;
+  expect((await checkAnswerBody(under, new Set(), "What is this?")).map((issue) => issue.failureClass)).not.toContain("length");
+  expect((await checkAnswerBody(over, new Set(), "What is this?")).map((issue) => issue.failureClass)).toContain("length");
 });
 
 test("sources are deduped https URLs titled by URL", () => {

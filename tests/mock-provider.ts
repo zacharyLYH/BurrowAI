@@ -478,7 +478,14 @@ export async function startMockProvider(
                 contentText(message.content).includes("zznotokens"),
               )
                 ? {}
-                : { usage: { prompt_tokens: 1200, completion_tokens: 300, total_tokens: 1500 } }),
+                : {
+                    usage: {
+                      prompt_tokens: 1200,
+                      completion_tokens: 300,
+                      total_tokens: 1500,
+                      prompt_tokens_details: { cached_tokens: 1000, cache_write_tokens: 0 },
+                    },
+                  }),
             }),
     );
   });

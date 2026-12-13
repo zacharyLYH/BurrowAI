@@ -140,7 +140,10 @@ export function PredictionPanel({
           </div>
           <div>
             <p className="db-prediction-label">Where your guess differed</p>
-            <div data-testid={`prediction-gap-${cardId}`} className="db-prediction-gap">
+            <div
+              data-testid={`prediction-gap-${cardId}`}
+              className="db-prediction-gap nodrag nopan nowheel overscroll-contain"
+            >
               {trimmedGap ? (
                 <>
                   <Markdown text={trimmedGap} />

@@ -194,17 +194,38 @@ function AppShell({ session, onSignOut }: AppProps) {
     const rootElement = document.documentElement;
     const viewport = window.visualViewport;
     rootElement.classList.add("db-app-locked");
+    // At rest the shell must cover the layout viewport, even when the visual
+    // viewport is shorter (safe area, browser chrome, a stale reading after the
+    // keyboard closes). While typing or pinch-zoomed, follow the visible region
+    // so chrome stays above the keyboard. Never leave a dead strip at the
+    // bottom that the canvas cannot receive a drag on.
+    const editableFocused = () => {
+      const active = document.activeElement;
+      return (
+        active instanceof HTMLElement &&
+        (active.matches("input, textarea, select") || active.isContentEditable)
+      );
+    };
     const syncViewport = () => {
       if (!viewport) return;
-      rootElement.style.setProperty("--db-vv-top", `${viewport.offsetTop}px`);
+      const top = viewport.offsetTop;
+      const bottom =
+        viewport.scale === 1 && !editableFocused()
+          ? Math.max(top + viewport.height, window.innerHeight)
+          : top + viewport.height;
+      rootElement.style.setProperty("--db-vv-top", `${top}px`);
       rootElement.style.setProperty("--db-vv-left", `${viewport.offsetLeft}px`);
       rootElement.style.setProperty("--db-vv-width", `${viewport.width}px`);
-      rootElement.style.setProperty("--db-vv-height", `${viewport.height}px`);
+      rootElement.style.setProperty("--db-vv-height", `${bottom - top}px`);
     };
+    const syncAfterFocus = () => requestAnimationFrame(syncViewport);
     syncViewport();
     viewport?.addEventListener("resize", syncViewport);
     viewport?.addEventListener("scroll", syncViewport);
+    window.addEventListener("resize", syncViewport);
     window.addEventListener("orientationchange", syncViewport);
+    document.addEventListener("focusin", syncAfterFocus);
+    document.addEventListener("focusout", syncAfterFocus);
     return () => {
       rootElement.classList.remove("db-app-locked");
       rootElement.style.removeProperty("--db-vv-top");
@@ -213,7 +234,10 @@ function AppShell({ session, onSignOut }: AppProps) {
       rootElement.style.removeProperty("--db-vv-height");
       viewport?.removeEventListener("resize", syncViewport);
       viewport?.removeEventListener("scroll", syncViewport);
+      window.removeEventListener("resize", syncViewport);
       window.removeEventListener("orientationchange", syncViewport);
+      document.removeEventListener("focusin", syncAfterFocus);
+      document.removeEventListener("focusout", syncAfterFocus);
     };
   }, []);
 

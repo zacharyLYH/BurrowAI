@@ -2,9 +2,6 @@
 What the card answers:
 {{question}}
 
-Evidence URLs:
-{{evidenceUrls}}
-
 <answer>
 {{body}}
 </answer>
