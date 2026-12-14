@@ -38,7 +38,7 @@ export const fillPrompt = (template: string, values: Record<string, string>) =>
 
 // A prompt edit changes the hash, so a trace says which contract produced it.
 // Every prompt an ask can reach is in the hash; recap has its own contract.
-export const PROMPT_VERSION = "17";
+export const PROMPT_VERSION = "18";
 export const PROMPT_HASH = createHash("sha256")
   .update(
     [

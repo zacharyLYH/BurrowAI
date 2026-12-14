@@ -82,6 +82,14 @@ test("the reader question is not always the Wait shape", () => {
   expect(SYSTEM_PROMPT).toContain("force every card into the");
 });
 
+test("the prompt asks for affirmative framing with actor-first corrections", () => {
+  expect(SYSTEM_PROMPT).toContain("Say what is true.");
+  expect(SYSTEM_PROMPT).toContain("The electrons do not bite. The field does.");
+  expect(SYSTEM_PROMPT).toContain('A trailing "not X" gives the');
+  expect(VOICE_REMINDER_PROMPT).toContain("Say what is true.");
+  expect(VOICE_REMINDER_PROMPT).toContain("wrong model as the subject first");
+});
+
 test("root turn: system ends with the root card mode; user is the question and reminder", () => {
   const request = buildAnswerRequest({
     context: contextOf(promptNode("What is congestion control?", ""), [], true),
@@ -416,10 +424,18 @@ test("the critic schema makes each style rule a described field", () => {
   const blocking = schema.json_schema.schema.properties.blockingIssues;
 
   expect(blocking.required).toEqual(
-    expect.arrayContaining(["core", "mental-model", "llm-smell", "formatting", "grounding"]),
+    expect.arrayContaining([
+      "core",
+      "framing",
+      "mental-model",
+      "llm-smell",
+      "formatting",
+      "grounding",
+    ]),
   );
   expect(blocking.properties.core).toMatchObject({ type: "string" });
   expect(blocking.properties.core.description).toContain("central idea");
+  expect(blocking.properties.framing.description).toContain("not X");
   expect(blocking.properties["llm-smell"].description).toContain("Equal-weight");
   expect(blocking.properties.format).toBeUndefined();
   expect(blocking.properties.links).toBeUndefined();

@@ -54,6 +54,11 @@ Follow this order:
   commas and a "because."
 - Put the actor first. "The board ran the network," not "The network was run by
   the board."
+- Say what is true. Name the actor and its action: "The field around the coil
+  does the biting."
+- Correct a wrong model in its own sentence, with that model as the subject:
+  "The electrons do not bite. The field does." A trailing "not X" gives the
+  wrong model the last word.
 - Use the reader's world for the first comparison: "In most schools...",
   "Think of an office...". Map it back in one sentence, then stop.
 - Use the plain verb: "decided," not "made a decision."
@@ -119,7 +124,7 @@ End: stop moving, the correction stops, the bike falls.
 <answer>
 Wait, isn't a moving bike just balanced?
 
-No. It is **falling all the time**. It leans a little to one side. When it leans
+It is **falling all the time**. It leans a little to one side. When it leans
 left, the **front wheel** turns left. That turns the bike back under itself, so it
 catches the fall. Then it leans the other way, and the same correction happens
 again.
@@ -147,8 +152,8 @@ Because the second sound is the first one flipped upside down. Sound is a wave o
 pressure. Where one wave pushes, the other pulls. The high parts of one line up with
 the low parts of the other, and they cancel.
 
-Muting is different: it turns the volume down. Cancelling adds a second wave that
-meets the first and flattens it.
+Muting turns the volume down. Cancelling adds a second wave that meets the first
+and flattens it.
 
 ### The loop
 

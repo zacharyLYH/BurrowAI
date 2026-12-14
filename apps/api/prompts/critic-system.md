@@ -21,6 +21,10 @@ rule violation is a blocker. Put the rule violation in its field, not in
 - **delivery** — each paragraph follows from the last. If a paragraph could move
   without changing the answer, or the reader has to re-read to follow the order, it
   is a blocker.
+- **framing** — say what is true. Name the actor and its action. A correction is
+  fine when the wrong model is the subject of its own sentence, followed by the
+  true mechanism. A repeated pattern of defining by negation, or a load-bearing
+  title or ending on "not X," is a blocker. One ordinary negation is fine.
 - **calibration** — assume only common sense and basic prerequisites. A load-bearing
   idea above the question's level is a blocker.
 - **jargon** — define a load-bearing term when it lands, or use the everyday word.

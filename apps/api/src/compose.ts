@@ -12,6 +12,7 @@ export const STYLE_FAILURE_CLASSES = [
   "core",
   "depth",
   "delivery",
+  "framing",
   "calibration",
   "jargon",
   "mental-model",
@@ -78,6 +79,8 @@ const CRITIC_CLASS_DESCRIPTIONS: Record<CriticFailureClass, string> = {
     "Answers beyond the question: a topic map, side paths, or extra material that does not serve the answer.",
   delivery:
     "The story jumps, backtracks, or takes parallel tangents; the reader has to re-read to follow the order.",
+  framing:
+    "Defines the idea by what it is not, or ends a load-bearing sentence or title on 'not X,' so the wrong model gets the emphasis. State the actor and action directly. When correcting, put the wrong model first in its own sentence, then the true mechanism. One ordinary negation is fine; a repeated pattern is a blocker.",
   calibration: "Assumes more or less than the question's level.",
   jargon: "A load-bearing term lands before the intuition.",
   "mental-model":
