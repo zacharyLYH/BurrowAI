@@ -209,9 +209,13 @@ function AppShell({ session, onSignOut }: AppProps) {
     const syncViewport = () => {
       if (!viewport) return;
       const top = viewport.offsetTop;
+      // `innerHeight` can stay stale/short after iOS dismisses the keyboard,
+      // while the document's layout viewport still knows the real height. Use
+      // both, or the shell leaves a dead strip below the canvas.
+      const layoutHeight = rootElement.clientHeight;
       const bottom =
         viewport.scale === 1 && !editableFocused()
-          ? Math.max(top + viewport.height, window.innerHeight)
+          ? Math.max(top + viewport.height, window.innerHeight, layoutHeight)
           : top + viewport.height;
       rootElement.style.setProperty("--db-vv-top", `${top}px`);
       rootElement.style.setProperty("--db-vv-left", `${viewport.offsetLeft}px`);

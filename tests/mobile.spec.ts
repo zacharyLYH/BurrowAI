@@ -228,6 +228,9 @@ test("the shell covers the layout viewport when the visual viewport is shorter",
   page,
 }) => {
   await page.addInitScript(() => {
+    // iOS can leave both readings short after the keyboard closes. The document
+    // layout viewport is the one that still knows where the screen ends.
+    Object.defineProperty(window, "innerHeight", { configurable: true, get: () => 600 });
     const real = window.visualViewport;
     if (!real) return;
     const fake = {
@@ -247,7 +250,7 @@ test("the shell covers the layout viewport when the visual viewport is shorter",
   });
   await open(page);
 
-  const layoutHeight = await page.evaluate(() => window.innerHeight);
+  const layoutHeight = await page.evaluate(() => document.documentElement.clientHeight);
   const shell = await page.getByTestId("app").boundingBox();
   const canvas = await page.getByTestId("canvas").boundingBox();
   if (!shell || !canvas) throw new Error("no shell or canvas");
@@ -255,7 +258,10 @@ test("the shell covers the layout viewport when the visual viewport is shorter",
   expect(canvas.y + canvas.height).toBeCloseTo(layoutHeight, 0);
 
   const bottomIsCanvas = await page.evaluate(() => {
-    const element = document.elementFromPoint(window.innerWidth / 2, window.innerHeight - 2);
+    const element = document.elementFromPoint(
+      window.innerWidth / 2,
+      document.documentElement.clientHeight - 2,
+    );
     return Boolean(element?.closest(".react-flow"));
   });
   expect(bottomIsCanvas).toBe(true);
