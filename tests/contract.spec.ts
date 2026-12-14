@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
-import { parseEvent } from "@burrowai/types";
+import { canRetryNode, parseEvent } from "@burrowai/types";
 import { fixtureBurrow, fixtureNodes } from "./fixtures.ts";
 
 const schema = readFileSync(new URL("../db/migrations/001_init.sql", import.meta.url), "utf8");
@@ -70,6 +70,22 @@ test("schema applies and stores a fixture node", () => {
     ]),
   );
   db.close();
+});
+
+test("only failed or interrupted cards are retryable", () => {
+  const base = fixtureNodes[0];
+  expect(canRetryNode({ ...base, status: "failed", error: "Model timed out" })).toBe(true);
+  expect(
+    canRetryNode({
+      ...base,
+      status: "stopped",
+      error: "The server restarted before this card finished.",
+    }),
+  ).toBe(true);
+  // A deliberate stop keeps partial text and has no reason.
+  expect(canRetryNode({ ...base, status: "stopped", error: "" })).toBe(false);
+  expect(canRetryNode({ ...base, status: "answered", error: "" })).toBe(false);
+  expect(canRetryNode({ ...base, status: "pending", error: "" })).toBe(false);
 });
 
 test("bad events are rejected", () => {

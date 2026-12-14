@@ -3,6 +3,7 @@ import {
   assetDisplayName,
   assetHref,
   assetKindFromUrl,
+  canRetryNode,
   type Coords,
   type Node as BurrowNode,
   type NodeStatus,
@@ -357,6 +358,7 @@ function CardDetails({
   cardStatus: NodeStatus;
   onPickFollowUp: (followUpQuestion: string) => void;
 }) {
+  const cardCanRetry = canRetryNode(cardNode);
   return (
     <>
       {cardNode.attachments.length > 0 && (
@@ -389,7 +391,7 @@ function CardDetails({
           ctx {tokenLabel(cardNode.ctxTokens)}
         </div>
       )}
-      {(cardStatus === "failed" || (cardStatus === "stopped" && cardNode.error)) && (
+      {cardCanRetry && (
         <div className="shrink-0 truncate border-t px-4 py-2 text-[11px] text-destructive">
           {cardStatus === "failed" ? "Failed" : "Stopped"}: {cardNode.error}
         </div>
@@ -410,7 +412,10 @@ export const NodeCard = memo(function NodeCard({ data: cardPayload, selected }: 
   // A rename draft is the editable state: null means "show the stored title".
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const { status: cardStatus } = cardNode;
-  const canAskFollowUp = cardStatus === "answered" || cardStatus === "stopped";
+  const cardCanRetry = canRetryNode(cardNode);
+  // A stopped card is only a real partial answer when the user stopped it; an
+  // interrupted run has a reason and offers Retry instead.
+  const canAskFollowUp = cardStatus === "answered" || (cardStatus === "stopped" && !cardCanRetry);
   // Fixtures are older; a card created just now gets one entrance pulse.
   const [isNewlyCreated] = useState(() => Date.now() - cardNode.createdAt < 2000);
 
@@ -519,7 +524,7 @@ export const NodeCard = memo(function NodeCard({ data: cardPayload, selected }: 
                 Stop
               </Button>
             )}
-            {cardStatus === "failed" && (
+            {cardCanRetry && (
               <Button
                 data-testid={`retry-${cardNode.id}`}
                 size="xs"

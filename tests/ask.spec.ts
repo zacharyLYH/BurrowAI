@@ -275,7 +275,7 @@ test("returning to a burrow mid-answer shows the stored answer", async ({ page }
   await expect(returned).toContainText(stored.markdown.trim().slice(-30));
 });
 
-test("an interrupted answer shows why it stopped, not a silent stop", async ({ page }) => {
+test("an interrupted answer shows why and offers retry", async ({ page }) => {
   await signIn(page);
   const interruptedNode = {
     ...fixtureNodes[1],
@@ -292,6 +292,7 @@ test("an interrupted answer shows why it stopped, not a silent stop", async ({ p
   await expect(interruptedCard).toContainText(
     "Stopped: The server restarted before this card finished.",
   );
+  await expect(interruptedCard.locator('[data-testid^="retry-"]')).toBeVisible();
 });
 
 test("load failure offers retry", async ({ page }) => {

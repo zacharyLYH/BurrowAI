@@ -82,6 +82,12 @@ export type Node = {
   updatedAt: number;
 };
 
+// A failed run and an interrupted run both carry a reason. A deliberate stop
+// keeps partial text and has an empty error, so it stays non-retryable. This is
+// the one rule both the failure row and the Retry action read.
+export const canRetryNode = (node: Pick<Node, "status" | "error">) =>
+  node.status === "failed" || (node.status === "stopped" && node.error.trim() !== "");
+
 export type Meta = {
   title: string;
   sources: Source[];
