@@ -340,7 +340,7 @@ function CardMenu({
           className="text-destructive"
           onSelect={() => onDeleteCard(cardNode.id)}
         >
-          Delete branch
+          Delete node
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

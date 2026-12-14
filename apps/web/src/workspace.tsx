@@ -503,8 +503,8 @@ function Workspace({
       if (!removedCardIds) return;
       toast(
         removedCardIds.length > 1
-          ? `Branch deleted · ${removedCardIds.length} cards`
-          : "Card deleted",
+          ? `Node deleted · ${removedCardIds.length} cards`
+          : "Node deleted",
         {
           duration: 8000,
           action: { label: "Undo", onClick: () => void burrowState.restore(cardId) },

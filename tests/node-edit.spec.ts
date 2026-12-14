@@ -49,13 +49,13 @@ test("renaming a card mid-answer keeps the new title when it settles", async ({ 
   expect(readNodeRow(answeringCardId)?.title).toBe("My own title");
 });
 
-test("delete removes the branch, undo restores it and its descendants", async ({ page }) => {
+test("delete removes the node and its descendants, undo restores them", async ({ page }) => {
   await open(page);
   await menu(page, rootId);
   await page.getByTestId(`delete-${rootId}`).click();
 
   await expect(cards(page)).toHaveCount(0);
-  await expect(page.getByText(/Branch deleted/)).toBeVisible();
+  await expect(page.getByText(/Node deleted/)).toBeVisible();
   expect(readNodeRow(rootId)?.deleted_at).not.toBeNull();
 
   await page.getByRole("button", { name: "Undo" }).click();
@@ -64,7 +64,7 @@ test("delete removes the branch, undo restores it and its descendants", async ({
   await expect(card(page, "node_why")).toBeVisible();
 });
 
-test("a failed delete keeps the branch and says so", async ({ page }) => {
+test("a failed delete keeps the node and its descendants and says so", async ({ page }) => {
   await open(page);
   await page.route(`**/api/nodes/${rootId}`, (route) =>
     route.request().method() === "DELETE"
