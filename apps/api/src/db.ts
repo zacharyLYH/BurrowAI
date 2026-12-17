@@ -258,6 +258,45 @@ export function getBurrow(userId: string, id: string): { burrow: Burrow; nodes: 
   return { burrow, nodes: (burrowNodes.all(burrow.id) as NodeRow[]).map(toNode) };
 }
 
+// A page read by URL can be reused by another card in the same burrow. The
+// cached text is untrusted evidence, never instructions.
+export type CachedPage = { text: string; fetchedAt: number };
+
+const pageCacheRow = db.prepare(
+  `SELECT text, fetched_at FROM burrow_page_cache
+   WHERE burrow_id = ? AND url = ? AND fetched_at >= ?`,
+);
+
+export const readPageCache = (
+  burrowId: string,
+  url: string,
+  fetchedAfter: number,
+): CachedPage | null => {
+  const row = pageCacheRow.get(burrowId, url, fetchedAfter) as
+    | { text: string; fetched_at: number }
+    | undefined;
+  return row ? { text: row.text, fetchedAt: row.fetched_at } : null;
+};
+
+const upsertPageCache = db.prepare(
+  `INSERT INTO burrow_page_cache (burrow_id, url, text, fetched_at)
+   VALUES (?, ?, ?, ?)
+   ON CONFLICT(burrow_id, url) DO UPDATE SET
+     text = excluded.text, fetched_at = excluded.fetched_at`,
+);
+const prunePageCache = db.prepare("DELETE FROM burrow_page_cache WHERE fetched_at < ?");
+
+export function writePageCache(
+  burrowId: string,
+  url: string,
+  text: string,
+  fetchedAt: number,
+  keepAfter: number,
+) {
+  prunePageCache.run(keepAfter);
+  upsertPageCache.run(burrowId, url, text, fetchedAt);
+}
+
 const rootOf = db.prepare(
   `SELECT 1 FROM nodes
    WHERE burrow_id = ? AND parent_id IS NULL

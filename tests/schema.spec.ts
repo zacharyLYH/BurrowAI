@@ -108,6 +108,23 @@ test("guardrails install over a legacy database without deleting its roots", () 
   db.close();
 });
 
+test("burrow page cache is keyed by burrow and url, and dies with its burrow", () => {
+  const db = fresh();
+  seed(db);
+  const page = db.prepare(
+    "INSERT INTO burrow_page_cache (burrow_id, url, text, fetched_at) VALUES (?, ?, ?, ?)",
+  );
+  page.run("b1", "https://example.com/page", "first", 1);
+  expect(() => page.run("b1", "https://example.com/page", "second", 2)).toThrow(/UNIQUE/);
+  // The same URL is independent in another burrow.
+  page.run("b2", "https://example.com/page", "second", 2);
+  db.prepare("DELETE FROM burrows WHERE id = 'b1'").run();
+  expect(db.prepare("SELECT burrow_id, url FROM burrow_page_cache").all()).toEqual([
+    { burrow_id: "b2", url: "https://example.com/page" },
+  ]);
+  db.close();
+});
+
 test("data invariants hold for direct writes", () => {
   const db = fresh();
   seed(db);

@@ -6,6 +6,8 @@ import {
   listStoredAssets,
   patchBurrow,
   putNode,
+  readPageCache,
+  writePageCache,
 } from "./db.ts";
 import {
   buildGraph,
@@ -24,6 +26,11 @@ import { trace, type Trace } from "./trace.ts";
 const TOKEN_PACE_MS = Number(process.env.TOKEN_PACE_MS ?? 18);
 // Thirty minutes per run, six bounces included; the graph enforces its own limits.
 const RUN_TIMEOUT_MS = Number(process.env.RUN_TIMEOUT_MS ?? 1_800_000);
+// A page read by URL can be reused inside its burrow for a day. Tiny provider
+// errors and oversized pages stay out of the durable cache.
+const PAGE_CACHE_TTL_MS = Number(process.env.PAGE_CACHE_TTL_MS ?? 86_400_000);
+const PAGE_CACHE_MIN_CHARS = 200;
+const PAGE_CACHE_MAX_CHARS = Number(process.env.PAGE_CACHE_MAX_CHARS ?? 512_000);
 type Subscriber = (event: Event) => Promise<void>;
 
 // A settled card's status, as the trace records it.
@@ -104,6 +111,20 @@ function createAgentProviders(run: Run, node: Node, metrics: RunMetrics): AgentP
   });
 
   return {
+    pages: {
+      // Checked at the URL tool call, not loaded into the prompt up front.
+      read: (url) => readPageCache(node.burrowId, url, Date.now() - PAGE_CACHE_TTL_MS),
+      write: (url, text, fetchedAt) => {
+        if (text.length < PAGE_CACHE_MIN_CHARS || text.length > PAGE_CACHE_MAX_CHARS) return;
+        writePageCache(
+          node.burrowId,
+          url,
+          text,
+          fetchedAt,
+          Date.now() - PAGE_CACHE_TTL_MS,
+        );
+      },
+    },
     model: async (messages, options) => {
       metrics.modelCalls += 1;
       const purpose = options?.purpose ?? "answer";

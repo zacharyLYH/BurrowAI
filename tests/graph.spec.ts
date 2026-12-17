@@ -87,6 +87,7 @@ function scriptModel(scriptOptions: {
   drafts?: (string | ChatReply)[];
   reviews?: (string | ChatReply)[];
   search?: AgentProviders["search"];
+  pages?: AgentProviders["pages"];
   rejectReviewFormat?: boolean;
 }) {
   const turns: RecordedTurn[] = [];
@@ -117,7 +118,11 @@ function scriptModel(scriptOptions: {
   return {
     turns,
     reviewTurns,
-    providers: { model, search: scriptOptions.search } as AgentProviders,
+    providers: {
+      model,
+      search: scriptOptions.search,
+      pages: scriptOptions.pages,
+    } as AgentProviders,
   };
 }
 
@@ -302,6 +307,60 @@ test("a URL read once is replayed from the run cache", async () => {
     at: expect.any(Number),
     attrs: { reason: "cached page", url: pageUrl },
   });
+});
+
+test("a URL read from the burrow cache is not searched again", async () => {
+  const pageUrl = "https://example.com/page";
+  let searches = 0;
+  let writes = 0;
+  const { turns, providers } = scriptModel({
+    drafts: [searchToolReply(pageUrl), BODY],
+    search: async () => {
+      searches += 1;
+      return EVIDENCE;
+    },
+    pages: {
+      read: (url) =>
+        url === pageUrl ? { text: EVIDENCE, fetchedAt: 1_760_000_000_000 } : null,
+      write: () => {
+        writes += 1;
+      },
+    },
+  });
+
+  const chunks = await runGraph(providers);
+
+  expect(searches).toBe(0);
+  expect(writes).toBe(0);
+  const toolResult = contentText(turns[1].messages.at(-2)?.content ?? "");
+  expect(toolResult).toContain("Cached page read 2025-10-09T");
+  expect(toolResult).toContain(EVIDENCE);
+  expect(metaChunkOf(chunks).sources).toEqual([{ title: pageUrl, url: pageUrl }]);
+  expect(storedEvents()).toContainEqual({
+    name: "search.skipped",
+    at: expect.any(Number),
+    attrs: { reason: "burrow cache", url: pageUrl },
+  });
+});
+
+test("a fetched URL is written back to the burrow cache", async () => {
+  const pageUrl = "https://example.com/page";
+  const evidence = `Page body. ${"More page text. ".repeat(20)}`;
+  const writes: { url: string; text: string; fetchedAt: number }[] = [];
+  const { providers } = scriptModel({
+    drafts: [searchToolReply(pageUrl), BODY],
+    search: async () => evidence,
+    pages: {
+      read: () => null,
+      write: (url, text, fetchedAt) => writes.push({ url, text, fetchedAt }),
+    },
+  });
+
+  await runGraph(providers);
+
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ url: pageUrl, text: evidence });
+  expect(writes[0].fetchedAt).toEqual(expect.any(Number));
 });
 
 test("the run can use every bounce and research round without hitting the graph limit", async () => {

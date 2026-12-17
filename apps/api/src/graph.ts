@@ -42,6 +42,12 @@ export type AgentProviders = {
   search?: (query: string, signal?: AbortSignal) => Promise<string>;
   // The free curl path: verified images and PDFs, attached to the card.
   asset?: (url: string, signal?: AbortSignal) => Promise<AssetResult>;
+  // A page read by URL can outlive this run. The graph checks it at the tool
+  // call and writes each successful URL read back through.
+  pages?: {
+    read: (url: string) => { text: string; fetchedAt: number } | null;
+    write: (url: string, text: string, fetchedAt: number) => void;
+  };
 };
 
 // Six bounces after the first draft, all inside the run's wall clock.
@@ -235,6 +241,9 @@ const downloadToolAsset = async (
   return null;
 };
 
+const cachedPageText = (page: { text: string; fetchedAt: number }) =>
+  `Cached page read ${new Date(page.fetchedAt).toISOString()}:\n\n${page.text}`;
+
 const searchForToolCall = async (
   toolkit: ResearchToolkit,
   searchQuery: string,
@@ -246,6 +255,20 @@ const searchForToolCall = async (
   if (targetUrl && pageCache[targetUrl.href] !== undefined) {
     trace.event("search.skipped", { reason: "cached page", url: targetUrl.href });
     return pageCache[targetUrl.href];
+  }
+  // A page read by another card in this burrow is checked at the tool call, not
+  // loaded into every prompt. Cache hits still become sources if the answer
+  // cites them.
+  const storedPage = targetUrl ? providers.pages?.read(targetUrl.href) : null;
+  if (targetUrl && storedPage) {
+    trace.event("search.skipped", { reason: "burrow cache", url: targetUrl.href });
+    const pageText = cachedPageText(storedPage);
+    pageCache[targetUrl.href] = pageText;
+    toolkit.knownSources.set(targetUrl.href, {
+      title: targetUrl.href,
+      url: targetUrl.href,
+    });
+    return pageText;
   }
   // A missing provider is the one silent path: log it, so the run's logs show
   // the tool was requested and why nothing was fetched.
@@ -267,6 +290,7 @@ const searchForToolCall = async (
         title: targetUrl.href,
         url: targetUrl.href,
       });
+      providers.pages?.write(targetUrl.href, searchResultText, Date.now());
     }
     return searchResultText;
   } catch (error) {
