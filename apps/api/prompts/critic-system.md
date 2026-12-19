@@ -43,9 +43,12 @@ rule violation is a blocker. Put the rule violation in its field, not in
   is a blocker.
 - **example** — optional. One mapped 101-level example is good. Stacked analogies or
   an analogy that never maps back is a blocker. Absence alone is not a blocker.
-- **formatting** — Markdown reveals the shape. Block a wall of prose when the card
-  has two or more parts, steps, or a real comparison; block decorative
-  over-formatting. A single idea that reads better as prose is fine.
+- **formatting** — Markdown reveals the shape with the strongest aid the content
+  supports. Block a wall of prose when the card has two or more parts, steps, a real
+  comparison, or a process/relationship that a diagram would make clearer. A second
+  encoding that repeats the prose, a diagram that contradicts the prose or adds
+  entities or facts absent from it, and decorative over-formatting are blockers. A
+  single idea that reads better as prose is fine.
 - **grounding** — a factual claim contradicts the evidence or is invented. Missing
   citation alone is not a blocker.
 

@@ -28,7 +28,7 @@ import {
 } from "./prompt-builder.ts";
 import { SEARCH_TOOL, searchText, unreadableUrlReason } from "./search.ts";
 import { checkAnswerBody } from "./answer-check.ts";
-import { streamTokensOf, wordCount } from "./text.ts";
+import { proseWordCount, streamTokensOf } from "./text.ts";
 import { trace } from "./trace.ts";
 
 export type GraphChunk =
@@ -385,7 +385,7 @@ const bodyCheckStep = async (state: AnswerGraphState) => {
   // Why a bounce fired is the only way to tune the prompt later.
   trace.event("body.check", {
     errors: bodyIssues.map((issue) => issue.problem),
-    words: wordCount(checkedBody),
+    words: proseWordCount(checkedBody),
   });
   return { draftBody: checkedBody, blockingIssues: bodyIssues };
 };

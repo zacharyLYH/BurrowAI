@@ -5,7 +5,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import type { AnswerIssue } from "./compose.ts";
 import { languageErrors } from "./language.ts";
-import { wordCount } from "./text.ts";
+import { proseWordCount } from "./text.ts";
 
 type MarkdownNode = {
   type: string;
@@ -69,7 +69,7 @@ const MAX_ANSWER_WORDS = 300;
 
 const contentIssues = (answerBody: string, askText: string): AnswerIssue[] => {
   const bodyIssues: AnswerIssue[] = [];
-  const bodyWords = wordCount(answerBody);
+  const bodyWords = proseWordCount(answerBody);
   if (!answerBody.trim()) {
     bodyIssues.push({ failureClass: "substance", problem: "Response is empty" });
   } else if (bodyWords < MIN_ANSWER_WORDS) {

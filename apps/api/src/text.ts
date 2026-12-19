@@ -4,6 +4,13 @@
 export const wordCount = (text: unknown) =>
   typeof text === "string" ? (text.match(/\S+/g)?.length ?? 0) : 0;
 
+// A Mermaid block is a second encoding, not prose. Counting its syntax against
+// the card's word ceiling would silently forbid diagrams.
+const MERMAID_FENCE = /^```mermaid[^\n]*\n[\s\S]*?^```[ \t]*$/gm;
+
+export const proseWordCount = (text: unknown) =>
+  wordCount(typeof text === "string" ? text.replace(MERMAID_FENCE, "\n") : text);
+
 // How a body is paced onto the wire: one chunk per word plus its trailing space.
 export const streamTokensOf = (text: string) => text.match(/\S+\s*/g) ?? [];
 

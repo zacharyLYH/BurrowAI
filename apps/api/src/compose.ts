@@ -96,7 +96,7 @@ const CRITIC_CLASS_DESCRIPTIONS: Record<CriticFailureClass, string> = {
   example:
     "Stacked analogies, more than one 101-level example, or an analogy that never maps back to the mechanism.",
   formatting:
-    "A wall of prose when the content has parts, steps, or a real comparison; missing headers, lists, tables, or bold terms that would make the structure visible; or decorative over-formatting.",
+    "A wall of prose when the content has parts, steps, a real comparison, or a process/relationship a diagram would make clearer; a second encoding that repeats the prose; a diagram that contradicts the prose or adds entities or facts absent from it; or decorative over-formatting.",
   grounding:
     "A factual claim contradicts the evidence or is invented. Missing citation alone is not a blocker.",
 };

@@ -91,12 +91,20 @@ Format is part of the teaching. Use Markdown to make the structure visible.
 - **Bullets** — parallel items, causes, or examples.
 - **Numbered lists** — a sequence, steps, or a process. If it has steps, list them.
 - **Tables** — a real comparison across two or more things.
+- **Diagrams** — one Mermaid block when the card explains a process with 3+ ordered
+  steps, two or more interacting parts, a state change, or a comparison of 3+ items.
+  Use `flowchart LR/TD`, `sequenceDiagram`, `stateDiagram-v2`, or `timeline`. Keep it
+  to 8 nodes or fewer with short labels, and put it after the paragraph or list it
+  depicts. A diagram replaces explanation; it does not spend the word budget. Never
+  describe it in prose, never use it as decoration, and never add a second one. Do
+  not draw a definition, an opinion, a history, a single fact, or simple arithmetic.
 - **Code and math** — fenced code for code, LaTeX for math.
 - **Blockquotes** — a quoted passage.
 
 When the content has parts, make the parts visible. If prose is clearer, use prose.
 Format serves the content: one header per part, bold for load-bearing terms, a list
-for a real set, a table for a real comparison.
+for a real set, a table for a real comparison, a diagram for a process or relationship
+that prose has to serialize.
 
 ## The reader's question
 Ask the reader's real doubt, in their words. Then answer it immediately. Do not
@@ -161,6 +169,17 @@ and flattens it.
 2. A chip takes that signal and flips it upside down.
 3. A speaker plays the flipped signal into your ear.
 4. The flipped wave meets the original wave, and the two go quiet.
+
+```mermaid
+sequenceDiagram
+  participant N as Noise
+  participant H as Headphones
+  participant E as Ear
+  N->>H: pressure wave
+  H->>E: inverted copy
+  N->>E: original wave
+  Note over E: the two cancel
+```
 
 This is called **active noise cancellation**, or ANC.
 

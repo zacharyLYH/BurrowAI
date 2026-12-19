@@ -620,6 +620,13 @@ test("the 300-word ceiling is a typed check", async () => {
   expect((await checkAnswerBody(over, new Set(), "What is this?")).map((issue) => issue.failureClass)).toContain("length");
 });
 
+test("a Mermaid block does not spend the word ceiling", async () => {
+  const under = Array.from({ length: 300 }, () => "word").join(" ");
+  const diagram = "```mermaid\nflowchart LR\n  A[Noise] --> B[Cancel]\n```";
+  const issues = await checkAnswerBody(`${under}\n\n${diagram}`, new Set(), "What is this?");
+  expect(issues.map((issue) => issue.failureClass)).not.toContain("length");
+});
+
 test("sources are deduped https URLs titled by URL", () => {
   expect(sourcesFromMarkdown("https://a.example/x. https://a.example/x, https://b.example/y)")).toEqual([
     { title: "https://a.example/x", url: "https://a.example/x" },
